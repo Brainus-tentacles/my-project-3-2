@@ -1,0 +1,12 @@
+{
+  "name": "hearthscale-family-lan",
+  "version": "1.0.0",
+  "description": "Local network family scale application tracking member roles, responsibilities, obligations, needs, mutual fulfillment, chores, goals, rewards, and emotional/fulfillment/financial balance scales.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
