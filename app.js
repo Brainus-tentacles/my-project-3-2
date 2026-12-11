@@ -1,0 +1,3229 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'hearthscale_family_state_v1';
+  const CLIENT_ID = `client_${Math.random().toString(36).slice(2, 10)}`;
+  const MEMBER_COLORS = ['#2c6e63', '#3b5b8a', '#c46247', '#b57f24', '#6d597a', '#357a5b', '#9c4a5b', '#4d6b7c'];
+
+  const appState = {
+    data: null,
+    currentView: 'overview',
+    focusMemberId: 'all',
+    selectedMemberId: null,
+    memberTab: 'profile',
+    choresFilterStatus: 'all',
+    networkMode: 'local', // 'local' | 'lan'
+    networkInfo: null,
+    eventSource: null,
+    syncTimer: null,
+    broadcastChannel: typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hearthscale_sync') : null,
+  };
+
+  function uid(prefix = 'id') {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function todayIso() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function initials(name) {
+    return String(name || '?')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((s) => s[0]?.toUpperCase() || '')
+      .join('') || '?';
+  }
+
+  function fmtMoney(amount, currency = appState.data?.currency || '$') {
+    const num = Number(amount) || 0;
+    const sign = num < 0 ? '-' : '';
+    return `${sign}${currency}${Math.abs(num).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  }
+
+  function fmtSignedMoney(amount, currency = appState.data?.currency || '$') {
+    const num = Number(amount) || 0;
+    const sign = num > 0 ? '+' : num < 0 ? '-' : '';
+    return `${sign}${currency}${Math.abs(num).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  }
+
+  function showToast(message) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(() => el.remove(), 260);
+    }, 2800);
+  }
+
+  /* =========================
+     Sample & Blank Datasets
+     ========================= */
+
+  function createSampleData() {
+    const today = todayIso();
+    return {
+      version: 1,
+      familyName: 'The Alvarez Family',
+      currency: '$',
+      includeHouseholdLaborInValue: false,
+      hourlyHouseholdRate: 22,
+      updatedAt: new Date().toISOString(),
+      members: [
+        {
+          id: 'm_elena',
+          name: 'Elena Alvarez',
+          role: 'Parent & Household Organizer',
+          ageGroup: 'Adult',
+          color: '#2c6e63',
+          bio: 'Coordinates meal planning, medical appointments, family finances, and works 35 hrs/wk as a clinic operations lead.',
+          responsibilities: [
+            { id: 'r1', title: 'Weekly grocery planning & budget tracking', frequency: 'Weekly', weight: 4, consistency: 95, notes: 'Sunday meal list & pantry check' },
+            { id: 'r2', title: 'Weeknight family dinners (Mon–Thu)', frequency: 'Weekly', weight: 5, consistency: 90, notes: 'Prepares main meals with Mateo helping set up' },
+            { id: 'r3', title: 'School communication & appointments', frequency: 'Ongoing', weight: 4, consistency: 92, notes: 'Calendars, pediatric & dental visits' },
+          ],
+          obligations: [
+            { id: 'o1', title: 'Clinic Operations Lead (Day Job)', category: 'Work', hoursPerWeek: 36, notes: 'Mon–Fri 8:30am–4:00pm' },
+            { id: 'o2', title: 'Check-ins with Grandmother Rosa', category: 'Care', hoursPerWeek: 4, notes: 'Calls & Saturday errand run' },
+          ],
+          needs: [
+            { id: 'n1', title: 'Uninterrupted quiet hour on Sunday mornings', category: 'Time & Space', priority: 'High', status: 'Partially Met', notes: 'Reading or walk alone to recharge' },
+            { id: 'n2', title: 'Shared mental load for dinner cleanup', category: 'Practical', priority: 'High', status: 'Met', notes: 'David & Maya handle kitchen reset' },
+            { id: 'n3', title: 'Appreciation & check-ins during busy clinic weeks', category: 'Emotional', priority: 'Medium', status: 'Partially Met', notes: 'Short evening decompress chat' },
+          ],
+        },
+        {
+          id: 'm_david',
+          name: 'David Alvarez',
+          role: 'Parent & Primary Provider',
+          ageGroup: 'Adult',
+          color: '#3b5b8a',
+          bio: 'Software engineer covering major household utilities & mortgage, manages home maintenance, school drop-offs, and weekend breakfasts.',
+          responsibilities: [
+            { id: 'r4', title: 'Morning school drop-off & car maintenance', frequency: 'Daily', weight: 4, consistency: 96, notes: '7:40am weekday departure' },
+            { id: 'r5', title: 'Home repairs, yard care & trash/recycling', frequency: 'Weekly', weight: 4, consistency: 88, notes: 'Bins out Tuesday night, lawn Saturday' },
+            { id: 'r6', title: 'Evening kitchen reset & dishwasher', frequency: 'Daily', weight: 4, consistency: 85, notes: 'Clears counters after dinner' },
+          ],
+          obligations: [
+            { id: 'o3', title: 'Full-Time Engineering Role', category: 'Work', hoursPerWeek: 44, notes: 'Includes occasional on-call rotations' },
+            { id: 'o4', title: 'Youth Soccer Assistant Coaching', category: 'Community', hoursPerWeek: 3, notes: 'Mateo’s Thursday practice & Saturday game' },
+          ],
+          needs: [
+            { id: 'n4', title: '30-minute decompression buffer after work', category: 'Time & Space', priority: 'Medium', status: 'Met', notes: 'Change clothes and stretch before evening rush' },
+            { id: 'n5', title: 'Encouragement when work deadlines stack up', category: 'Emotional', priority: 'High', status: 'Met', notes: 'Feeling backed up as a team' },
+            { id: 'n6', title: 'Two gym sessions per week for back health', category: 'Physical', priority: 'High', status: 'Partially Met', notes: 'Tue/Thu evenings' },
+          ],
+        },
+        {
+          id: 'm_maya',
+          name: 'Maya Alvarez',
+          role: 'Teen & Older Sibling',
+          ageGroup: 'Teen',
+          color: '#c46247',
+          bio: '16-year-old high school junior balancing AP coursework, part-time weekend cafe shifts, laundry duties, and mentoring Mateo.',
+          responsibilities: [
+            { id: 'r7', title: 'Own laundry & folding shared towels', frequency: 'Weekly', weight: 3, consistency: 82, notes: 'Saturdays' },
+            { id: 'r8', title: 'Help Mateo with math homework twice a week', frequency: 'Weekly', weight: 3, consistency: 90, notes: 'Tue & Thu after school' },
+          ],
+          obligations: [
+            { id: 'o5', title: 'High School & AP Homework', category: 'School', hoursPerWeek: 38, notes: 'Junior year college prep' },
+            { id: 'o6', title: 'Weekend Neighborhood Cafe Shift', category: 'Work', hoursPerWeek: 8, notes: 'Saturday mornings — saving for car fund' },
+          ],
+          needs: [
+            { id: 'n7', title: 'Privacy & quiet study desk before exams', category: 'Time & Space', priority: 'High', status: 'Met', notes: 'Closed door respected during study blocks' },
+            { id: 'n8', title: 'Rides to robotics club on Wednesdays', category: 'Practical', priority: 'Medium', status: 'Met', notes: 'Pickup at 5:30pm' },
+            { id: 'n9', title: 'Listening without immediate lectures on tough days', category: 'Emotional', priority: 'High', status: 'Partially Met', notes: 'Just wants to vent first' },
+          ],
+        },
+        {
+          id: 'm_mateo',
+          name: 'Mateo Alvarez',
+          role: 'Younger Child & Pet Caretaker',
+          ageGroup: 'Child',
+          color: '#b57f24',
+          bio: '10-year-old fifth grader, energetic soccer player, chief caretaker of Biscuit the dog, and enthusiastic table setter.',
+          responsibilities: [
+            { id: 'r9', title: 'Feed & water Biscuit morning and evening', frequency: 'Daily', weight: 3, consistency: 92, notes: 'Checks water bowl after school too' },
+            { id: 'r10', title: 'Set dinner table & clear own plate', frequency: 'Daily', weight: 2, consistency: 80, notes: 'Napkins, cups, silverware' },
+          ],
+          obligations: [
+            { id: 'o7', title: '5th Grade School & Reading Log', category: 'School', hoursPerWeek: 32, notes: '20 mins nightly reading' },
+            { id: 'o8', title: 'Youth Soccer Team', category: 'Community', hoursPerWeek: 4, notes: 'Practice & weekend match' },
+          ],
+          needs: [
+            { id: 'n10', title: 'One-on-one play or reading time before bed', category: 'Emotional', priority: 'High', status: 'Met', notes: '15 mins of chapter book or board game' },
+            { id: 'n11', title: 'Help breaking big school projects into steps', category: 'Practical', priority: 'Medium', status: 'Met', notes: 'Science fair poster planning' },
+            { id: 'n12', title: 'New soccer cleats for spring season', category: 'Financial', priority: 'Low', status: 'Unmet', notes: 'Outgrowing current pair' },
+          ],
+        },
+      ],
+      chores: [
+        { id: 'c1', title: 'Meal prep lunches & grocery run', assignedTo: 'm_elena', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Stocked fruit and snacks' },
+        { id: 'c2', title: 'Deep clean kitchen & wipe appliances', assignedTo: 'm_david', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Oven & stovetop spotless' },
+        { id: 'c3', title: 'Take out trash & recycling bins', assignedTo: 'm_david', assignedBy: 'm_david', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
+        { id: 'c4', title: 'Vacuum upstairs hallway & stairs', assignedTo: 'm_maya', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 35, status: 'Completed', completedAt: today, notes: 'Done before Saturday shift' },
+        { id: 'c5', title: 'Clean shared bathroom sink & mirror', assignedTo: 'm_maya', assignedBy: 'm_david', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 30, status: 'Pending', completedAt: null, notes: 'Before Sunday evening' },
+        { id: 'c6', title: 'Walk & brush Biscuit the dog', assignedTo: 'm_mateo', assignedBy: 'm_elena', frequency: 'Daily', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '20-minute neighborhood loop' },
+        { id: 'c7', title: 'Tidy living room & put away toys/books', assignedTo: 'm_mateo', assignedBy: 'm_david', frequency: 'Daily', dueDate: today, effortWeight: 2, rewardPoints: 15, status: 'Completed', completedAt: today, notes: '' },
+        { id: 'c8', title: 'Organize garage tool shelf', assignedTo: 'm_david', assignedBy: 'm_david', frequency: 'One-time', dueDate: today, effortWeight: 4, rewardPoints: 45, status: 'In Progress', completedAt: null, notes: 'Halfway done' },
+        { id: 'c9', title: 'Sort & fold family towel basket', assignedTo: 'm_elena', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
+        { id: 'c10', title: 'Water patio plants & sweep porch', assignedTo: 'm_mateo', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Pending', completedAt: null, notes: '' },
+      ],
+      needFulfillments: [
+        { id: 'nf1', helperId: 'm_david', recipientId: 'm_elena', needId: 'n2', category: 'Practical', description: 'Handled full dinner cleanup & packed school lunches so Elena could rest.', impact: 4, date: today },
+        { id: 'nf2', helperId: 'm_elena', recipientId: 'm_david', needId: 'n5', category: 'Emotional', description: 'Sat down for tea and talked through his stressful sprint release.', impact: 4, date: today },
+        { id: 'nf3', helperId: 'm_maya', recipientId: 'm_mateo', needId: 'n11', category: 'Practical', description: 'Helped Mateo map out his science fair volcano timeline.', impact: 4, date: today },
+        { id: 'nf4', helperId: 'm_elena', recipientId: 'm_maya', needId: 'n8', category: 'Practical', description: 'Picked Maya up from robotics club and brought warm soup.', impact: 3, date: today },
+        { id: 'nf5', helperId: 'm_david', recipientId: 'm_mateo', needId: 'n10', category: 'Quality Time', description: 'Played 30 minutes of chess and read two chapters before bed.', impact: 4, date: today },
+        { id: 'nf6', helperId: 'm_mateo', recipientId: 'm_elena', needId: 'n3', category: 'Care', description: 'Made Elena a thank-you drawing and helped unload groceries.', impact: 3, date: today },
+        { id: 'nf7', helperId: 'm_maya', recipientId: 'm_elena', needId: 'n1', category: 'Care', description: 'Kept Sunday morning quiet and made coffee for both parents.', impact: 3, date: today },
+      ],
+      emotionalLogs: [
+        { id: 'el1', giverId: 'm_elena', receiverId: 'm_david', category: 'Listening & Empathy', weight: 4, note: 'Supported David during late-night product launch stress.', date: today },
+        { id: 'el2', giverId: 'm_elena', receiverId: 'm_maya', category: 'Patience & Grace', weight: 4, note: 'Listened patiently after a tough AP chemistry quiz without lecturing.', date: today },
+        { id: 'el3', giverId: 'm_elena', receiverId: 'm_mateo', category: 'Comfort & Care', weight: 3, note: 'Calmed bedtime worries about the upcoming soccer tournament.', date: today },
+        { id: 'el4', giverId: 'm_david', receiverId: 'm_elena', category: 'Encouragement', weight: 4, note: 'Thanked Elena openly at dinner & protected her evening break.', date: today },
+        { id: 'el5', giverId: 'm_david', receiverId: 'm_mateo', category: 'Quality Presence', weight: 4, note: 'Cheered Mateo on at soccer practice and praised his effort.', date: today },
+        { id: 'el6', giverId: 'm_david', receiverId: 'm_maya', category: 'Encouragement', weight: 3, note: 'Helped Maya feel confident about her cafe job interview.', date: today },
+        { id: 'el7', giverId: 'm_maya', receiverId: 'm_mateo', category: 'Patience & Grace', weight: 4, note: 'Encouraged Mateo patiently through tricky fraction homework.', date: today },
+        { id: 'el8', giverId: 'm_maya', receiverId: 'm_elena', category: 'Listening & Empathy', weight: 3, note: 'Checked in on Mom after a long shift at the clinic.', date: today },
+        { id: 'el9', giverId: 'm_mateo', receiverId: 'm_david', category: 'Comfort & Care', weight: 2, note: 'Shared jokes & big hugs when Dad got home tired.', date: today },
+        { id: 'el10', giverId: 'm_mateo', receiverId: 'm_elena', category: 'Encouragement', weight: 2, note: 'Wrote a sweet note on the fridge for Mom.', date: today },
+      ],
+      goals: [
+        { id: 'g1', memberId: 'm_elena', title: 'Establish stress-free Sunday meal prep rhythm', category: 'Family', progress: 100, rewardPoints: 60, targetDate: today, status: 'Completed', completedAt: today, notes: '4 consecutive weeks completed!' },
+        { id: 'g2', memberId: 'm_david', title: 'Complete 8 strength workouts this month', category: 'Health', progress: 75, rewardPoints: 60, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '6 of 8 sessions done' },
+        { id: 'g3', memberId: 'm_maya', title: 'Save $400 toward first car insurance fund', category: 'Financial', progress: 85, rewardPoints: 80, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '$340 saved so far from cafe shifts' },
+        { id: 'g4', memberId: 'm_maya', title: 'Honor roll across all AP classes', category: 'Academic & Work', progress: 100, rewardPoints: 100, targetDate: today, status: 'Completed', completedAt: today, notes: 'Achieved 3.9 GPA this term!' },
+        { id: 'g5', memberId: 'm_mateo', title: 'Read 5 chapter books this quarter', category: 'Academic & Work', progress: 100, rewardPoints: 75, targetDate: today, status: 'Completed', completedAt: today, notes: 'Finished book #5 this week!' },
+        { id: 'g6', memberId: 'm_mateo', title: '30-day streak of feeding Biscuit without reminders', category: 'Personal', progress: 70, rewardPoints: 50, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: 'Day 21 of 30!' },
+      ],
+      rewards: [
+        { id: 'rw1', title: 'Pick Friday Family Movie & Takeout', costPoints: 50, category: 'Privilege', description: 'Full veto-free choice of movie and dinner spot.' },
+        { id: 'rw2', title: 'Chore Pass (Skip One Routine Chore)', costPoints: 40, category: 'Chore Pass', description: 'Trade in points so another volunteer covers one daily chore.' },
+        { id: 'rw3', title: 'Solo Coffee / Bookstore Outing ($25)', costPoints: 75, category: 'Outing', description: 'Two uninterrupted hours out with a $25 treat budget.' },
+        { id: 'rw4', title: 'Extra Weekend Game / Screen Hour', costPoints: 35, category: 'Privilege', description: 'Bonus 60 minutes of gaming or streaming on Saturday.' },
+        { id: 'rw5', title: '$20 Personal Allowance Bonus', costPoints: 90, category: 'Allowance', description: 'Direct cash or savings deposit reward.' },
+      ],
+      redemptions: [
+        { id: 'rd1', memberId: 'm_mateo', rewardId: 'rw4', rewardTitle: 'Extra Weekend Game / Screen Hour', costPoints: 35, date: today, status: 'Fulfilled' },
+        { id: 'rd2', memberId: 'm_maya', rewardId: 'rw1', rewardTitle: 'Pick Friday Family Movie & Takeout', costPoints: 50, date: today, status: 'Claimed' },
+      ],
+      financialItems: [
+        // Elena
+        { id: 'f1', memberId: 'm_elena', type: 'income', category: 'Salary / Wages', title: 'Clinic Operations Salary (Net)', monthlyAmount: 3650, notes: 'Biweekly take-home' },
+        { id: 'f2', memberId: 'm_elena', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share (Adult)', monthlyAmount: 950, notes: 'Proportional household overhead' },
+        { id: 'f3', memberId: 'm_elena', type: 'resource', category: 'Groceries & Dining', title: 'Food & Household Supplies Share', monthlyAmount: 340, notes: '' },
+        { id: 'f4', memberId: 'm_elena', type: 'resource', category: 'Transport', title: 'Commute Fuel & Car Insurance Share', monthlyAmount: 240, notes: '' },
+        { id: 'f5', memberId: 'm_elena', type: 'resource', category: 'Personal & Clothing', title: 'Personal Care & Wellness', monthlyAmount: 190, notes: '' },
+
+        // David
+        { id: 'f6', memberId: 'm_david', type: 'income', category: 'Salary / Wages', title: 'Software Engineering Salary (Net)', monthlyAmount: 5400, notes: 'Monthly net pay' },
+        { id: 'f7', memberId: 'm_david', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share (Adult)', monthlyAmount: 950, notes: '' },
+        { id: 'f8', memberId: 'm_david', type: 'resource', category: 'Groceries & Dining', title: 'Food & Coffee Share', monthlyAmount: 360, notes: '' },
+        { id: 'f9', memberId: 'm_david', type: 'resource', category: 'Transport', title: 'Commute & Vehicle Maintenance Share', monthlyAmount: 280, notes: '' },
+        { id: 'f10', memberId: 'm_david', type: 'resource', category: 'Healthcare', title: 'Gym & Health Copays', monthlyAmount: 160, notes: '' },
+
+        // Maya
+        { id: 'f11', memberId: 'm_maya', type: 'income', category: 'Freelance / Side Work', title: 'Weekend Cafe Part-Time Pay', monthlyAmount: 380, notes: 'Covers own outings & car savings' },
+        { id: 'f12', memberId: 'm_maya', type: 'resource', category: 'Housing Share', title: 'Room & Utilities Share', monthlyAmount: 420, notes: '' },
+        { id: 'f13', memberId: 'm_maya', type: 'resource', category: 'Groceries & Dining', title: 'Groceries & School Lunches', monthlyAmount: 290, notes: '' },
+        { id: 'f14', memberId: 'm_maya', type: 'resource', category: 'Education & Activities', title: 'Robotics Club, AP Fees & Phone Plan', monthlyAmount: 195, notes: '' },
+        { id: 'f15', memberId: 'm_maya', type: 'resource', category: 'Personal & Clothing', title: 'Clothing & Personal Items', monthlyAmount: 110, notes: '' },
+
+        // Mateo
+        { id: 'f16', memberId: 'm_mateo', type: 'income', category: 'Allowance / Chores Earned', title: 'Earned Chore & Pet-Care Allowance', monthlyAmount: 40, notes: 'Rewarded for consistent daily habits' },
+        { id: 'f17', memberId: 'm_mateo', type: 'resource', category: 'Housing Share', title: 'Room & Utilities Share', monthlyAmount: 420, notes: '' },
+        { id: 'f18', memberId: 'm_mateo', type: 'resource', category: 'Groceries & Dining', title: 'Groceries & Snacks', monthlyAmount: 250, notes: '' },
+        { id: 'f19', memberId: 'm_mateo', type: 'resource', category: 'Education & Activities', title: 'Youth Soccer League & School Supplies', monthlyAmount: 155, notes: '' },
+        { id: 'f20', memberId: 'm_mateo', type: 'resource', category: 'Personal & Clothing', title: 'Clothes, Books & Gear', monthlyAmount: 95, notes: '' },
+      ],
+    };
+  }
+
+  function createBlankData(familyName = 'Our Family') {
+    return {
+      version: 1,
+      familyName,
+      currency: '$',
+      includeHouseholdLaborInValue: false,
+      hourlyHouseholdRate: 20,
+      updatedAt: new Date().toISOString(),
+      members: [],
+      chores: [],
+      needFulfillments: [],
+      emotionalLogs: [],
+      goals: [],
+      rewards: [
+        { id: uid('rw'), title: 'Pick Family Movie Night', costPoints: 40, category: 'Privilege', description: 'Choose the movie and snack for the household.' },
+        { id: uid('rw'), title: 'Skip One Routine Chore', costPoints: 35, category: 'Chore Pass', description: 'Redeem to hand off a single daily chore.' },
+      ],
+      redemptions: [],
+      financialItems: [],
+    };
+  }
+
+  /* =========================
+     Storage & LAN Sync Engine
+     ========================= */
+
+  function saveLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState.data));
+    } catch (err) {
+      console.warn('localStorage save failed:', err);
+    }
+  }
+
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      console.warn('localStorage load failed:', err);
+    }
+    return null;
+  }
+
+  async function persistState(broadcast = true) {
+    appState.data.updatedAt = new Date().toISOString();
+    saveLocal();
+    if (broadcast && appState.broadcastChannel) {
+      appState.broadcastChannel.postMessage({ type: 'state-updated', clientId: CLIENT_ID, data: appState.data });
+    }
+    if (appState.networkMode === 'lan') {
+      clearTimeout(appState.syncTimer);
+      appState.syncTimer = setTimeout(async () => {
+        try {
+          await fetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: appState.data, clientId: CLIENT_ID }),
+          });
+        } catch (err) {
+          console.warn('LAN sync PUT failed:', err);
+        }
+      }, 120);
+    }
+  }
+
+  function updateSyncBadge() {
+    const card = document.getElementById('sync-status-card');
+    const modeLabel = document.getElementById('sync-mode-label');
+    const subLabel = document.getElementById('sync-sub-label');
+    if (!card || !modeLabel || !subLabel) return;
+
+    if (appState.networkMode === 'lan') {
+      card.classList.remove('local');
+      card.classList.add('lan');
+      const count = Math.max(1, appState.networkInfo?.connectedDevices || 1);
+      modeLabel.textContent = 'LAN Live Sync';
+      subLabel.textContent = `${count} device${count === 1 ? '' : 's'} connected`;
+    } else {
+      card.classList.remove('lan');
+      card.classList.add('local');
+      modeLabel.textContent = 'Local Device Mode';
+      subLabel.textContent = 'Saved in this browser';
+    }
+  }
+
+  async function initSyncAndData() {
+    // Attempt to detect HearthScale LAN Server
+    let serverDetected = false;
+    if (window.location.protocol.startsWith('http')) {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        if (res.ok) {
+          const info = await res.json();
+          if (info && info.mode === 'lan-server') {
+            serverDetected = true;
+            appState.networkMode = 'lan';
+            appState.networkInfo = info;
+          }
+        }
+      } catch {
+        serverDetected = false;
+      }
+    }
+
+    if (serverDetected) {
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        const payload = await res.json();
+        if (payload.exists && payload.state) {
+          appState.data = payload.state;
+          saveLocal();
+        } else {
+          appState.data = loadLocal() || createSampleData();
+          await fetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: appState.data, clientId: CLIENT_ID }),
+          });
+        }
+      } catch {
+        appState.data = loadLocal() || createSampleData();
+      }
+      connectSse();
+    } else {
+      appState.networkMode = 'local';
+      appState.data = loadLocal() || createSampleData();
+      saveLocal();
+    }
+
+    if (appState.broadcastChannel) {
+      appState.broadcastChannel.onmessage = (event) => {
+        if (event.data?.type === 'state-updated' && event.data.clientId !== CLIENT_ID && event.data.data) {
+          appState.data = event.data.data;
+          renderApp();
+        }
+      };
+    }
+
+    if (appState.data.members.length > 0 && !appState.selectedMemberId) {
+      appState.selectedMemberId = appState.data.members[0].id;
+    }
+
+    updateSyncBadge();
+    renderApp();
+  }
+
+  function connectSse() {
+    if (appState.eventSource) appState.eventSource.close();
+    const es = new EventSource('/api/events');
+    appState.eventSource = es;
+
+    es.addEventListener('connected', (e) => {
+      try {
+        const info = JSON.parse(e.data);
+        if (appState.networkInfo) appState.networkInfo.connectedDevices = info.connectedDevices;
+        updateSyncBadge();
+      } catch {}
+    });
+
+    es.addEventListener('state-updated', async (e) => {
+      try {
+        const info = JSON.parse(e.data);
+        if (info.clientId === 'presence') {
+          const h = await fetch('/api/health', { cache: 'no-store' }).then((r) => r.json());
+          appState.networkInfo = h;
+          updateSyncBadge();
+          return;
+        }
+        if (info.clientId === CLIENT_ID) return;
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        const payload = await res.json();
+        if (payload.exists && payload.state) {
+          appState.data = payload.state;
+          saveLocal();
+          renderApp();
+          showToast('Synced update from another family device');
+        }
+      } catch {}
+    });
+  }
+
+  /* =========================
+     Family Scale Calculations
+     ========================= */
+
+  function getMemberById(id) {
+    return appState.data.members.find((m) => m.id === id) || null;
+  }
+
+  function getMemberName(id) {
+    if (id === 'family') return 'Whole Family';
+    return getMemberById(id)?.name || 'Unknown';
+  }
+
+  function computeMemberMetrics(member) {
+    const data = appState.data;
+    const id = member.id;
+
+    // 1. Emotional Given vs Taken
+    const emotionalGiven = data.emotionalLogs
+      .filter((e) => e.giverId === id)
+      .reduce((sum, e) => sum + (Number(e.weight) || 0), 0);
+    const emotionalTaken = data.emotionalLogs
+      .filter((e) => e.receiverId === id)
+      .reduce((sum, e) => sum + (Number(e.weight) || 0), 0);
+    const emotionalNet = emotionalGiven - emotionalTaken;
+    const emotionalTotal = emotionalGiven + emotionalTaken;
+    const emotionalRatio = emotionalTotal > 0 ? emotionalGiven / emotionalTotal : 0.5;
+
+    let emotionalStatus = 'Balanced Exchange';
+    let emotionalBadge = 'badge-sage';
+    if (emotionalTotal === 0) {
+      emotionalStatus = 'No Logs Yet';
+      emotionalBadge = 'badge-neutral';
+    } else if (emotionalNet >= 3) {
+      emotionalStatus = 'High Giver · Check In';
+      emotionalBadge = 'badge-terracotta';
+    } else if (emotionalNet <= -3) {
+      emotionalStatus = 'Receiving Extra Care';
+      emotionalBadge = 'badge-ochre';
+    }
+
+    // 2. Chores, Responsibilities, Obligations & Fulfilling Others' Needs
+    const memberChores = data.chores.filter((c) => c.assignedTo === id);
+    const completedChores = memberChores.filter((c) => c.status === 'Completed');
+    const choreEffortTotal = memberChores.reduce((s, c) => s + (Number(c.effortWeight) || 1), 0);
+    const choreEffortDone = completedChores.reduce((s, c) => s + (Number(c.effortWeight) || 1), 0);
+    const choreRate = choreEffortTotal > 0 ? Math.round((choreEffortDone / choreEffortTotal) * 100) : 100;
+
+    const respWeightTotal = member.responsibilities.reduce((s, r) => s + (Number(r.weight) || 1), 0);
+    const respWeightedSum = member.responsibilities.reduce(
+      (s, r) => s + (Number(r.weight) || 1) * (Number(r.consistency) || 0),
+      0
+    );
+    const respConsistency = respWeightTotal > 0 ? Math.round(respWeightedSum / respWeightTotal) : 100;
+    const respEffectivePoints = member.responsibilities.reduce(
+      (s, r) => s + (Number(r.weight) || 1) * ((Number(r.consistency) || 0) / 100) * 3,
+      0
+    );
+
+    const obligationHours = member.obligations.reduce((s, o) => s + (Number(o.hoursPerWeek) || 0), 0);
+
+    const othersFulfilled = data.needFulfillments.filter((nf) => nf.helperId === id);
+    const othersFulfilledImpact = othersFulfilled.reduce((s, nf) => s + (Number(nf.impact) || 1), 0);
+    const othersCareScore = Math.min(100, Math.round((othersFulfilledImpact / 8) * 100));
+
+    const fulfillmentScore = Math.round(choreRate * 0.4 + respConsistency * 0.4 + othersCareScore * 0.2);
+    const fulfillmentOutputPoints = Math.round(choreEffortDone * 4 + respEffectivePoints * 2 + othersFulfilledImpact * 3);
+
+    const needsTotal = member.needs.length;
+    const needsMet = member.needs.filter((n) => n.status === 'Met').length;
+    const needsPartial = member.needs.filter((n) => n.status === 'Partially Met').length;
+    const needsUnmet = member.needs.filter((n) => n.status === 'Unmet').length;
+
+    // 3. Goals, Achievements & Reward Points
+    const memberGoals = data.goals.filter((g) => g.memberId === id);
+    const completedGoals = memberGoals.filter((g) => g.status === 'Completed');
+    const earnedFromChores = completedChores.reduce((s, c) => s + (Number(c.rewardPoints) || 0), 0);
+    const earnedFromGoals = completedGoals.reduce((s, g) => s + (Number(g.rewardPoints) || 0), 0);
+    const pointsSpent = data.redemptions
+      .filter((r) => r.memberId === id)
+      .reduce((s, r) => s + (Number(r.costPoints) || 0), 0);
+    const lifetimePoints = earnedFromChores + earnedFromGoals;
+    const availablePoints = Math.max(0, lifetimePoints - pointsSpent);
+
+    // 4. Overall Value to the Family: Income vs Resources Used
+    const incomeTotal = data.financialItems
+      .filter((f) => f.memberId === id && f.type === 'income')
+      .reduce((s, f) => s + (Number(f.monthlyAmount) || 0), 0);
+    const resourceTotal = data.financialItems
+      .filter((f) => f.memberId === id && f.type === 'resource')
+      .reduce((s, f) => s + (Number(f.monthlyAmount) || 0), 0);
+    const estLaborHoursMonthly = Math.round((choreEffortDone * 0.75 + respEffectivePoints * 1.1 + othersFulfilledImpact * 0.5) * 4);
+    const estLaborValue = Math.round(estLaborHoursMonthly * (Number(data.hourlyHouseholdRate) || 20));
+    const effectiveValueIn = incomeTotal + (data.includeHouseholdLaborInValue ? estLaborValue : 0);
+    const netValue = effectiveValueIn - resourceTotal;
+    const coverageRatio = resourceTotal > 0 ? Math.round((effectiveValueIn / resourceTotal) * 100) : (effectiveValueIn > 0 ? 100 : 0);
+
+    return {
+      member,
+      emotionalGiven,
+      emotionalTaken,
+      emotionalNet,
+      emotionalRatio,
+      emotionalStatus,
+      emotionalBadge,
+      choresTotal: memberChores.length,
+      choresDone: completedChores.length,
+      choreEffortDone,
+      choreEffortTotal,
+      choreRate,
+      respConsistency,
+      respCount: member.responsibilities.length,
+      obligationHours,
+      othersFulfilledCount: othersFulfilled.length,
+      othersFulfilledImpact,
+      fulfillmentScore,
+      fulfillmentOutputPoints,
+      needsTotal,
+      needsMet,
+      needsPartial,
+      needsUnmet,
+      goalsTotal: memberGoals.length,
+      goalsDone: completedGoals.length,
+      lifetimePoints,
+      pointsSpent,
+      availablePoints,
+      incomeTotal,
+      resourceTotal,
+      estLaborHoursMonthly,
+      estLaborValue,
+      effectiveValueIn,
+      netValue,
+      coverageRatio,
+    };
+  }
+
+  function computeFamilySummary() {
+    const metrics = appState.data.members.map(computeMemberMetrics);
+    const totalFulfillmentOutput = metrics.reduce((s, m) => s + m.fulfillmentOutputPoints, 0);
+    for (const m of metrics) {
+      m.fulfillmentSharePct = totalFulfillmentOutput > 0 ? Math.round((m.fulfillmentOutputPoints / totalFulfillmentOutput) * 100) : 0;
+    }
+
+    const totalEmotionalGiven = metrics.reduce((s, m) => s + m.emotionalGiven, 0);
+    const totalEmotionalTaken = metrics.reduce((s, m) => s + m.emotionalTaken, 0);
+    // Measure emotional equity across members (100% = every member's given equals their taken)
+    const totalImbalance = metrics.reduce((s, m) => s + Math.abs(m.emotionalNet), 0);
+    const emotionalEquityPct = totalEmotionalGiven > 0
+      ? Math.max(0, Math.round(100 - (totalImbalance / (totalEmotionalGiven * 2)) * 100))
+      : 100;
+
+    const avgFulfillmentScore = metrics.length > 0
+      ? Math.round(metrics.reduce((s, m) => s + m.fulfillmentScore, 0) / metrics.length)
+      : 0;
+
+    const totalChores = appState.data.chores.length;
+    const completedChores = appState.data.chores.filter((c) => c.status === 'Completed').length;
+
+    const totalNeeds = metrics.reduce((s, m) => s + m.needsTotal, 0);
+    const metNeeds = metrics.reduce((s, m) => s + m.needsMet, 0);
+    const partialNeeds = metrics.reduce((s, m) => s + m.needsPartial, 0);
+
+    const totalIncome = metrics.reduce((s, m) => s + m.incomeTotal, 0);
+    const totalEffectiveValueIn = metrics.reduce((s, m) => s + m.effectiveValueIn, 0);
+    const totalResources = metrics.reduce((s, m) => s + m.resourceTotal, 0);
+    const netFamilyValue = totalEffectiveValueIn - totalResources;
+    const familyCoverageRatio = totalResources > 0 ? Math.round((totalEffectiveValueIn / totalResources) * 100) : 100;
+
+    return {
+      metrics,
+      totalFulfillmentOutput,
+      totalEmotionalGiven,
+      totalEmotionalTaken,
+      emotionalEquityPct,
+      avgFulfillmentScore,
+      totalChores,
+      completedChores,
+      totalNeeds,
+      metNeeds,
+      partialNeeds,
+      totalIncome,
+      totalEffectiveValueIn,
+      totalResources,
+      netFamilyValue,
+      familyCoverageRatio,
+    };
+  }
+
+  /* =========================
+     SVG Balance Scale Renderer
+     ========================= */
+
+  function renderBalanceScaleSvg({ leftLabel, leftDisplay, rightLabel, rightDisplay, leftValue, rightValue, leftColor, rightColor }) {
+    const l = Math.max(0, Number(leftValue) || 0);
+    const r = Math.max(0, Number(rightValue) || 0);
+    const total = l + r;
+    // Negative angle tilts left pan down (heavier left); positive tilts right pan down (heavier right)
+    const ratio = total > 0 ? (r - l) / total : 0;
+    const angle = Math.max(-17, Math.min(17, ratio * 24));
+
+    return `
+      <svg class="balance-scale-svg" viewBox="0 0 300 145" role="img" aria-label="${esc(leftLabel)} ${esc(leftDisplay)} vs ${esc(rightLabel)} ${esc(rightDisplay)}">
+        <!-- Base & Pillar -->
+        <path d="M108 134 H192" stroke="#2f3e3d" stroke-width="5" stroke-linecap="round" />
+        <path d="M126 134 L150 120 L174 134 Z" fill="#2f3e3d" />
+        <line x1="150" y1="36" x2="150" y2="124" stroke="#2f3e3d" stroke-width="4.5" stroke-linecap="round" />
+        <circle cx="150" cy="34" r="5" fill="#c68b2c" />
+
+        <!-- Tilting Beam & Hanging Pans -->
+        <g class="scale-beam-group" style="transform: rotate(${angle.toFixed(2)}deg);">
+          <line x1="48" y1="52" x2="252" y2="52" stroke="#2f3e3d" stroke-width="4.5" stroke-linecap="round" />
+          <circle cx="150" cy="52" r="6" fill="#ffffff" stroke="#2f3e3d" stroke-width="3" />
+
+          <!-- Left Pan (counter-rotated slightly for natural hang) -->
+          <g transform="translate(56, 52) rotate(${(-angle * 0.85).toFixed(2)})">
+            <line x1="0" y1="0" x2="-22" y2="42" stroke="#85929e" stroke-width="1.6" />
+            <line x1="0" y1="0" x2="22" y2="42" stroke="#85929e" stroke-width="1.6" />
+            <path d="M-28 42 Q0 58 28 42 Z" fill="${leftColor}" />
+            <circle cx="0" cy="0" r="3.2" fill="${leftColor}" />
+          </g>
+
+          <!-- Right Pan -->
+          <g transform="translate(244, 52) rotate(${(-angle * 0.85).toFixed(2)})">
+            <line x1="0" y1="0" x2="-22" y2="42" stroke="#85929e" stroke-width="1.6" />
+            <line x1="0" y1="0" x2="22" y2="42" stroke="#85929e" stroke-width="1.6" />
+            <path d="M-28 42 Q0 58 28 42 Z" fill="${rightColor}" />
+            <circle cx="0" cy="0" r="3.2" fill="${rightColor}" />
+          </g>
+        </g>
+      </svg>
+      <div class="scale-readout-row">
+        <div class="scale-side">
+          <div class="scale-side-label" style="color:${leftColor};">${esc(leftLabel)}</div>
+          <div class="scale-side-val tabular">${esc(leftDisplay)}</div>
+        </div>
+        <div class="scale-divider"></div>
+        <div class="scale-side">
+          <div class="scale-side-label" style="color:${rightColor};">${esc(rightLabel)}</div>
+          <div class="scale-side-val tabular">${esc(rightDisplay)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* =========================
+     Modal Infrastructure
+     ========================= */
+
+  function openModal(title, htmlContent, onBind) {
+    const backdrop = document.getElementById('modal-backdrop');
+    const titleEl = document.getElementById('modal-title');
+    const bodyEl = document.getElementById('modal-body');
+    titleEl.textContent = title;
+    bodyEl.innerHTML = htmlContent;
+    backdrop.classList.remove('hidden');
+    if (onBind) onBind(bodyEl);
+  }
+
+  function closeModal() {
+    document.getElementById('modal-backdrop').classList.add('hidden');
+  }
+
+  function memberOptionsHtml(selectedId = '', includeFamily = false) {
+    const opts = [];
+    if (includeFamily) {
+      opts.push(`<option value="family" ${selectedId === 'family' ? 'selected' : ''}>Whole Family</option>`);
+    }
+    for (const m of appState.data.members) {
+      opts.push(`<option value="${esc(m.id)}" ${selectedId === m.id ? 'selected' : ''}>${esc(m.name)} (${esc(m.role)})</option>`);
+    }
+    return opts.join('');
+  }
+
+  /* =========================
+     Entity Creation / Edit Modals
+     ========================= */
+
+  function openMemberModal(existingMember = null) {
+    const isEdit = Boolean(existingMember);
+    const defaultColor = existingMember?.color || MEMBER_COLORS[appState.data.members.length % MEMBER_COLORS.length];
+
+    openModal(
+      isEdit ? `Edit ${existingMember.name}` : 'Add Family Member',
+      `
+        <form id="member-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="mf-name">Full Name</label>
+              <input id="mf-name" class="input" required value="${esc(existingMember?.name || '')}" placeholder="e.g., Sofia Alvarez" />
+            </div>
+            <div class="field">
+              <label for="mf-age">Age Group</label>
+              <select id="mf-age" class="select-input">
+                ${['Adult', 'Teen', 'Child', 'Elder'].map((g) => `<option value="${g}" ${(existingMember?.ageGroup || 'Adult') === g ? 'selected' : ''}>${g}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="mf-role">Family Role</label>
+              <input id="mf-role" class="input" required value="${esc(existingMember?.role || '')}" placeholder="e.g., Parent, Older Sibling, Caregiver" />
+            </div>
+            <div class="field">
+              <label for="mf-color">Badge Color</label>
+              <select id="mf-color" class="select-input">
+                ${MEMBER_COLORS.map((c, idx) => `<option value="${c}" ${defaultColor === c ? 'selected' : ''}>Palette ${idx + 1} (${c})</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="mf-bio">Role Description & Context</label>
+            <textarea id="mf-bio" class="textarea" placeholder="Key ways this person contributes, daily context, or notes...">${esc(existingMember?.bio || '')}</textarea>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Add Member'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#member-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = body.querySelector('#mf-name').value.trim();
+          const role = body.querySelector('#mf-role').value.trim();
+          const ageGroup = body.querySelector('#mf-age').value;
+          const color = body.querySelector('#mf-color').value;
+          const bio = body.querySelector('#mf-bio').value.trim();
+          if (!name || !role) return;
+
+          if (isEdit) {
+            existingMember.name = name;
+            existingMember.role = role;
+            existingMember.ageGroup = ageGroup;
+            existingMember.color = color;
+            existingMember.bio = bio;
+            showToast(`Updated ${name}`);
+          } else {
+            const created = {
+              id: uid('m'),
+              name,
+              role,
+              ageGroup,
+              color,
+              bio,
+              responsibilities: [],
+              obligations: [],
+              needs: [],
+            };
+            appState.data.members.push(created);
+            appState.selectedMemberId = created.id;
+            showToast(`Added ${name} to the family`);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+        });
+      }
+    );
+  }
+
+  function openResponsibilityModal(memberId) {
+    const member = getMemberById(memberId);
+    if (!member) return;
+    openModal(
+      `Add Responsibility — ${member.name}`,
+      `
+        <form id="resp-form" class="form-grid">
+          <div class="field">
+            <label for="rf-title">Ongoing Responsibility</label>
+            <input id="rf-title" class="input" required placeholder="e.g., Cook weeknight dinners, Manage bill payments" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="rf-freq">Frequency</label>
+              <select id="rf-freq" class="select-input">
+                <option>Daily</option>
+                <option selected>Weekly</option>
+                <option>Monthly</option>
+                <option>Ongoing</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rf-weight">Household Impact Weight (1–5)</label>
+              <input id="rf-weight" type="number" min="1" max="5" value="3" class="input" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="rf-consistency">Current Consistency (<span id="rf-cons-val">90</span>%)</label>
+            <input id="rf-consistency" type="range" min="0" max="100" step="5" value="90" style="width:100%;" />
+          </div>
+          <div class="field">
+            <label for="rf-notes">Notes</label>
+            <input id="rf-notes" class="input" placeholder="Schedule or shared details" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Add Responsibility</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const range = body.querySelector('#rf-consistency');
+        const out = body.querySelector('#rf-cons-val');
+        range.addEventListener('input', () => { out.textContent = range.value; });
+        body.querySelector('#resp-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          member.responsibilities.push({
+            id: uid('r'),
+            title: body.querySelector('#rf-title').value.trim(),
+            frequency: body.querySelector('#rf-freq').value,
+            weight: Number(body.querySelector('#rf-weight').value) || 3,
+            consistency: Number(range.value) || 0,
+            notes: body.querySelector('#rf-notes').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Responsibility added');
+        });
+      }
+    );
+  }
+
+  function openObligationModal(memberId) {
+    const member = getMemberById(memberId);
+    if (!member) return;
+    openModal(
+      `Add Obligation — ${member.name}`,
+      `
+        <form id="ob-form" class="form-grid">
+          <div class="field">
+            <label for="of-title">Obligation / Fixed Commitment</label>
+            <input id="of-title" class="input" required placeholder="e.g., Full-time job, High school & homework, Elder care" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="of-cat">Category</label>
+              <select id="of-cat" class="select-input">
+                <option>Work</option>
+                <option>School</option>
+                <option>Care</option>
+                <option>Financial</option>
+                <option>Medical</option>
+                <option>Community</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="of-hours">Hours per Week</label>
+              <input id="of-hours" type="number" min="1" max="100" value="10" class="input" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="of-notes">Notes</label>
+            <input id="of-notes" class="input" placeholder="Schedule or context" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Add Obligation</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#ob-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          member.obligations.push({
+            id: uid('o'),
+            title: body.querySelector('#of-title').value.trim(),
+            category: body.querySelector('#of-cat').value,
+            hoursPerWeek: Number(body.querySelector('#of-hours').value) || 0,
+            notes: body.querySelector('#of-notes').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Obligation added');
+        });
+      }
+    );
+  }
+
+  function openNeedModal(defaultMemberId = null) {
+    if (appState.data.members.length === 0) return showToast('Add a family member first');
+    const chosenId = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+
+    openModal(
+      'Add Member Need',
+      `
+        <form id="need-form" class="form-grid">
+          <div class="field">
+            <label for="nf-member">Whose Need Is This?</label>
+            <select id="nf-member" class="select-input">${memberOptionsHtml(chosenId)}</select>
+          </div>
+          <div class="field">
+            <label for="nf-title">Need Description</label>
+            <input id="nf-title" class="input" required placeholder="e.g., Quiet study time, Help with bedtime routine, Weekly encouragement" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="nf-cat">Category</label>
+              <select id="nf-cat" class="select-input">
+                <option>Emotional</option>
+                <option>Practical</option>
+                <option>Time &amp; Space</option>
+                <option>Physical</option>
+                <option>Financial</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="nf-prio">Priority</label>
+              <select id="nf-prio" class="select-input">
+                <option>High</option>
+                <option selected>Medium</option>
+                <option>Low</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="nf-status">Current Fulfillment Status</label>
+            <select id="nf-status" class="select-input">
+              <option>Unmet</option>
+              <option selected>Partially Met</option>
+              <option>Met</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="nf-notes">Helpful Context</label>
+            <input id="nf-notes" class="input" placeholder="How can other family members help fulfill this?" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Need</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#need-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const member = getMemberById(body.querySelector('#nf-member').value);
+          if (!member) return;
+          member.needs.push({
+            id: uid('n'),
+            title: body.querySelector('#nf-title').value.trim(),
+            category: body.querySelector('#nf-cat').value,
+            priority: body.querySelector('#nf-prio').value,
+            status: body.querySelector('#nf-status').value,
+            notes: body.querySelector('#nf-notes').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(`Added need for ${member.name}`);
+        });
+      }
+    );
+  }
+
+  function openFulfillNeedModal({ helperId = null, recipientId = null, needId = null } = {}) {
+    if (appState.data.members.length === 0) return showToast('Add a family member first');
+    const defaultHelper = helperId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+    const otherMember = appState.data.members.find((m) => m.id !== defaultHelper) || appState.data.members[0];
+    const defaultRecipient = recipientId || otherMember.id;
+
+    openModal(
+      'Log Fulfilling Another Member’s Need',
+      `
+        <form id="fulfill-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ff-helper">Who Fulfilled the Need?</label>
+              <select id="ff-helper" class="select-input">${memberOptionsHtml(defaultHelper)}</select>
+            </div>
+            <div class="field">
+              <label for="ff-recipient">Whose Need Was Fulfilled?</label>
+              <select id="ff-recipient" class="select-input">${memberOptionsHtml(defaultRecipient, true)}</select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="ff-need">Link to Specific Listed Need (Optional)</label>
+            <select id="ff-need" class="select-input"></select>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ff-cat">Support Category</label>
+              <select id="ff-cat" class="select-input">
+                <option>Practical</option>
+                <option>Emotional</option>
+                <option>Care</option>
+                <option>Quality Time</option>
+                <option>Financial</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ff-impact">Impact Weight (1–5)</label>
+              <input id="ff-impact" type="number" min="1" max="5" value="3" class="input" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="ff-desc">What Did They Do?</label>
+            <textarea id="ff-desc" class="textarea" required placeholder="e.g., Covered dinner dishes so they could rest, drove to practice, listened through a tough day..."></textarea>
+          </div>
+          <label class="toggle-label">
+            <input id="ff-mark-met" type="checkbox" checked />
+            <span>Mark the linked need as "Met"</span>
+          </label>
+          <label class="toggle-label">
+            <input id="ff-also-emotional" type="checkbox" />
+            <span>Also count on the Emotional Given / Taken scale</span>
+          </label>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Record Fulfillment</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const recipSel = body.querySelector('#ff-recipient');
+        const needSel = body.querySelector('#ff-need');
+        const catSel = body.querySelector('#ff-cat');
+        const alsoEmot = body.querySelector('#ff-also-emotional');
+
+        function refreshNeeds() {
+          const m = getMemberById(recipSel.value);
+          const opts = ['<option value="">— General / Unlisted Need —</option>'];
+          if (m) {
+            for (const n of m.needs) {
+              opts.push(`<option value="${esc(n.id)}" ${n.id === needId ? 'selected' : ''}>${esc(n.title)} [${esc(n.status)}]</option>`);
+            }
+          }
+          needSel.innerHTML = opts.join('');
+          if (needId && m) {
+            const matched = m.needs.find((n) => n.id === needId);
+            if (matched && matched.category === 'Emotional') {
+              catSel.value = 'Emotional';
+              alsoEmot.checked = true;
+            }
+          }
+        }
+
+        recipSel.addEventListener('change', refreshNeeds);
+        catSel.addEventListener('change', () => {
+          if (catSel.value === 'Emotional') alsoEmot.checked = true;
+        });
+        refreshNeeds();
+
+        body.querySelector('#fulfill-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const helper = body.querySelector('#ff-helper').value;
+          const recipient = recipSel.value;
+          const linkedNeedId = needSel.value || null;
+          const category = catSel.value;
+          const impact = Number(body.querySelector('#ff-impact').value) || 3;
+          const description = body.querySelector('#ff-desc').value.trim();
+
+          appState.data.needFulfillments.unshift({
+            id: uid('nf'),
+            helperId: helper,
+            recipientId: recipient,
+            needId: linkedNeedId,
+            category,
+            description,
+            impact,
+            date: todayIso(),
+          });
+
+          if (linkedNeedId && body.querySelector('#ff-mark-met').checked) {
+            const rm = getMemberById(recipient);
+            const targetNeed = rm?.needs.find((n) => n.id === linkedNeedId);
+            if (targetNeed) targetNeed.status = 'Met';
+          }
+
+          if (alsoEmot.checked && recipient !== 'family' && helper !== recipient) {
+            appState.data.emotionalLogs.unshift({
+              id: uid('el'),
+              giverId: helper,
+              receiverId: recipient,
+              category: 'Comfort & Care',
+              weight: impact,
+              note: description,
+              date: todayIso(),
+            });
+          }
+
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Need fulfillment recorded!');
+        });
+      }
+    );
+  }
+
+  function openEmotionalLogModal(defaultGiverId = null) {
+    if (appState.data.members.length < 2) return showToast('Add at least 2 family members to log emotional exchanges');
+    const giver = defaultGiverId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+    const receiver = (appState.data.members.find((m) => m.id !== giver) || appState.data.members[0]).id;
+
+    openModal(
+      'Log Emotional Support (Given / Taken)',
+      `
+        <form id="emot-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ef-giver">Emotional Support Given By</label>
+              <select id="ef-giver" class="select-input">${memberOptionsHtml(giver)}</select>
+            </div>
+            <div class="field">
+              <label for="ef-receiver">Received (Taken) By</label>
+              <select id="ef-receiver" class="select-input">${memberOptionsHtml(receiver)}</select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ef-cat">Type of Emotional Support</label>
+              <select id="ef-cat" class="select-input">
+                <option>Listening &amp; Empathy</option>
+                <option>Encouragement</option>
+                <option>Patience &amp; Grace</option>
+                <option>Comfort &amp; Care</option>
+                <option>Conflict Resolution</option>
+                <option>Quality Presence</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ef-weight">Emotional Weight (1–5)</label>
+              <input id="ef-weight" type="number" min="1" max="5" value="3" class="input" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="ef-note">What Happened?</label>
+            <textarea id="ef-note" class="textarea" required placeholder="e.g., Listened patiently after a rough day, mediated an argument calmly..."></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Log Exchange</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#emot-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const giverId = body.querySelector('#ef-giver').value;
+          const receiverId = body.querySelector('#ef-receiver').value;
+          if (giverId === receiverId) {
+            showToast('Giver and receiver should be two different members');
+            return;
+          }
+          appState.data.emotionalLogs.unshift({
+            id: uid('el'),
+            giverId,
+            receiverId,
+            category: body.querySelector('#ef-cat').value,
+            weight: Number(body.querySelector('#ef-weight').value) || 3,
+            note: body.querySelector('#ef-note').value.trim(),
+            date: todayIso(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Emotional scale updated');
+        });
+      }
+    );
+  }
+
+  function openChoreModal(defaultMemberId = null) {
+    if (appState.data.members.length === 0) return showToast('Add a family member first');
+    const assigned = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+
+    openModal(
+      'Assign Chore or Household Work',
+      `
+        <form id="chore-form" class="form-grid">
+          <div class="field">
+            <label for="cf-title">Chore / Work Task</label>
+            <input id="cf-title" class="input" required placeholder="e.g., Unload dishwasher, Mow front yard, Organize pantry" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="cf-assigned">Assigned To</label>
+              <select id="cf-assigned" class="select-input">${memberOptionsHtml(assigned)}</select>
+            </div>
+            <div class="field">
+              <label for="cf-by">Assigned By</label>
+              <select id="cf-by" class="select-input">${memberOptionsHtml(appState.data.members[0].id)}</select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="cf-freq">Frequency</label>
+              <select id="cf-freq" class="select-input">
+                <option>Daily</option>
+                <option selected>Weekly</option>
+                <option>Biweekly</option>
+                <option>One-time</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cf-due">Due Date</label>
+              <input id="cf-due" type="date" class="input" value="${todayIso()}" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="cf-effort">Effort Weight (1–5)</label>
+              <input id="cf-effort" type="number" min="1" max="5" value="3" class="input" required />
+            </div>
+            <div class="field">
+              <label for="cf-points">Completion Reward Points</label>
+              <input id="cf-points" type="number" min="0" max="500" value="25" class="input" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="cf-notes">Instructions / Notes</label>
+            <input id="cf-notes" class="input" placeholder="Any helpful details" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Assign Chore</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#chore-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          appState.data.chores.unshift({
+            id: uid('c'),
+            title: body.querySelector('#cf-title').value.trim(),
+            assignedTo: body.querySelector('#cf-assigned').value,
+            assignedBy: body.querySelector('#cf-by').value,
+            frequency: body.querySelector('#cf-freq').value,
+            dueDate: body.querySelector('#cf-due').value || todayIso(),
+            effortWeight: Number(body.querySelector('#cf-effort').value) || 2,
+            rewardPoints: Number(body.querySelector('#cf-points').value) || 0,
+            status: 'Pending',
+            completedAt: null,
+            notes: body.querySelector('#cf-notes').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Chore assigned');
+        });
+      }
+    );
+  }
+
+  function openGoalModal(defaultMemberId = null) {
+    if (appState.data.members.length === 0) return showToast('Add a family member first');
+    const chosenId = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+
+    openModal(
+      'Add Goal or Achievement',
+      `
+        <form id="goal-form" class="form-grid">
+          <div class="field">
+            <label for="gf-member">Family Member</label>
+            <select id="gf-member" class="select-input">${memberOptionsHtml(chosenId)}</select>
+          </div>
+          <div class="field">
+            <label for="gf-title">Goal Title</label>
+            <input id="gf-title" class="input" required placeholder="e.g., Save $500 emergency buffer, Finish reading challenge" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="gf-cat">Category</label>
+              <select id="gf-cat" class="select-input">
+                <option>Personal</option>
+                <option>Family</option>
+                <option>Academic &amp; Work</option>
+                <option>Health</option>
+                <option>Financial</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="gf-points">Completion Reward Points</label>
+              <input id="gf-points" type="number" min="0" max="1000" value="60" class="input" required />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="gf-progress">Initial Progress (%)</label>
+              <input id="gf-progress" type="number" min="0" max="100" value="0" class="input" />
+            </div>
+            <div class="field">
+              <label for="gf-date">Target Date</label>
+              <input id="gf-date" type="date" class="input" value="${todayIso()}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="gf-notes">Milestone Notes</label>
+            <input id="gf-notes" class="input" placeholder="How will completion be celebrated?" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Create Goal</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#goal-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const progress = Math.min(100, Math.max(0, Number(body.querySelector('#gf-progress').value) || 0));
+          appState.data.goals.unshift({
+            id: uid('g'),
+            memberId: body.querySelector('#gf-member').value,
+            title: body.querySelector('#gf-title').value.trim(),
+            category: body.querySelector('#gf-cat').value,
+            progress,
+            rewardPoints: Number(body.querySelector('#gf-points').value) || 0,
+            targetDate: body.querySelector('#gf-date').value || todayIso(),
+            status: progress >= 100 ? 'Completed' : 'Active',
+            completedAt: progress >= 100 ? todayIso() : null,
+            notes: body.querySelector('#gf-notes').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Goal added');
+        });
+      }
+    );
+  }
+
+  function openRewardModal() {
+    openModal(
+      'Add Family Reward',
+      `
+        <form id="reward-form" class="form-grid">
+          <div class="field">
+            <label for="rwf-title">Reward Title</label>
+            <input id="rwf-title" class="input" required placeholder="e.g., Choose Sunday Brunch, Extra Allowance, Night Off Dishes" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="rwf-cat">Reward Type</label>
+              <select id="rwf-cat" class="select-input">
+                <option>Privilege</option>
+                <option>Chore Pass</option>
+                <option>Outing</option>
+                <option>Treat</option>
+                <option>Allowance</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rwf-cost">Points Cost</label>
+              <input id="rwf-cost" type="number" min="5" max="5000" value="50" class="input" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="rwf-desc">Description</label>
+            <input id="rwf-desc" class="input" placeholder="Details about how this reward works" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Add Reward</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#reward-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          appState.data.rewards.push({
+            id: uid('rw'),
+            title: body.querySelector('#rwf-title').value.trim(),
+            category: body.querySelector('#rwf-cat').value,
+            costPoints: Number(body.querySelector('#rwf-cost').value) || 25,
+            description: body.querySelector('#rwf-desc').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Added to Reward Catalog');
+        });
+      }
+    );
+  }
+
+  function openFinanceModal(defaultMemberId = null, defaultType = 'income') {
+    if (appState.data.members.length === 0) return showToast('Add a family member first');
+    const chosenId = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+
+    openModal(
+      'Add Income or Resource Entry (Monthly)',
+      `
+        <form id="fin-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="fif-member">Family Member</label>
+              <select id="fif-member" class="select-input">${memberOptionsHtml(chosenId)}</select>
+            </div>
+            <div class="field">
+              <label for="fif-type">Entry Type</label>
+              <select id="fif-type" class="select-input">
+                <option value="income" ${defaultType === 'income' ? 'selected' : ''}>Income Brought In</option>
+                <option value="resource" ${defaultType === 'resource' ? 'selected' : ''}>Resource Used / Cost</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="fif-cat">Category</label>
+              <select id="fif-cat" class="select-input"></select>
+            </div>
+            <div class="field">
+              <label for="fif-amount">Monthly Amount (${esc(appState.data.currency)})</label>
+              <input id="fif-amount" type="number" min="0" step="1" class="input" required placeholder="e.g., 450" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="fif-title">Description</label>
+            <input id="fif-title" class="input" required placeholder="e.g., Monthly net salary, Grocery share, Sports tuition" />
+          </div>
+          <div class="field">
+            <label for="fif-notes">Notes</label>
+            <input id="fif-notes" class="input" placeholder="Optional context" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Entry</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const typeSel = body.querySelector('#fif-type');
+        const catSel = body.querySelector('#fif-cat');
+        const incomeCats = ['Salary / Wages', 'Freelance / Side Work', 'Investments / Benefits', 'Allowance / Chores Earned', 'Other Income'];
+        const resourceCats = ['Housing Share', 'Groceries & Dining', 'Utilities & Internet', 'Education & Activities', 'Healthcare', 'Transport', 'Personal & Clothing', 'Other Resources'];
+
+        function syncCats() {
+          const list = typeSel.value === 'income' ? incomeCats : resourceCats;
+          catSel.innerHTML = list.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        }
+        typeSel.addEventListener('change', syncCats);
+        syncCats();
+
+        body.querySelector('#fin-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          appState.data.financialItems.push({
+            id: uid('f'),
+            memberId: body.querySelector('#fif-member').value,
+            type: typeSel.value,
+            category: catSel.value,
+            title: body.querySelector('#fif-title').value.trim(),
+            monthlyAmount: Number(body.querySelector('#fif-amount').value) || 0,
+            notes: body.querySelector('#fif-notes').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Financial scale updated');
+        });
+      }
+    );
+  }
+
+  function openQuickLogModal() {
+    openModal(
+      'Quick Log Action',
+      `
+        <div class="grid grid-2">
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="emotional">❤️ Log Emotional Given / Taken</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="fulfill">🤝 Fulfill a Member’s Need</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="chore">🧹 Assign Chore / Work</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="need">🌱 Add Personal Need</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="goal">🎯 Add Goal / Achievement</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="finance">💰 Log Income / Resource</button>
+        </div>
+      `,
+      (body) => {
+        body.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-quick]');
+          if (!btn) return;
+          const act = btn.dataset.quick;
+          closeModal();
+          if (act === 'emotional') openEmotionalLogModal();
+          else if (act === 'fulfill') openFulfillNeedModal();
+          else if (act === 'chore') openChoreModal();
+          else if (act === 'need') openNeedModal();
+          else if (act === 'goal') openGoalModal();
+          else if (act === 'finance') openFinanceModal();
+        });
+      }
+    );
+  }
+
+  /* =========================
+     VIEW 1: Family Scales Overview
+     ========================= */
+
+  function renderOverviewView() {
+    const summary = computeFamilySummary();
+    const focused = appState.focusMemberId !== 'all'
+      ? summary.metrics.find((m) => m.member.id === appState.focusMemberId)
+      : null;
+
+    if (summary.metrics.length === 0) {
+      return `
+        <div class="card empty-state">
+          <h3>Welcome to HearthScale</h3>
+          <p>Start by adding your family members to see your Emotional, Household Fulfillment, and Income vs. Resources scales come to life.</p>
+          <button class="btn btn-primary" data-action="add-member">+ Add First Family Member</button>
+        </div>
+      `;
+    }
+
+    // Scale 1: Emotional Given vs Taken
+    const emoLeftVal = focused ? focused.emotionalGiven : summary.totalEmotionalGiven;
+    const emoRightVal = focused ? focused.emotionalTaken : summary.totalEmotionalTaken;
+    const emoLeftLabel = focused ? 'Emotional Given' : 'Total Support Given';
+    const emoRightLabel = focused ? 'Emotional Taken' : 'Total Support Received';
+    const emoTitle = focused ? `${focused.member.name}’s Emotional Scale` : 'Emotional Given / Taken Scale';
+    const emoSubtitle = focused
+      ? `Net balance: ${focused.emotionalNet >= 0 ? '+' : ''}${focused.emotionalNet} pts · ${focused.emotionalStatus}`
+      : `Household reciprocity equity: ${summary.emotionalEquityPct}% across ${summary.metrics.length} members`;
+
+    // Scale 2: Fulfillment of Needs to Overall Family
+    const fulfLeftVal = focused ? focused.fulfillmentScore : summary.avgFulfillmentScore;
+    const fulfRightVal = Math.max(0, 100 - fulfLeftVal);
+    const fulfTitle = focused ? `${focused.member.name}’s Family Fulfillment` : 'Overall Family Fulfillment Scale';
+    const fulfSubtitle = focused
+      ? `Chores ${focused.choreRate}% · Responsibilities ${focused.respConsistency}% · Helped others ${focused.othersFulfilledCount}×`
+      : `${summary.completedChores}/${summary.totalChores} chores done · ${summary.metNeeds}/${summary.totalNeeds} member needs fully met`;
+
+    // Scale 3: Overall Value (Income vs Resources Used)
+    const valLeftVal = focused ? focused.effectiveValueIn : summary.totalEffectiveValueIn;
+    const valRightVal = focused ? focused.resourceTotal : summary.totalResources;
+    const valNet = valLeftVal - valRightVal;
+    const valCoverage = focused ? focused.coverageRatio : summary.familyCoverageRatio;
+    const valTitle = focused ? `${focused.member.name}’s Value Scale` : 'Income vs. Resources Used Scale';
+    const valSubtitle = `${appState.data.includeHouseholdLaborInValue ? 'Income + Est. Care Value' : 'Monthly Income'} covers ${valCoverage}% of resources (${fmtSignedMoney(valNet)}/mo)`;
+
+    return `
+      <div class="stack">
+        <!-- Household KPI Bar -->
+        <div class="grid grid-4">
+          <div class="kpi-card">
+            <div class="kpi-label">Emotional Equity</div>
+            <div class="kpi-value tabular">${focused ? (focused.emotionalNet >= 0 ? '+' : '') + focused.emotionalNet + ' pts' : summary.emotionalEquityPct + '%'}</div>
+            <div class="kpi-sub">${focused ? esc(focused.emotionalStatus) : `${appState.data.emotionalLogs.length} care exchanges logged`}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Household Fulfillment</div>
+            <div class="kpi-value tabular">${fulfLeftVal}%</div>
+            <div class="kpi-sub">${focused ? `${focused.fulfillmentSharePct}% of total family effort` : `${summary.completedChores} of ${summary.totalChores} chores completed`}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Member Needs Met</div>
+            <div class="kpi-value tabular">${focused ? `${focused.needsMet}/${focused.needsTotal}` : `${summary.metNeeds}/${summary.totalNeeds}`}</div>
+            <div class="kpi-sub">${focused ? `${focused.othersFulfilledCount} needs fulfilled for others` : `${summary.partialNeeds} partially met · ${appState.data.needFulfillments.length} care acts`}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Monthly Net Value</div>
+            <div class="kpi-value tabular" style="color:${valNet >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${fmtSignedMoney(valNet)}</div>
+            <div class="kpi-sub">${fmtMoney(valLeftVal)} in vs. ${fmtMoney(valRightVal)} resources</div>
+          </div>
+        </div>
+
+        <!-- The Three Signature Family Scales -->
+        <div class="grid grid-3">
+          <section class="card scale-card emotional">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">${esc(emoTitle)}</h2>
+                <p class="card-subtitle">${esc(emoSubtitle)}</p>
+              </div>
+              <button class="btn btn-sm btn-secondary" data-action="log-emotional">+ Log</button>
+            </div>
+            <div class="scale-svg-wrap">
+              ${renderBalanceScaleSvg({
+                leftLabel: emoLeftLabel,
+                leftDisplay: `${emoLeftVal} pts`,
+                rightLabel: emoRightLabel,
+                rightDisplay: `${emoRightVal} pts`,
+                leftValue: emoLeftVal,
+                rightValue: emoRightVal,
+                leftColor: '#4a8b71',
+                rightColor: '#c46247',
+              })}
+            </div>
+            <div class="row-between" style="margin-top:12px;">
+              <span class="badge ${focused ? focused.emotionalBadge : 'badge-sage'}">${focused ? esc(focused.emotionalStatus) : `Equity ${summary.emotionalEquityPct}%`}</span>
+              <button class="btn btn-sm btn-ghost" data-goto-view="needs">View Exchanges →</button>
+            </div>
+          </section>
+
+          <section class="card scale-card fulfillment">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">${esc(fulfTitle)}</h2>
+                <p class="card-subtitle">${esc(fulfSubtitle)}</p>
+              </div>
+              <button class="btn btn-sm btn-secondary" data-action="log-fulfill">+ Care</button>
+            </div>
+            <div class="scale-svg-wrap">
+              ${renderBalanceScaleSvg({
+                leftLabel: 'Fulfilled',
+                leftDisplay: `${fulfLeftVal}%`,
+                rightLabel: 'Remaining Gap',
+                rightDisplay: `${fulfRightVal}%`,
+                leftValue: fulfLeftVal,
+                rightValue: fulfRightVal,
+                leftColor: '#2c6e63',
+                rightColor: '#d49a3a',
+              })}
+            </div>
+            <div class="row-between" style="margin-top:12px;">
+              <span class="badge badge-pine">Chores · Duties · Mutual Care</span>
+              <button class="btn btn-sm btn-ghost" data-goto-view="chores">Manage Chores →</button>
+            </div>
+          </section>
+
+          <section class="card scale-card value">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">${esc(valTitle)}</h2>
+                <p class="card-subtitle">${esc(valSubtitle)}</p>
+              </div>
+              <button class="btn btn-sm btn-secondary" data-action="add-finance">+ Entry</button>
+            </div>
+            <div class="scale-svg-wrap">
+              ${renderBalanceScaleSvg({
+                leftLabel: appState.data.includeHouseholdLaborInValue ? 'Income + Labor' : 'Income Brought In',
+                leftDisplay: `${fmtMoney(valLeftVal)}/mo`,
+                rightLabel: 'Resources Used',
+                rightDisplay: `${fmtMoney(valRightVal)}/mo`,
+                leftValue: valLeftVal,
+                rightValue: valRightVal,
+                leftColor: '#3b5b8a',
+                rightColor: '#c68b2c',
+              })}
+            </div>
+            <div class="row-between" style="margin-top:12px;">
+              <label class="toggle-label">
+                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} />
+                <span>Include est. care labor</span>
+              </label>
+              <button class="btn btn-sm btn-ghost" data-goto-view="finances">Ledger →</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Per-Member Complete Scale Comparison Matrix -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Member-by-Member Family Scale Breakdown</h2>
+              <p class="card-subtitle">Compare every member’s role, obligations, emotional give/take, household fulfillment share, rewards, and income vs. resources.</p>
+            </div>
+            <button class="btn btn-sm btn-primary" data-action="add-member">+ Add Member</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Member &amp; Role</th>
+                  <th>Obligations</th>
+                  <th>Emotional (Given / Taken)</th>
+                  <th>Family Fulfillment</th>
+                  <th>Income vs. Resources</th>
+                  <th>Points</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${summary.metrics.map((m) => {
+                  const emoLeftPct = Math.round(m.emotionalRatio * 100);
+                  const emoRightPct = 100 - emoLeftPct;
+                  return `
+                    <tr>
+                      <td>
+                        <div class="row" style="flex-wrap:nowrap;">
+                          <div class="avatar avatar-sm" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                          <div>
+                            <div style="font-weight:700;">${esc(m.member.name)}</div>
+                            <div style="font-size:0.78rem;color:var(--text-secondary);">${esc(m.member.role)}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="tabular">
+                        <strong>${m.obligationHours}h</strong>/wk
+                        <div style="font-size:0.76rem;color:var(--text-muted);">${m.member.obligations.length} commitment${m.member.obligations.length === 1 ? '' : 's'}</div>
+                      </td>
+                      <td style="min-width:170px;">
+                        <div class="row-between" style="font-size:0.78rem;margin-bottom:4px;">
+                          <span style="color:var(--sage);font-weight:600;">Given ${m.emotionalGiven}</span>
+                          <span style="color:var(--terracotta);font-weight:600;">Taken ${m.emotionalTaken}</span>
+                        </div>
+                        <div class="dual-bar">
+                          <div class="dual-bar-left" style="width:${emoLeftPct}%;background:var(--sage);"></div>
+                          <div class="dual-bar-right" style="width:${emoRightPct}%;background:var(--terracotta);"></div>
+                        </div>
+                        <div style="margin-top:4px;"><span class="badge ${m.emotionalBadge}">${esc(m.emotionalStatus)}</span></div>
+                      </td>
+                      <td style="min-width:170px;">
+                        <div class="row-between" style="font-size:0.8rem;margin-bottom:4px;">
+                          <strong class="tabular">${m.fulfillmentScore}%</strong>
+                          <span style="color:var(--text-muted);font-size:0.76rem;">${m.fulfillmentSharePct}% of family share</span>
+                        </div>
+                        <div class="meter-track">
+                          <div class="meter-fill pine" style="width:${m.fulfillmentScore}%;"></div>
+                        </div>
+                        <div style="font-size:0.75rem;color:var(--text-muted);margin-top:3px;">
+                          Chores ${m.choresDone}/${m.choresTotal} · Duties ${m.respConsistency}% · Helped ${m.othersFulfilledCount}×
+                        </div>
+                      </td>
+                      <td class="tabular" style="min-width:165px;">
+                        <div style="font-weight:700;color:${m.netValue >= 0 ? 'var(--indigo)' : 'var(--terracotta)'};">
+                          ${fmtSignedMoney(m.netValue)}/mo
+                        </div>
+                        <div style="font-size:0.76rem;color:var(--text-secondary);">
+                          In ${fmtMoney(m.effectiveValueIn)} · Used ${fmtMoney(m.resourceTotal)}
+                        </div>
+                        <div style="font-size:0.74rem;color:var(--text-muted);">Covers ${m.coverageRatio}% of resources</div>
+                      </td>
+                      <td class="tabular">
+                        <span class="badge badge-ochre">★ ${m.availablePoints} pts</span>
+                      </td>
+                      <td>
+                        <button class="btn btn-sm btn-secondary" data-open-member="${esc(m.member.id)}">Profile</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 2: Members & Deep Profile Workspace
+     ========================= */
+
+  function renderMembersView() {
+    const summary = computeFamilySummary();
+    if (summary.metrics.length === 0) {
+      return `
+        <div class="card empty-state">
+          <h3>No family members yet</h3>
+          <p>Add everyone in your household to define roles, obligations, responsibilities, needs, chores, goals, and scales.</p>
+          <button class="btn btn-primary" data-action="add-member">+ Add Family Member</button>
+        </div>
+      `;
+    }
+
+    if (!appState.selectedMemberId || !getMemberById(appState.selectedMemberId)) {
+      appState.selectedMemberId = summary.metrics[0].member.id;
+    }
+    const active = summary.metrics.find((m) => m.member.id === appState.selectedMemberId) || summary.metrics[0];
+    const mem = active.member;
+
+    const tabs = [
+      { id: 'profile', label: 'Role, Responsibilities & Obligations' },
+      { id: 'needs', label: `Needs & Fulfilling Others (${mem.needs.length})` },
+      { id: 'chores', label: `Chores & Work (${active.choresDone}/${active.choresTotal})` },
+      { id: 'goals', label: `Goals, Achievements & Rewards` },
+      { id: 'scales', label: 'Personal Scales & Value' },
+    ];
+
+    let tabBody = '';
+
+    if (appState.memberTab === 'profile') {
+      tabBody = `
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Ongoing Responsibilities</h3>
+                <p class="card-subtitle">Core household duties owned by ${esc(mem.name)} (Avg consistency: ${active.respConsistency}%)</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-add-resp="${esc(mem.id)}">+ Add</button>
+            </div>
+            ${mem.responsibilities.length === 0
+              ? `<div class="empty-state">No responsibilities defined yet.</div>`
+              : `<div class="item-list">
+                  ${mem.responsibilities.map((r) => `
+                    <div class="item-row">
+                      <div style="flex:1;">
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">${esc(r.title)}</span>
+                          <span class="badge badge-pine">${esc(r.frequency)}</span>
+                          <span class="badge badge-neutral">Weight ${r.weight}/5</span>
+                        </div>
+                        ${r.notes ? `<div class="item-meta">${esc(r.notes)}</div>` : ''}
+                        <div class="row" style="margin-top:8px;">
+                          <span style="font-size:0.78rem;color:var(--text-secondary);">Consistency:</span>
+                          <input type="range" min="0" max="100" step="5" value="${r.consistency}" data-resp-slider="${esc(mem.id)}|${esc(r.id)}" style="width:130px;accent-color:var(--pine);" />
+                          <strong class="tabular" style="font-size:0.82rem;">${r.consistency}%</strong>
+                        </div>
+                      </div>
+                      <button class="icon-btn" title="Remove responsibility" data-del-resp="${esc(mem.id)}|${esc(r.id)}">✕</button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Fixed Obligations</h3>
+                <p class="card-subtitle">Work, school, care & external commitments (${active.obligationHours} hrs/week)</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-add-ob="${esc(mem.id)}">+ Add</button>
+            </div>
+            ${mem.obligations.length === 0
+              ? `<div class="empty-state">No obligations listed yet.</div>`
+              : `<div class="item-list">
+                  ${mem.obligations.map((o) => `
+                    <div class="item-row">
+                      <div>
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">${esc(o.title)}</span>
+                          <span class="badge badge-indigo">${esc(o.category)}</span>
+                          <span class="badge badge-neutral tabular">${o.hoursPerWeek} hrs/wk</span>
+                        </div>
+                        ${o.notes ? `<div class="item-meta">${esc(o.notes)}</div>` : ''}
+                      </div>
+                      <button class="icon-btn" title="Remove obligation" data-del-ob="${esc(mem.id)}|${esc(o.id)}">✕</button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+        </div>
+      `;
+    } else if (appState.memberTab === 'needs') {
+      const fulfilledByMem = appState.data.needFulfillments.filter((nf) => nf.helperId === mem.id);
+      tabBody = `
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">${esc(mem.name)}’s Personal Needs</h3>
+                <p class="card-subtitle">${active.needsMet} Met · ${active.needsPartial} Partially Met · ${active.needsUnmet} Unmet</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-add-need-for="${esc(mem.id)}">+ Add Need</button>
+            </div>
+            ${mem.needs.length === 0
+              ? `<div class="empty-state">No needs listed yet.</div>`
+              : `<div class="item-list">
+                  ${mem.needs.map((n) => `
+                    <div class="item-row">
+                      <div style="flex:1;">
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">${esc(n.title)}</span>
+                          <span class="badge badge-neutral">${esc(n.category)}</span>
+                          <span class="badge ${n.priority === 'High' ? 'badge-terracotta' : 'badge-ochre'}">${esc(n.priority)}</span>
+                        </div>
+                        ${n.notes ? `<div class="item-meta">${esc(n.notes)}</div>` : ''}
+                        <div class="row" style="margin-top:8px;">
+                          <select class="select-input compact" style="width:auto;" data-need-status="${esc(mem.id)}|${esc(n.id)}">
+                            ${['Unmet', 'Partially Met', 'Met'].map((st) => `<option value="${st}" ${n.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                          </select>
+                          <button class="btn btn-sm btn-secondary" data-fulfill-specific="${esc(mem.id)}|${esc(n.id)}">Log Someone Fulfilling This</button>
+                        </div>
+                      </div>
+                      <button class="icon-btn" title="Delete need" data-del-need="${esc(mem.id)}|${esc(n.id)}">✕</button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Fulfilling Other Members’ Needs</h3>
+                <p class="card-subtitle">Ways ${esc(mem.name)} has shown up for others (${fulfilledByMem.length} recorded)</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-log-fulfill-as="${esc(mem.id)}">+ Record Care</button>
+            </div>
+            ${fulfilledByMem.length === 0
+              ? `<div class="empty-state">No acts of fulfilling others’ needs recorded yet.</div>`
+              : `<div class="item-list">
+                  ${fulfilledByMem.map((nf) => `
+                    <div class="item-row">
+                      <div>
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">Helped ${esc(getMemberName(nf.recipientId))}</span>
+                          <span class="badge badge-sage">${esc(nf.category)}</span>
+                          <span class="badge badge-neutral">Impact ${nf.impact}/5</span>
+                        </div>
+                        <div class="item-meta">${esc(nf.description)} · ${esc(nf.date)}</div>
+                      </div>
+                      <button class="icon-btn" title="Delete entry" data-del-fulfill="${esc(nf.id)}">✕</button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+        </div>
+      `;
+    } else if (appState.memberTab === 'chores') {
+      const memChores = appState.data.chores.filter((c) => c.assignedTo === mem.id);
+      tabBody = `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Chores &amp; Work Assigned to ${esc(mem.name)}</h3>
+              <p class="card-subtitle">${active.choresDone} of ${active.choresTotal} completed (${active.choreRate}% weighted effort)</p>
+            </div>
+            <button class="btn btn-sm btn-primary" data-add-chore-for="${esc(mem.id)}">+ Assign Work</button>
+          </div>
+          ${memChores.length === 0
+            ? `<div class="empty-state">No chores assigned yet.</div>`
+            : `<div class="item-list">${memChores.map(renderChoreRow).join('')}</div>`
+          }
+        </div>
+      `;
+    } else if (appState.memberTab === 'goals') {
+      const memGoals = appState.data.goals.filter((g) => g.memberId === mem.id);
+      const memRedemptions = appState.data.redemptions.filter((r) => r.memberId === mem.id);
+      tabBody = `
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Goals &amp; Achievements</h3>
+                <p class="card-subtitle">${active.goalsDone} achievements unlocked · ${active.goalsTotal - active.goalsDone} active</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-add-goal-for="${esc(mem.id)}">+ Add Goal</button>
+            </div>
+            ${memGoals.length === 0
+              ? `<div class="empty-state">No goals set yet.</div>`
+              : `<div class="item-list">${memGoals.map(renderGoalRow).join('')}</div>`
+            }
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Completion &amp; Rewards Wallet</h3>
+                <p class="card-subtitle">Available: <strong>${active.availablePoints} pts</strong> (Earned ${active.lifetimePoints} · Spent ${active.pointsSpent})</p>
+              </div>
+              <button class="btn btn-sm btn-secondary" data-goto-view="rewards">Reward Shop →</button>
+            </div>
+            <div class="item-list">
+              ${appState.data.rewards.map((rw) => {
+                const canAfford = active.availablePoints >= rw.costPoints;
+                return `
+                  <div class="item-row">
+                    <div>
+                      <div class="item-title">${esc(rw.title)}</div>
+                      <div class="item-meta">${esc(rw.description || rw.category)} · <strong>${rw.costPoints} pts</strong></div>
+                    </div>
+                    <button class="btn btn-sm ${canAfford ? 'btn-primary' : 'btn-secondary'}" ${canAfford ? '' : 'disabled'} data-redeem="${esc(mem.id)}|${esc(rw.id)}">
+                      ${canAfford ? 'Redeem' : `Need ${rw.costPoints - active.availablePoints}`}
+                    </button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            ${memRedemptions.length > 0 ? `
+              <h4 style="margin:16px 0 8px;font-size:0.86rem;color:var(--text-secondary);">Recent Redemptions</h4>
+              <div class="item-list">
+                ${memRedemptions.map((rd) => `
+                  <div class="item-row">
+                    <div>
+                      <div class="item-title">${esc(rd.rewardTitle)}</div>
+                      <div class="item-meta">-${rd.costPoints} pts · ${esc(rd.date)}</div>
+                    </div>
+                    <span class="badge ${rd.status === 'Fulfilled' ? 'badge-sage' : 'badge-ochre'}">${esc(rd.status)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    } else if (appState.memberTab === 'scales') {
+      const memFin = appState.data.financialItems.filter((f) => f.memberId === mem.id);
+      tabBody = `
+        <div class="stack">
+          <div class="grid grid-3">
+            <div class="card scale-card emotional">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Emotional Given / Taken</h3>
+                  <p class="card-subtitle">${esc(active.emotionalStatus)}</p>
+                </div>
+                <button class="btn btn-sm btn-secondary" data-log-emotional-as="${esc(mem.id)}">+ Log</button>
+              </div>
+              <div class="scale-svg-wrap">
+                ${renderBalanceScaleSvg({
+                  leftLabel: 'Given',
+                  leftDisplay: `${active.emotionalGiven} pts`,
+                  rightLabel: 'Taken',
+                  rightDisplay: `${active.emotionalTaken} pts`,
+                  leftValue: active.emotionalGiven,
+                  rightValue: active.emotionalTaken,
+                  leftColor: '#4a8b71',
+                  rightColor: '#c46247',
+                })}
+              </div>
+            </div>
+
+            <div class="card scale-card fulfillment">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Family Fulfillment</h3>
+                  <p class="card-subtitle">${active.fulfillmentSharePct}% share of family output</p>
+                </div>
+              </div>
+              <div class="scale-svg-wrap">
+                ${renderBalanceScaleSvg({
+                  leftLabel: 'Fulfillment',
+                  leftDisplay: `${active.fulfillmentScore}%`,
+                  rightLabel: 'Gap',
+                  rightDisplay: `${100 - active.fulfillmentScore}%`,
+                  leftValue: active.fulfillmentScore,
+                  rightValue: 100 - active.fulfillmentScore,
+                  leftColor: '#2c6e63',
+                  rightColor: '#d49a3a',
+                })}
+              </div>
+            </div>
+
+            <div class="card scale-card value">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Income vs. Resources</h3>
+                  <p class="card-subtitle">Net ${fmtSignedMoney(active.netValue)}/mo (${active.coverageRatio}%)</p>
+                </div>
+                <button class="btn btn-sm btn-secondary" data-add-fin-for="${esc(mem.id)}">+ Entry</button>
+              </div>
+              <div class="scale-svg-wrap">
+                ${renderBalanceScaleSvg({
+                  leftLabel: appState.data.includeHouseholdLaborInValue ? 'Income + Care' : 'Income',
+                  leftDisplay: `${fmtMoney(active.effectiveValueIn)}/mo`,
+                  rightLabel: 'Resources',
+                  rightDisplay: `${fmtMoney(active.resourceTotal)}/mo`,
+                  leftValue: active.effectiveValueIn,
+                  rightValue: active.resourceTotal,
+                  leftColor: '#3b5b8a',
+                  rightColor: '#c68b2c',
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">${esc(mem.name)}’s Monthly Income &amp; Resource Entries</h3>
+                <p class="card-subtitle">Income ${fmtMoney(active.incomeTotal)} vs. Resources Used ${fmtMoney(active.resourceTotal)} (Est. household labor: ${active.estLaborHoursMonthly}h ≈ ${fmtMoney(active.estLaborValue)})</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-add-fin-for="${esc(mem.id)}">+ Add Line Item</button>
+            </div>
+            ${memFin.length === 0
+              ? `<div class="empty-state">No financial entries recorded for ${esc(mem.name)}.</div>`
+              : `<div class="item-list">
+                  ${memFin.map((f) => `
+                    <div class="item-row">
+                      <div>
+                        <div class="row" style="gap:6px;">
+                          <span class="badge ${f.type === 'income' ? 'badge-indigo' : 'badge-ochre'}">${f.type === 'income' ? 'Income' : 'Resource Used'}</span>
+                          <span class="item-title">${esc(f.title)}</span>
+                          <span class="badge badge-neutral">${esc(f.category)}</span>
+                        </div>
+                        ${f.notes ? `<div class="item-meta">${esc(f.notes)}</div>` : ''}
+                      </div>
+                      <div class="row">
+                        <strong class="tabular" style="color:${f.type === 'income' ? 'var(--indigo)' : 'var(--terracotta)'};">${f.type === 'income' ? '+' : '-'}${fmtMoney(f.monthlyAmount)}/mo</strong>
+                        <button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="stack">
+        <!-- Member Selector Cards -->
+        <div class="grid grid-4">
+          ${summary.metrics.map((m) => `
+            <div class="card member-card ${m.member.id === mem.id ? 'selected' : ''}" data-select-member="${esc(m.member.id)}">
+              <div class="row" style="flex-wrap:nowrap;">
+                <div class="avatar" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                <div style="min-width:0;">
+                  <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.member.name)}</div>
+                  <div style="font-size:0.78rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.member.role)}</div>
+                </div>
+              </div>
+              <div class="member-mini-scales">
+                <div>
+                  <div class="mini-stat-label">Emotional</div>
+                  <div class="mini-stat-value tabular">${m.emotionalGiven}/${m.emotionalTaken}</div>
+                </div>
+                <div>
+                  <div class="mini-stat-label">Fulfill</div>
+                  <div class="mini-stat-value tabular">${m.fulfillmentScore}%</div>
+                </div>
+                <div>
+                  <div class="mini-stat-label">Net/Mo</div>
+                  <div class="mini-stat-value tabular" style="color:${m.netValue >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${fmtSignedMoney(m.netValue)}</div>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <!-- Selected Member Header -->
+        <section class="card">
+          <div class="row-between">
+            <div class="row" style="gap:14px;">
+              <div class="avatar avatar-lg" style="background:${esc(mem.color)};">${esc(initials(mem.name))}</div>
+              <div>
+                <div class="row" style="gap:8px;">
+                  <h2 style="margin:0;font-family:var(--font-serif);font-size:1.35rem;">${esc(mem.name)}</h2>
+                  <span class="badge badge-pine">${esc(mem.role)}</span>
+                  <span class="badge badge-neutral">${esc(mem.ageGroup)}</span>
+                  <span class="badge badge-ochre tabular">★ ${active.availablePoints} reward pts</span>
+                </div>
+                <p style="margin:5px 0 0;color:var(--text-secondary);font-size:0.9rem;">${esc(mem.bio || 'No role description added yet.')}</p>
+              </div>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm btn-secondary" data-edit-member="${esc(mem.id)}">Edit Member</button>
+              <button class="btn btn-sm btn-danger" data-delete-member="${esc(mem.id)}">Remove</button>
+            </div>
+          </div>
+
+          <div class="tabs" style="margin-top:18px;margin-bottom:0;">
+            ${tabs.map((t) => `<button class="tab-btn ${appState.memberTab === t.id ? 'active' : ''}" data-member-tab="${t.id}">${esc(t.label)}</button>`).join('')}
+          </div>
+        </section>
+
+        ${tabBody}
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 3: Chores & Work Board
+     ========================= */
+
+  function renderChoreRow(c) {
+    const done = c.status === 'Completed';
+    return `
+      <div class="item-row ${done ? 'completed' : ''}">
+        <div class="row" style="align-items:flex-start;flex:1;flex-wrap:nowrap;">
+          <button class="checkbox-btn ${done ? 'checked' : ''}" data-toggle-chore="${esc(c.id)}" aria-label="Toggle chore completion">${done ? '✓' : ''}</button>
+          <div style="flex:1;min-width:0;">
+            <div class="row" style="gap:6px;">
+              <span class="item-title" style="${done ? 'text-decoration:line-through;' : ''}">${esc(c.title)}</span>
+              <span class="badge ${done ? 'badge-sage' : c.status === 'In Progress' ? 'badge-indigo' : 'badge-ochre'}">${esc(c.status)}</span>
+              <span class="badge badge-neutral">${esc(c.frequency)}</span>
+              <span class="badge badge-pine">Effort ${c.effortWeight}/5</span>
+              <span class="badge badge-ochre">★ +${c.rewardPoints} pts</span>
+            </div>
+            <div class="item-meta">
+              Assigned to <strong>${esc(getMemberName(c.assignedTo))}</strong>
+              · Given by ${esc(getMemberName(c.assignedBy))}
+              · Due ${esc(c.dueDate)}
+              ${c.notes ? ` · ${esc(c.notes)}` : ''}
+            </div>
+          </div>
+        </div>
+        <button class="icon-btn" title="Delete chore" data-del-chore="${esc(c.id)}">✕</button>
+      </div>
+    `;
+  }
+
+  function renderChoresView() {
+    let chores = [...appState.data.chores];
+    if (appState.focusMemberId !== 'all') {
+      chores = chores.filter((c) => c.assignedTo === appState.focusMemberId);
+    }
+    const filtered = appState.choresFilterStatus === 'all'
+      ? chores
+      : chores.filter((c) => c.status === appState.choresFilterStatus);
+
+    const doneCount = chores.filter((c) => c.status === 'Completed').length;
+    const openCount = chores.length - doneCount;
+    const pct = chores.length > 0 ? Math.round((doneCount / chores.length) * 100) : 100;
+
+    return `
+      <div class="stack">
+        <div class="grid grid-3">
+          <div class="kpi-card">
+            <div class="kpi-label">Chore Completion Rate</div>
+            <div class="kpi-value tabular">${pct}%</div>
+            <div class="kpi-sub">${doneCount} completed · ${openCount} open</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total Reward Points Available</div>
+            <div class="kpi-value tabular">★ ${chores.filter((c) => c.status !== 'Completed').reduce((s, c) => s + (c.rewardPoints || 0), 0)}</div>
+            <div class="kpi-sub">Earned automatically when checked off</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Weighted Effort Completed</div>
+            <div class="kpi-value tabular">${chores.filter((c) => c.status === 'Completed').reduce((s, c) => s + (c.effortWeight || 1), 0)} / ${chores.reduce((s, c) => s + (c.effortWeight || 1), 0)}</div>
+            <div class="kpi-sub">Feeds directly into Family Fulfillment Scale</div>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="row">
+              <h2 class="card-title">Household Chores &amp; Assigned Work</h2>
+              <div class="row" style="gap:6px;">
+                ${['all', 'Pending', 'In Progress', 'Completed'].map((st) => `
+                  <button class="btn btn-sm ${appState.choresFilterStatus === st ? 'btn-primary' : 'btn-secondary'}" data-chore-filter="${st}">
+                    ${st === 'all' ? 'All' : st}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+            <button class="btn btn-primary" data-action="add-chore">+ Assign Chore</button>
+          </div>
+          ${filtered.length === 0
+            ? `<div class="empty-state">No chores match this filter.</div>`
+            : `<div class="item-list">${filtered.map(renderChoreRow).join('')}</div>`
+          }
+        </section>
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 4: Needs & Emotional Care
+     ========================= */
+
+  function renderNeedsView() {
+    const members = appState.focusMemberId === 'all'
+      ? appState.data.members
+      : appState.data.members.filter((m) => m.id === appState.focusMemberId);
+
+    const fulfillments = appState.focusMemberId === 'all'
+      ? appState.data.needFulfillments
+      : appState.data.needFulfillments.filter((nf) => nf.helperId === appState.focusMemberId || nf.recipientId === appState.focusMemberId);
+
+    const emoLogs = appState.focusMemberId === 'all'
+      ? appState.data.emotionalLogs
+      : appState.data.emotionalLogs.filter((e) => e.giverId === appState.focusMemberId || e.receiverId === appState.focusMemberId);
+
+    return `
+      <div class="stack">
+        <!-- Needs Matrix -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Every Member’s Needs &amp; Current Status</h2>
+              <p class="card-subtitle">Make unspoken needs visible so the whole family can step up and fulfill them.</p>
+            </div>
+            <div class="row">
+              <button class="btn btn-secondary" data-action="log-fulfill">🤝 Fulfill a Need</button>
+              <button class="btn btn-primary" data-action="add-need">+ Add Need</button>
+            </div>
+          </div>
+
+          ${members.length === 0
+            ? `<div class="empty-state">Add family members first.</div>`
+            : `<div class="grid grid-2">
+                ${members.map((m) => `
+                  <div style="border:1px solid var(--border-light);border-radius:var(--radius-md);padding:14px;background:#fcfbf8;">
+                    <div class="row-between" style="margin-bottom:10px;">
+                      <div class="row">
+                        <div class="avatar avatar-sm" style="background:${esc(m.color)};">${esc(initials(m.name))}</div>
+                        <div>
+                          <strong>${esc(m.name)}</strong>
+                          <div style="font-size:0.76rem;color:var(--text-secondary);">${esc(m.role)}</div>
+                        </div>
+                      </div>
+                      <button class="btn btn-sm btn-ghost" data-add-need-for="${esc(m.id)}">+ Need</button>
+                    </div>
+                    ${m.needs.length === 0
+                      ? `<div style="font-size:0.84rem;color:var(--text-muted);">No needs listed.</div>`
+                      : `<div class="item-list">
+                          ${m.needs.map((n) => `
+                            <div class="item-row" style="background:#ffffff;">
+                              <div style="flex:1;">
+                                <div class="row" style="gap:6px;">
+                                  <span class="item-title" style="font-size:0.9rem;">${esc(n.title)}</span>
+                                  <span class="badge ${n.status === 'Met' ? 'badge-sage' : n.status === 'Partially Met' ? 'badge-ochre' : 'badge-terracotta'}">${esc(n.status)}</span>
+                                </div>
+                                <div class="item-meta">${esc(n.category)} · ${esc(n.priority)} Priority${n.notes ? ` · ${esc(n.notes)}` : ''}</div>
+                              </div>
+                              <button class="btn btn-sm btn-secondary" data-fulfill-specific="${esc(m.id)}|${esc(n.id)}">Fulfill</button>
+                            </div>
+                          `).join('')}
+                        </div>`
+                    }
+                  </div>
+                `).join('')}
+              </div>`
+          }
+        </section>
+
+        <!-- Mutual Fulfillment & Emotional Ledger -->
+        <div class="grid grid-2">
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Fulfillment of Others’ Needs Log</h2>
+                <p class="card-subtitle">Concrete acts of care that directly raise the Family Fulfillment Scale.</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-action="log-fulfill">+ Log Care</button>
+            </div>
+            ${fulfillments.length === 0
+              ? `<div class="empty-state">No need fulfillments logged yet.</div>`
+              : `<div class="item-list">
+                  ${fulfillments.map((nf) => `
+                    <div class="item-row">
+                      <div>
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">${esc(getMemberName(nf.helperId))} → ${esc(getMemberName(nf.recipientId))}</span>
+                          <span class="badge badge-pine">${esc(nf.category)}</span>
+                          <span class="badge badge-neutral">Impact ${nf.impact}/5</span>
+                        </div>
+                        <div class="item-meta">${esc(nf.description)} · ${esc(nf.date)}</div>
+                      </div>
+                      <button class="icon-btn" data-del-fulfill="${esc(nf.id)}" title="Delete">✕</button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Emotional Given / Taken Ledger</h2>
+                <p class="card-subtitle">Tracks who is pouring emotional energy out and who is receiving care.</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-action="log-emotional">+ Log Exchange</button>
+            </div>
+            ${emoLogs.length === 0
+              ? `<div class="empty-state">No emotional exchanges logged yet.</div>`
+              : `<div class="item-list">
+                  ${emoLogs.map((el) => `
+                    <div class="item-row">
+                      <div>
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">${esc(getMemberName(el.giverId))} gave to ${esc(getMemberName(el.receiverId))}</span>
+                          <span class="badge badge-sage">${esc(el.category)}</span>
+                          <span class="badge badge-terracotta">Weight ${el.weight}/5</span>
+                        </div>
+                        <div class="item-meta">${esc(el.note)} · ${esc(el.date)}</div>
+                      </div>
+                      <button class="icon-btn" data-del-emo="${esc(el.id)}" title="Delete">✕</button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </section>
+        </div>
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 5: Goals, Achievements & Rewards
+     ========================= */
+
+  function renderGoalRow(g) {
+    const done = g.status === 'Completed';
+    return `
+      <div class="item-row ${done ? 'completed' : ''}">
+        <div style="flex:1;">
+          <div class="row" style="gap:6px;">
+            <span class="item-title">${done ? '🏆 ' : '🎯 '}${esc(g.title)}</span>
+            <span class="badge ${done ? 'badge-sage' : 'badge-indigo'}">${esc(g.status)}</span>
+            <span class="badge badge-neutral">${esc(g.category)}</span>
+            <span class="badge badge-ochre">★ ${g.rewardPoints} pts</span>
+          </div>
+          <div class="item-meta">
+            <strong>${esc(getMemberName(g.memberId))}</strong> · Target ${esc(g.targetDate)}${g.notes ? ` · ${esc(g.notes)}` : ''}
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <input type="range" min="0" max="100" step="5" value="${g.progress}" data-goal-progress="${esc(g.id)}" style="width:150px;accent-color:var(--pine);" />
+            <strong class="tabular" style="font-size:0.84rem;">${g.progress}%</strong>
+            ${!done ? `<button class="btn btn-sm btn-primary" data-complete-goal="${esc(g.id)}">Mark Completed</button>` : ''}
+          </div>
+        </div>
+        <button class="icon-btn" data-del-goal="${esc(g.id)}" title="Delete goal">✕</button>
+      </div>
+    `;
+  }
+
+  function renderRewardsView() {
+    const summary = computeFamilySummary();
+    const goals = appState.focusMemberId === 'all'
+      ? appState.data.goals
+      : appState.data.goals.filter((g) => g.memberId === appState.focusMemberId);
+
+    const activeGoals = goals.filter((g) => g.status !== 'Completed');
+    const achievements = goals.filter((g) => g.status === 'Completed');
+    const redeemingMemberId = appState.focusMemberId !== 'all'
+      ? appState.focusMemberId
+      : (appState.data.members[0]?.id || '');
+
+    return `
+      <div class="stack">
+        <!-- Member Points Wallets -->
+        <div class="grid grid-4">
+          ${summary.metrics.map((m) => `
+            <div class="kpi-card">
+              <div class="row" style="gap:8px;">
+                <div class="avatar avatar-sm" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                <div class="kpi-label">${esc(m.member.name)}</div>
+              </div>
+              <div class="kpi-value tabular" style="color:var(--ochre);">★ ${m.availablePoints} pts</div>
+              <div class="kpi-sub">${m.goalsDone} achievements · ${m.choresDone} chores done</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="grid grid-2">
+          <!-- Active Goals & Achievements -->
+          <div class="stack">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Active Goals</h2>
+                  <p class="card-subtitle">Slide progress or mark completed to unlock achievements & reward points.</p>
+                </div>
+                <button class="btn btn-sm btn-primary" data-action="add-goal">+ New Goal</button>
+              </div>
+              ${activeGoals.length === 0
+                ? `<div class="empty-state">All current goals completed! Add a new goal.</div>`
+                : `<div class="item-list">${activeGoals.map(renderGoalRow).join('')}</div>`
+              }
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Achievements Wall</h2>
+                  <p class="card-subtitle">Completed milestones celebrated by the family.</p>
+                </div>
+              </div>
+              ${achievements.length === 0
+                ? `<div class="empty-state">No completed achievements yet.</div>`
+                : `<div class="item-list">${achievements.map(renderGoalRow).join('')}</div>`
+              }
+            </section>
+          </div>
+
+          <!-- Completion & Reward Catalog -->
+          <div class="stack">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Family Reward Catalog</h2>
+                  <p class="card-subtitle">Redeem points earned from chores & completed goals.</p>
+                </div>
+                <button class="btn btn-sm btn-primary" data-action="add-reward">+ Add Reward</button>
+              </div>
+              ${appState.data.members.length > 0 ? `
+                <div class="row" style="margin-bottom:12px;">
+                  <label for="redeem-as-select" style="font-size:0.84rem;font-weight:600;color:var(--text-secondary);">Redeeming for:</label>
+                  <select id="redeem-as-select" class="select-input compact" style="width:auto;">
+                    ${summary.metrics.map((m) => `<option value="${esc(m.member.id)}" ${m.member.id === redeemingMemberId ? 'selected' : ''}>${esc(m.member.name)} (★ ${m.availablePoints} pts)</option>`).join('')}
+                  </select>
+                </div>
+              ` : ''}
+              <div class="item-list">
+                ${appState.data.rewards.map((rw) => `
+                  <div class="item-row">
+                    <div>
+                      <div class="row" style="gap:6px;">
+                        <span class="item-title">${esc(rw.title)}</span>
+                        <span class="badge badge-ochre tabular">★ ${rw.costPoints} pts</span>
+                        <span class="badge badge-neutral">${esc(rw.category)}</span>
+                      </div>
+                      ${rw.description ? `<div class="item-meta">${esc(rw.description)}</div>` : ''}
+                    </div>
+                    <div class="row">
+                      <button class="btn btn-sm btn-primary" data-redeem-shop="${esc(rw.id)}">Claim</button>
+                      <button class="icon-btn" data-del-reward="${esc(rw.id)}" title="Delete reward">✕</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Reward Redemptions Log</h2>
+                  <p class="card-subtitle">Mark claimed rewards as fulfilled once delivered.</p>
+                </div>
+              </div>
+              ${appState.data.redemptions.length === 0
+                ? `<div class="empty-state">No rewards claimed yet.</div>`
+                : `<div class="item-list">
+                    ${appState.data.redemptions.map((rd) => `
+                      <div class="item-row">
+                        <div>
+                          <div class="item-title">${esc(getMemberName(rd.memberId))} — ${esc(rd.rewardTitle)}</div>
+                          <div class="item-meta">-${rd.costPoints} pts · ${esc(rd.date)}</div>
+                        </div>
+                        <div class="row">
+                          <button class="btn btn-sm ${rd.status === 'Fulfilled' ? 'btn-secondary' : 'btn-primary'}" data-toggle-redemption="${esc(rd.id)}">
+                            ${rd.status === 'Fulfilled' ? '✓ Fulfilled' : 'Mark Fulfilled'}
+                          </button>
+                          <button class="icon-btn" data-del-redemption="${esc(rd.id)}" title="Refund / Remove">✕</button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>`
+              }
+            </section>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 6: Income vs Resources Value Scale
+     ========================= */
+
+  function renderFinancesView() {
+    const summary = computeFamilySummary();
+    const items = appState.focusMemberId === 'all'
+      ? appState.data.financialItems
+      : appState.data.financialItems.filter((f) => f.memberId === appState.focusMemberId);
+
+    const metricsList = appState.focusMemberId === 'all'
+      ? summary.metrics
+      : summary.metrics.filter((m) => m.member.id === appState.focusMemberId);
+
+    return `
+      <div class="stack">
+        <section class="card scale-card value">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Household Value Scale: Income Brought In vs. Resources Used</h2>
+              <p class="card-subtitle">Compare each member’s financial intake against the monthly household resources they use.</p>
+            </div>
+            <div class="row">
+              <label class="toggle-label">
+                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} />
+                <span>Include est. unpaid care/chore labor (${esc(appState.data.currency)}${appState.data.hourlyHouseholdRate}/hr)</span>
+              </label>
+              <button class="btn btn-primary" data-action="add-finance">+ Add Entry</button>
+            </div>
+          </div>
+
+          <div class="grid grid-2" style="align-items:center;">
+            <div class="scale-svg-wrap">
+              ${renderBalanceScaleSvg({
+                leftLabel: appState.data.includeHouseholdLaborInValue ? 'Total Income + Care Value' : 'Total Monthly Income',
+                leftDisplay: `${fmtMoney(summary.totalEffectiveValueIn)}/mo`,
+                rightLabel: 'Total Resources Used',
+                rightDisplay: `${fmtMoney(summary.totalResources)}/mo`,
+                leftValue: summary.totalEffectiveValueIn,
+                rightValue: summary.totalResources,
+                leftColor: '#3b5b8a',
+                rightColor: '#c68b2c',
+              })}
+            </div>
+
+            <div class="stack" style="gap:12px;">
+              ${metricsList.map((m) => {
+                const total = Math.max(1, m.effectiveValueIn + m.resourceTotal);
+                const inPct = Math.round((m.effectiveValueIn / total) * 100);
+                const outPct = 100 - inPct;
+                return `
+                  <div style="padding:12px;border:1px solid var(--border-light);border-radius:var(--radius-md);background:#fcfbf8;">
+                    <div class="row-between" style="margin-bottom:6px;">
+                      <div class="row">
+                        <div class="avatar avatar-sm" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                        <div>
+                          <strong>${esc(m.member.name)}</strong>
+                          <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:6px;">${esc(m.member.role)}</span>
+                        </div>
+                      </div>
+                      <strong class="tabular" style="color:${m.netValue >= 0 ? 'var(--indigo)' : 'var(--terracotta)'};">
+                        ${fmtSignedMoney(m.netValue)}/mo (${m.coverageRatio}%)
+                      </strong>
+                    </div>
+                    <div class="dual-bar">
+                      <div class="dual-bar-left" style="width:${inPct}%;background:var(--indigo);"></div>
+                      <div class="dual-bar-right" style="width:${outPct}%;background:var(--ochre);"></div>
+                    </div>
+                    <div class="row-between" style="font-size:0.78rem;color:var(--text-secondary);margin-top:5px;">
+                      <span>Income: ${fmtMoney(m.incomeTotal)}${appState.data.includeHouseholdLaborInValue ? ` + Care ~${fmtMoney(m.estLaborValue)}` : ''}</span>
+                      <span>Resources Used: ${fmtMoney(m.resourceTotal)}</span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Monthly Income &amp; Resource Line Items</h2>
+              <p class="card-subtitle">${items.length} entries recorded</p>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm btn-secondary" data-action="add-finance-resource">+ Resource Used</button>
+              <button class="btn btn-sm btn-primary" data-action="add-finance-income">+ Income</button>
+            </div>
+          </div>
+          ${items.length === 0
+            ? `<div class="empty-state">No financial items recorded yet.</div>`
+            : `<div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Member</th>
+                      <th>Type</th>
+                      <th>Category</th>
+                      <th>Description</th>
+                      <th>Monthly Amount</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${items.map((f) => `
+                      <tr>
+                        <td><strong>${esc(getMemberName(f.memberId))}</strong></td>
+                        <td><span class="badge ${f.type === 'income' ? 'badge-indigo' : 'badge-ochre'}">${f.type === 'income' ? 'Income' : 'Resource Used'}</span></td>
+                        <td>${esc(f.category)}</td>
+                        <td>
+                          <div>${esc(f.title)}</div>
+                          ${f.notes ? `<div style="font-size:0.76rem;color:var(--text-muted);">${esc(f.notes)}</div>` : ''}
+                        </td>
+                        <td class="tabular" style="font-weight:700;color:${f.type === 'income' ? 'var(--indigo)' : 'var(--terracotta)'};">
+                          ${f.type === 'income' ? '+' : '-'}${fmtMoney(f.monthlyAmount)}
+                        </td>
+                        <td><button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button></td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>`
+          }
+        </section>
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 7: Local Network & Data Sync
+     ========================= */
+
+  function renderNetworkView() {
+    const isLan = appState.networkMode === 'lan';
+    const lanUrls = appState.networkInfo?.lanUrls || [];
+
+    return `
+      <div class="stack">
+        <div class="grid grid-2">
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Local Network (LAN) Status</h2>
+                <p class="card-subtitle">Share HearthScale across phones, tablets & laptops on your home Wi-Fi with zero cloud accounts.</p>
+              </div>
+              <span class="badge ${isLan ? 'badge-sage' : 'badge-ochre'}">${isLan ? '● LAN Server Active' : '● Browser Standalone'}</span>
+            </div>
+
+            ${isLan ? `
+              <div class="stack" style="gap:10px;">
+                <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
+                  Connected to your local network server on <strong>${esc(appState.networkInfo?.hostname || 'localhost')}</strong>.
+                  All changes sync in real time to <strong>${Math.max(1, appState.networkInfo?.connectedDevices || 1)}</strong> connected device(s) and save to <code>data/family-state.json</code>.
+                </p>
+                ${lanUrls.length > 0 ? lanUrls.map((u) => `
+                  <div class="lan-url-row">
+                    <div>
+                      <div style="font-size:0.74rem;color:var(--text-secondary);">Open on any device on your Wi-Fi (${esc(u.interface)})</div>
+                      <div class="lan-url-text">${esc(u.url)}</div>
+                    </div>
+                    <button class="btn btn-sm btn-primary" data-copy-text="${esc(u.url)}">Copy URL</button>
+                  </div>
+                `).join('') : `
+                  <div class="lan-url-row">
+                    <div class="lan-url-text">${esc(appState.networkInfo?.localUrl || 'http://localhost:3000')}</div>
+                    <button class="btn btn-sm btn-primary" data-copy-text="${esc(appState.networkInfo?.localUrl || 'http://localhost:3000')}">Copy URL</button>
+                  </div>
+                `}
+              </div>
+            ` : `
+              <div class="stack" style="gap:12px;">
+                <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
+                  You are currently viewing HearthScale in <strong>Local Device Mode</strong> (changes save automatically in your browser).
+                  To sync live across all family phones, tablets, and laptops on your home Wi-Fi, run the built-in zero-dependency LAN server on any computer at home:
+                </p>
+                <div class="code-box">npm start</div>
+                <p style="margin:0;font-size:0.84rem;color:var(--text-muted);">
+                  The server prints your household’s local Wi-Fi address (e.g., <code>http://192.168.1.42:3000</code>). Every family member opens that link in their browser — no accounts, no cloud, 100% private on your local network.
+                </p>
+              </div>
+            `}
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Household Settings &amp; Backup</h2>
+                <p class="card-subtitle">Export/import your family JSON ledger, customize currency, or start fresh.</p>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="set-family-name">Household Name</label>
+                  <input id="set-family-name" class="input" value="${esc(appState.data.familyName)}" />
+                </div>
+                <div class="field">
+                  <label for="set-currency">Currency Symbol</label>
+                  <input id="set-currency" class="input" maxlength="4" value="${esc(appState.data.currency || '$')}" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="set-labor-rate">Estimated Household Care Rate (${esc(appState.data.currency)}/hr, optional toggle)</label>
+                <input id="set-labor-rate" type="number" min="1" max="200" class="input" value="${appState.data.hourlyHouseholdRate || 20}" />
+              </div>
+              <div class="row">
+                <button class="btn btn-primary" data-save-settings>Save Household Settings</button>
+              </div>
+
+              <div class="nav-divider" style="background:var(--border-light);margin:6px 0;"></div>
+
+              <div class="row">
+                <button class="btn btn-secondary" data-export-json>⬇ Export Family JSON</button>
+                <label class="btn btn-secondary" style="cursor:pointer;">
+                  ⬆ Import Family JSON
+                  <input type="file" id="import-json-input" accept="application/json" style="display:none;" />
+                </label>
+              </div>
+              <div class="row">
+                <button class="btn btn-secondary" data-reset-sample>↺ Load Sample Family</button>
+                <button class="btn btn-danger" data-reset-blank>Start Blank Family</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+  }
+
+  /* =========================
+     Main App Render & Navigation
+     ========================= */
+
+  const VIEW_META = {
+    overview: { title: 'Family Scales', subtitle: 'Emotional balance, household fulfillment, and financial value across the family' },
+    members: { title: 'Members & Roles', subtitle: 'Each member’s role, responsibilities, obligations, needs, chores, goals & personal scales' },
+    chores: { title: 'Chores & Work', subtitle: 'Assign tasks, verify completion, and award points that feed the fulfillment scale' },
+    needs: { title: 'Needs & Emotional Care', subtitle: 'Track personal needs, how members fulfill each other’s needs, and emotional given/taken' },
+    rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
+    finances: { title: 'Income & Resources Scale', subtitle: 'Compare monthly income brought in against resources used by each member' },
+    network: { title: 'Local Network & Data', subtitle: 'Connect family devices over home Wi-Fi, export backups, and configure household settings' },
+  };
+
+  function renderApp() {
+    if (!appState.data) return;
+
+    // Sidebar household name
+    document.getElementById('sidebar-family-name').textContent = appState.data.familyName;
+
+    // Active Member Filter dropdown
+    const focusSel = document.getElementById('member-focus-select');
+    const prevFocus = appState.focusMemberId;
+    if (prevFocus !== 'all' && !getMemberById(prevFocus)) {
+      appState.focusMemberId = 'all';
+    }
+    focusSel.innerHTML = `<option value="all">All Family Members (${appState.data.members.length})</option>` +
+      appState.data.members.map((m) => `<option value="${esc(m.id)}" ${appState.focusMemberId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+
+    // Active nav button
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === appState.currentView);
+    });
+
+    // Header
+    const meta = VIEW_META[appState.currentView] || VIEW_META.overview;
+    document.getElementById('page-title').textContent = meta.title;
+    document.getElementById('page-subtitle').textContent = meta.subtitle;
+
+    // Content
+    const content = document.getElementById('app-content');
+    if (appState.currentView === 'overview') content.innerHTML = renderOverviewView();
+    else if (appState.currentView === 'members') content.innerHTML = renderMembersView();
+    else if (appState.currentView === 'chores') content.innerHTML = renderChoresView();
+    else if (appState.currentView === 'needs') content.innerHTML = renderNeedsView();
+    else if (appState.currentView === 'rewards') content.innerHTML = renderRewardsView();
+    else if (appState.currentView === 'finances') content.innerHTML = renderFinancesView();
+    else if (appState.currentView === 'network') content.innerHTML = renderNetworkView();
+  }
+
+  function switchView(view) {
+    appState.currentView = view;
+    closeMobileSidebar();
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function closeMobileSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebar-overlay').classList.remove('visible');
+  }
+
+  /* =========================
+     Event Delegation & Wiring
+     ========================= */
+
+  function bindGlobalEvents() {
+    // Sidebar nav
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    // Mobile drawer
+    document.getElementById('open-sidebar-btn').addEventListener('click', () => {
+      document.getElementById('sidebar').classList.add('open');
+      document.getElementById('sidebar-overlay').classList.add('visible');
+    });
+    document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileSidebar);
+    document.getElementById('sidebar-overlay').addEventListener('click', closeMobileSidebar);
+
+    // Focus filter
+    document.getElementById('member-focus-select').addEventListener('change', (e) => {
+      appState.focusMemberId = e.target.value;
+      if (appState.focusMemberId !== 'all') {
+        appState.selectedMemberId = appState.focusMemberId;
+      }
+      renderApp();
+    });
+
+    // Topbar buttons
+    document.getElementById('add-member-top-btn').addEventListener('click', () => openMemberModal());
+    document.getElementById('quick-log-btn').addEventListener('click', () => openQuickLogModal());
+    document.getElementById('family-name-btn').addEventListener('click', () => switchView('network'));
+
+    // Modal close
+    document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-backdrop' || e.target.closest('[data-close-modal]')) {
+        closeModal();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    // Delegated clicks inside main content
+    const content = document.getElementById('app-content');
+
+    content.addEventListener('click', (e) => {
+      const target = e.target.closest('button, [data-select-member]');
+      if (!target) return;
+
+      if (target.dataset.gotoView) return switchView(target.dataset.gotoView);
+
+      if (target.dataset.openMember) {
+        appState.selectedMemberId = target.dataset.openMember;
+        appState.memberTab = 'profile';
+        return switchView('members');
+      }
+
+      if (target.dataset.selectMember) {
+        appState.selectedMemberId = target.dataset.selectMember;
+        return renderApp();
+      }
+
+      if (target.dataset.memberTab) {
+        appState.memberTab = target.dataset.memberTab;
+        return renderApp();
+      }
+
+      // Generic actions
+      const action = target.dataset.action;
+      if (action === 'add-member') return openMemberModal();
+      if (action === 'log-emotional') return openEmotionalLogModal();
+      if (action === 'log-fulfill') return openFulfillNeedModal();
+      if (action === 'add-need') return openNeedModal();
+      if (action === 'add-chore') return openChoreModal();
+      if (action === 'add-goal') return openGoalModal();
+      if (action === 'add-reward') return openRewardModal();
+      if (action === 'add-finance' || action === 'add-finance-income') return openFinanceModal(null, 'income');
+      if (action === 'add-finance-resource') return openFinanceModal(null, 'resource');
+
+      // Member-scoped add/edit/delete
+      if (target.dataset.editMember) return openMemberModal(getMemberById(target.dataset.editMember));
+      if (target.dataset.deleteMember) {
+        const m = getMemberById(target.dataset.deleteMember);
+        if (!m || !confirm(`Remove ${m.name} and their associated entries?`)) return;
+        appState.data.members = appState.data.members.filter((x) => x.id !== m.id);
+        appState.data.chores = appState.data.chores.filter((c) => c.assignedTo !== m.id);
+        appState.data.goals = appState.data.goals.filter((g) => g.memberId !== m.id);
+        appState.data.financialItems = appState.data.financialItems.filter((f) => f.memberId !== m.id);
+        appState.data.emotionalLogs = appState.data.emotionalLogs.filter((el) => el.giverId !== m.id && el.receiverId !== m.id);
+        appState.data.needFulfillments = appState.data.needFulfillments.filter((nf) => nf.helperId !== m.id && nf.recipientId !== m.id);
+        if (appState.selectedMemberId === m.id) appState.selectedMemberId = appState.data.members[0]?.id || null;
+        if (appState.focusMemberId === m.id) appState.focusMemberId = 'all';
+        persistState();
+        renderApp();
+        showToast(`Removed ${m.name}`);
+        return;
+      }
+
+      if (target.dataset.addResp) return openResponsibilityModal(target.dataset.addResp);
+      if (target.dataset.addOb) return openObligationModal(target.dataset.addOb);
+      if (target.dataset.addNeedFor) return openNeedModal(target.dataset.addNeedFor);
+      if (target.dataset.addChoreFor) return openChoreModal(target.dataset.addChoreFor);
+      if (target.dataset.addGoalFor) return openGoalModal(target.dataset.addGoalFor);
+      if (target.dataset.addFinFor) return openFinanceModal(target.dataset.addFinFor, 'income');
+      if (target.dataset.logEmotionalAs) return openEmotionalLogModal(target.dataset.logEmotionalAs);
+      if (target.dataset.logFulfillAs) return openFulfillNeedModal({ helperId: target.dataset.logFulfillAs });
+      if (target.dataset.fulfillSpecific) {
+        const [recipientId, needId] = target.dataset.fulfillSpecific.split('|');
+        return openFulfillNeedModal({ recipientId, needId });
+      }
+
+      // Deletions
+      if (target.dataset.delResp) {
+        const [mid, rid] = target.dataset.delResp.split('|');
+        const m = getMemberById(mid);
+        if (m) m.responsibilities = m.responsibilities.filter((r) => r.id !== rid);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delOb) {
+        const [mid, oid] = target.dataset.delOb.split('|');
+        const m = getMemberById(mid);
+        if (m) m.obligations = m.obligations.filter((o) => o.id !== oid);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delNeed) {
+        const [mid, nid] = target.dataset.delNeed.split('|');
+        const m = getMemberById(mid);
+        if (m) m.needs = m.needs.filter((n) => n.id !== nid);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delFulfill) {
+        appState.data.needFulfillments = appState.data.needFulfillments.filter((x) => x.id !== target.dataset.delFulfill);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delEmo) {
+        appState.data.emotionalLogs = appState.data.emotionalLogs.filter((x) => x.id !== target.dataset.delEmo);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delChore) {
+        appState.data.chores = appState.data.chores.filter((x) => x.id !== target.dataset.delChore);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delGoal) {
+        appState.data.goals = appState.data.goals.filter((x) => x.id !== target.dataset.delGoal);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delReward) {
+        appState.data.rewards = appState.data.rewards.filter((x) => x.id !== target.dataset.delReward);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delRedemption) {
+        appState.data.redemptions = appState.data.redemptions.filter((x) => x.id !== target.dataset.delRedemption);
+        persistState();
+        showToast('Redemption removed & points returned');
+        return renderApp();
+      }
+      if (target.dataset.delFin) {
+        appState.data.financialItems = appState.data.financialItems.filter((x) => x.id !== target.dataset.delFin);
+        persistState();
+        return renderApp();
+      }
+
+      // Chores toggle & filter
+      if (target.dataset.toggleChore) {
+        const c = appState.data.chores.find((x) => x.id === target.dataset.toggleChore);
+        if (!c) return;
+        if (c.status === 'Completed') {
+          c.status = 'Pending';
+          c.completedAt = null;
+        } else {
+          c.status = 'Completed';
+          c.completedAt = todayIso();
+          showToast(`Completed! +${c.rewardPoints} pts for ${getMemberName(c.assignedTo)}`);
+        }
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.choreFilter) {
+        appState.choresFilterStatus = target.dataset.choreFilter;
+        return renderApp();
+      }
+
+      // Goals complete
+      if (target.dataset.completeGoal) {
+        const g = appState.data.goals.find((x) => x.id === target.dataset.completeGoal);
+        if (!g) return;
+        g.progress = 100;
+        g.status = 'Completed';
+        g.completedAt = todayIso();
+        persistState();
+        renderApp();
+        showToast(`🏆 Achievement unlocked! +${g.rewardPoints} pts`);
+        return;
+      }
+
+      // Reward redemptions
+      if (target.dataset.redeem) {
+        const [memberId, rewardId] = target.dataset.redeem.split('|');
+        return redeemReward(memberId, rewardId);
+      }
+      if (target.dataset.redeemShop) {
+        const sel = document.getElementById('redeem-as-select');
+        const memberId = sel?.value;
+        if (!memberId) return showToast('Select a family member first');
+        return redeemReward(memberId, target.dataset.redeemShop);
+      }
+      if (target.dataset.toggleRedemption) {
+        const rd = appState.data.redemptions.find((x) => x.id === target.dataset.toggleRedemption);
+        if (rd) {
+          rd.status = rd.status === 'Fulfilled' ? 'Claimed' : 'Fulfilled';
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+
+      // Network / Settings actions
+      if (target.dataset.copyText) {
+        navigator.clipboard?.writeText(target.dataset.copyText);
+        showToast('Copied LAN URL to clipboard');
+        return;
+      }
+      if (target.hasAttribute('data-save-settings')) {
+        const fn = document.getElementById('set-family-name')?.value.trim();
+        const cur = document.getElementById('set-currency')?.value.trim() || '$';
+        const rate = Number(document.getElementById('set-labor-rate')?.value) || 20;
+        if (fn) appState.data.familyName = fn;
+        appState.data.currency = cur;
+        appState.data.hourlyHouseholdRate = rate;
+        persistState();
+        renderApp();
+        showToast('Household settings saved');
+        return;
+      }
+      if (target.hasAttribute('data-export-json')) {
+        const blob = new Blob([JSON.stringify(appState.data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `hearthscale-${todayIso()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Exported family backup JSON');
+        return;
+      }
+      if (target.hasAttribute('data-reset-sample')) {
+        if (!confirm('Replace current data with the sample Alvarez Family dataset?')) return;
+        appState.data = createSampleData();
+        appState.focusMemberId = 'all';
+        appState.selectedMemberId = appState.data.members[0]?.id || null;
+        persistState();
+        renderApp();
+        showToast('Loaded sample family');
+        return;
+      }
+      if (target.hasAttribute('data-reset-blank')) {
+        const name = prompt('Enter your household name:', appState.data.familyName || 'Our Family');
+        if (name === null) return;
+        appState.data = createBlankData(name.trim() || 'Our Family');
+        appState.focusMemberId = 'all';
+        appState.selectedMemberId = null;
+        persistState();
+        renderApp();
+        showToast('Started fresh blank household');
+        return;
+      }
+    });
+
+    // Delegated changes (sliders, selects, checkboxes, file import)
+    content.addEventListener('change', (e) => {
+      const t = e.target;
+
+      if (t.hasAttribute('data-toggle-labor')) {
+        appState.data.includeHouseholdLaborInValue = t.checked;
+        persistState();
+        renderApp();
+        return;
+      }
+
+      if (t.dataset.needStatus) {
+        const [mid, nid] = t.dataset.needStatus.split('|');
+        const m = getMemberById(mid);
+        const need = m?.needs.find((n) => n.id === nid);
+        if (need) {
+          need.status = t.value;
+          persistState();
+          renderApp();
+          showToast(`Updated need status to ${t.value}`);
+        }
+        return;
+      }
+
+      if (t.dataset.respSlider) {
+        const [mid, rid] = t.dataset.respSlider.split('|');
+        const m = getMemberById(mid);
+        const resp = m?.responsibilities.find((r) => r.id === rid);
+        if (resp) {
+          resp.consistency = Number(t.value) || 0;
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+
+      if (t.dataset.goalProgress) {
+        const g = appState.data.goals.find((x) => x.id === t.dataset.goalProgress);
+        if (g) {
+          g.progress = Number(t.value) || 0;
+          if (g.progress >= 100) {
+            g.status = 'Completed';
+            g.completedAt = todayIso();
+            showToast(`🏆 Achievement unlocked! +${g.rewardPoints} pts`);
+          } else {
+            g.status = 'Active';
+            g.completedAt = null;
+          }
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+
+      if (t.id === 'import-json-input' && t.files?.[0]) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (!parsed || !Array.isArray(parsed.members)) throw new Error('Invalid format');
+            appState.data = parsed;
+            appState.focusMemberId = 'all';
+            appState.selectedMemberId = parsed.members[0]?.id || null;
+            persistState();
+            renderApp();
+            showToast('Imported family ledger successfully');
+          } catch {
+            showToast('Could not import file — invalid HearthScale JSON');
+          }
+        };
+        reader.readAsText(t.files[0]);
+      }
+    });
+  }
+
+  function redeemReward(memberId, rewardId) {
+    const member = getMemberById(memberId);
+    const reward = appState.data.rewards.find((r) => r.id === rewardId);
+    if (!member || !reward) return;
+    const metrics = computeMemberMetrics(member);
+    if (metrics.availablePoints < reward.costPoints) {
+      showToast(`${member.name} needs ${reward.costPoints - metrics.availablePoints} more pts for this reward`);
+      return;
+    }
+    appState.data.redemptions.unshift({
+      id: uid('rd'),
+      memberId: member.id,
+      rewardId: reward.id,
+      rewardTitle: reward.title,
+      costPoints: reward.costPoints,
+      date: todayIso(),
+      status: 'Claimed',
+    });
+    persistState();
+    renderApp();
+    showToast(`${member.name} redeemed "${reward.title}"!`);
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    bindGlobalEvents();
+    initSyncAndData();
+  });
+})();
