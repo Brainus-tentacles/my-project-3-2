@@ -33,13 +33,13 @@
       "id": "a700c940-98c6-45ff-bf17-f919919cdd37",
       "role": "user",
       "content": "Change the names of the people and their roles to the following. Name: Kadee Anderson",
-      "status": "pending",
+      "status": "cancelled",
       "model": "gemini-4-neon-high",
       "client_type": "gemini-bridge",
       "parent_message_id": null,
       "created_at": "2026-12-11T23:19:24.630Z",
       "sender": "ios",
-      "is_cancelled": false
+      "is_cancelled": true
     }
   ]
 }
