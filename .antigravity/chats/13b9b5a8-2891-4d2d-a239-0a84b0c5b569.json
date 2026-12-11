@@ -40,6 +40,18 @@
       "created_at": "2026-12-11T23:19:24.630Z",
       "sender": "ios",
       "is_cancelled": true
+    },
+    {
+      "id": "f4da1134-4edd-4b27-9b7a-d7eaa709110a",
+      "role": "user",
+      "content": "Change the names of the people and their roles to the following. Kadee Anderson- Mother/Queen of household/Main Boss",
+      "status": "cancelled",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-11T23:24:24.983Z",
+      "sender": "ios",
+      "is_cancelled": true
     }
   ]
 }
