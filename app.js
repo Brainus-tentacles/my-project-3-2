@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'hearthscale_family_state_v1';
+  const STORAGE_KEY = 'hearthscale_family_state_v2';
   const CLIENT_ID = `client_${Math.random().toString(36).slice(2, 10)}`;
   const MEMBER_COLORS = ['#2c6e63', '#3b5b8a', '#c46247', '#b57f24', '#6d597a', '#357a5b', '#9c4a5b', '#4d6b7c'];
 
@@ -78,180 +78,141 @@
   function createSampleData() {
     const today = todayIso();
     return {
-      version: 1,
-      familyName: 'The Alvarez Family',
+      version: 2,
+      familyName: 'Anderson-Sorrell Household',
       currency: '$',
       includeHouseholdLaborInValue: false,
       hourlyHouseholdRate: 22,
       updatedAt: new Date().toISOString(),
       members: [
         {
-          id: 'm_elena',
-          name: 'Elena Alvarez',
-          role: 'Parent & Household Organizer',
+          id: 'm_kadee',
+          name: 'Kadee Anderson',
+          role: 'Mother/Queen of household/Main Boss',
           ageGroup: 'Adult',
           color: '#2c6e63',
-          bio: 'Coordinates meal planning, medical appointments, family finances, and works 35 hrs/wk as a clinic operations lead.',
+          bio: 'Leads the household, coordinates family schedules, meals, finances, and sets the vision and standards for the home.',
           responsibilities: [
-            { id: 'r1', title: 'Weekly grocery planning & budget tracking', frequency: 'Weekly', weight: 4, consistency: 95, notes: 'Sunday meal list & pantry check' },
-            { id: 'r2', title: 'Weeknight family dinners (Mon–Thu)', frequency: 'Weekly', weight: 5, consistency: 90, notes: 'Prepares main meals with Mateo helping set up' },
-            { id: 'r3', title: 'School communication & appointments', frequency: 'Ongoing', weight: 4, consistency: 92, notes: 'Calendars, pediatric & dental visits' },
+            { id: 'r1', title: 'Household leadership, grocery planning & budget oversight', frequency: 'Weekly', weight: 5, consistency: 95, notes: 'Keeps the household running smoothly' },
+            { id: 'r2', title: 'Weeknight family dinners & meal coordination', frequency: 'Weekly', weight: 5, consistency: 90, notes: 'Leads meal prep with River and Wayne pitching in' },
+            { id: 'r3', title: 'Appointments, calendars & family administration', frequency: 'Ongoing', weight: 4, consistency: 92, notes: 'School, medical, and household scheduling' },
           ],
           obligations: [
-            { id: 'o1', title: 'Clinic Operations Lead (Day Job)', category: 'Work', hoursPerWeek: 36, notes: 'Mon–Fri 8:30am–4:00pm' },
-            { id: 'o2', title: 'Check-ins with Grandmother Rosa', category: 'Care', hoursPerWeek: 4, notes: 'Calls & Saturday errand run' },
+            { id: 'o1', title: 'Primary Work & Career Commitments', category: 'Work', hoursPerWeek: 38, notes: 'Weekday schedule' },
+            { id: 'o2', title: 'Family Planning & Extended Family Care', category: 'Care', hoursPerWeek: 5, notes: 'Weekly calls & errands' },
           ],
           needs: [
-            { id: 'n1', title: 'Uninterrupted quiet hour on Sunday mornings', category: 'Time & Space', priority: 'High', status: 'Partially Met', notes: 'Reading or walk alone to recharge' },
-            { id: 'n2', title: 'Shared mental load for dinner cleanup', category: 'Practical', priority: 'High', status: 'Met', notes: 'David & Maya handle kitchen reset' },
-            { id: 'n3', title: 'Appreciation & check-ins during busy clinic weeks', category: 'Emotional', priority: 'Medium', status: 'Partially Met', notes: 'Short evening decompress chat' },
+            { id: 'n1', title: 'Uninterrupted quiet recharge time on weekends', category: 'Time & Space', priority: 'High', status: 'Partially Met', notes: 'Protected downtime with no household questions' },
+            { id: 'n2', title: 'Shared mental load for evening kitchen cleanup', category: 'Practical', priority: 'High', status: 'Met', notes: 'Wayne & River handle dinner reset' },
+            { id: 'n3', title: 'Appreciation & check-ins during busy weeks', category: 'Emotional', priority: 'Medium', status: 'Partially Met', notes: 'Short evening decompress chat' },
           ],
         },
         {
-          id: 'm_david',
-          name: 'David Alvarez',
-          role: 'Parent & Primary Provider',
-          ageGroup: 'Adult',
-          color: '#3b5b8a',
-          bio: 'Software engineer covering major household utilities & mortgage, manages home maintenance, school drop-offs, and weekend breakfasts.',
-          responsibilities: [
-            { id: 'r4', title: 'Morning school drop-off & car maintenance', frequency: 'Daily', weight: 4, consistency: 96, notes: '7:40am weekday departure' },
-            { id: 'r5', title: 'Home repairs, yard care & trash/recycling', frequency: 'Weekly', weight: 4, consistency: 88, notes: 'Bins out Tuesday night, lawn Saturday' },
-            { id: 'r6', title: 'Evening kitchen reset & dishwasher', frequency: 'Daily', weight: 4, consistency: 85, notes: 'Clears counters after dinner' },
-          ],
-          obligations: [
-            { id: 'o3', title: 'Full-Time Engineering Role', category: 'Work', hoursPerWeek: 44, notes: 'Includes occasional on-call rotations' },
-            { id: 'o4', title: 'Youth Soccer Assistant Coaching', category: 'Community', hoursPerWeek: 3, notes: 'Mateo’s Thursday practice & Saturday game' },
-          ],
-          needs: [
-            { id: 'n4', title: '30-minute decompression buffer after work', category: 'Time & Space', priority: 'Medium', status: 'Met', notes: 'Change clothes and stretch before evening rush' },
-            { id: 'n5', title: 'Encouragement when work deadlines stack up', category: 'Emotional', priority: 'High', status: 'Met', notes: 'Feeling backed up as a team' },
-            { id: 'n6', title: 'Two gym sessions per week for back health', category: 'Physical', priority: 'High', status: 'Partially Met', notes: 'Tue/Thu evenings' },
-          ],
-        },
-        {
-          id: 'm_maya',
-          name: 'Maya Alvarez',
-          role: 'Teen & Older Sibling',
+          id: 'm_river',
+          name: 'River Sorrell',
+          role: 'Daughter/Successor',
           ageGroup: 'Teen',
           color: '#c46247',
-          bio: '16-year-old high school junior balancing AP coursework, part-time weekend cafe shifts, laundry duties, and mentoring Mateo.',
+          bio: 'Daughter and future heir to running the throne—balancing schoolwork, personal growth, household chores, and stepping up as Successor.',
           responsibilities: [
-            { id: 'r7', title: 'Own laundry & folding shared towels', frequency: 'Weekly', weight: 3, consistency: 82, notes: 'Saturdays' },
-            { id: 'r8', title: 'Help Mateo with math homework twice a week', frequency: 'Weekly', weight: 3, consistency: 90, notes: 'Tue & Thu after school' },
+            { id: 'r4', title: 'Own laundry & folding shared household towels', frequency: 'Weekly', weight: 3, consistency: 85, notes: 'Weekend reset' },
+            { id: 'r5', title: 'Keep room tidy & help prep dinner table', frequency: 'Daily', weight: 3, consistency: 88, notes: 'Daily habit building' },
           ],
           obligations: [
-            { id: 'o5', title: 'High School & AP Homework', category: 'School', hoursPerWeek: 38, notes: 'Junior year college prep' },
-            { id: 'o6', title: 'Weekend Neighborhood Cafe Shift', category: 'Work', hoursPerWeek: 8, notes: 'Saturday mornings — saving for car fund' },
+            { id: 'o3', title: 'School & Homework', category: 'School', hoursPerWeek: 35, notes: 'Classes, projects & studying' },
+            { id: 'o4', title: 'Extracurriculars & Personal Development', category: 'Community', hoursPerWeek: 6, notes: 'Weekly activities & clubs' },
           ],
           needs: [
-            { id: 'n7', title: 'Privacy & quiet study desk before exams', category: 'Time & Space', priority: 'High', status: 'Met', notes: 'Closed door respected during study blocks' },
-            { id: 'n8', title: 'Rides to robotics club on Wednesdays', category: 'Practical', priority: 'Medium', status: 'Met', notes: 'Pickup at 5:30pm' },
-            { id: 'n9', title: 'Listening without immediate lectures on tough days', category: 'Emotional', priority: 'High', status: 'Partially Met', notes: 'Just wants to vent first' },
+            { id: 'n4', title: 'Quiet study space & privacy before tests', category: 'Time & Space', priority: 'High', status: 'Met', notes: 'Respected study blocks' },
+            { id: 'n5', title: 'Transportation & support for activities', category: 'Practical', priority: 'Medium', status: 'Met', notes: 'Coordinated with Kadee & Wayne' },
+            { id: 'n6', title: 'Listening without immediate lectures on tough days', category: 'Emotional', priority: 'High', status: 'Partially Met', notes: 'Space to vent and be heard first' },
           ],
         },
         {
-          id: 'm_mateo',
-          name: 'Mateo Alvarez',
-          role: 'Younger Child & Pet Caretaker',
-          ageGroup: 'Child',
-          color: '#b57f24',
-          bio: '10-year-old fifth grader, energetic soccer player, chief caretaker of Biscuit the dog, and enthusiastic table setter.',
+          id: 'm_wayne',
+          name: 'Wayne',
+          role: 'Step-Wayne/Human in training/Final Boss',
+          ageGroup: 'Adult',
+          color: '#3b5b8a',
+          bio: 'Step-Wayne, human in training, and Final Boss—handles heavy lifting, maintenance, backup logistics, and leveling up household support.',
           responsibilities: [
-            { id: 'r9', title: 'Feed & water Biscuit morning and evening', frequency: 'Daily', weight: 3, consistency: 92, notes: 'Checks water bowl after school too' },
-            { id: 'r10', title: 'Set dinner table & clear own plate', frequency: 'Daily', weight: 2, consistency: 80, notes: 'Napkins, cups, silverware' },
+            { id: 'r6', title: 'Home maintenance, yard care & trash/recycling', frequency: 'Weekly', weight: 4, consistency: 88, notes: 'Bins out on schedule & household fixes' },
+            { id: 'r7', title: 'Evening kitchen reset & dishwasher', frequency: 'Daily', weight: 4, consistency: 85, notes: 'Clears counters and runs dishwasher after dinner' },
+            { id: 'r8', title: 'Errands, car upkeep & backup driving', frequency: 'Weekly', weight: 4, consistency: 92, notes: 'Fuel, maintenance & pickups' },
           ],
           obligations: [
-            { id: 'o7', title: '5th Grade School & Reading Log', category: 'School', hoursPerWeek: 32, notes: '20 mins nightly reading' },
-            { id: 'o8', title: 'Youth Soccer Team', category: 'Community', hoursPerWeek: 4, notes: 'Practice & weekend match' },
+            { id: 'o5', title: 'Full-Time Work Schedule', category: 'Work', hoursPerWeek: 42, notes: 'Primary weekday shifts' },
+            { id: 'o6', title: 'Ongoing Training & Skill Building', category: 'Community', hoursPerWeek: 4, notes: 'Leveling up human-in-training stats' },
           ],
           needs: [
-            { id: 'n10', title: 'One-on-one play or reading time before bed', category: 'Emotional', priority: 'High', status: 'Met', notes: '15 mins of chapter book or board game' },
-            { id: 'n11', title: 'Help breaking big school projects into steps', category: 'Practical', priority: 'Medium', status: 'Met', notes: 'Science fair poster planning' },
-            { id: 'n12', title: 'New soccer cleats for spring season', category: 'Financial', priority: 'Low', status: 'Unmet', notes: 'Outgrowing current pair' },
+            { id: 'n7', title: '30-minute decompression buffer after work', category: 'Time & Space', priority: 'Medium', status: 'Met', notes: 'Reset before evening duties' },
+            { id: 'n8', title: 'Clear expectations & encouragement from the Main Boss', category: 'Emotional', priority: 'High', status: 'Met', notes: 'Feeling backed up as a team' },
+            { id: 'n9', title: 'Consistent workout / health time twice a week', category: 'Physical', priority: 'High', status: 'Partially Met', notes: 'Keeps energy high for Final Boss duties' },
           ],
         },
       ],
       chores: [
-        { id: 'c1', title: 'Meal prep lunches & grocery run', assignedTo: 'm_elena', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Stocked fruit and snacks' },
-        { id: 'c2', title: 'Deep clean kitchen & wipe appliances', assignedTo: 'm_david', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Oven & stovetop spotless' },
-        { id: 'c3', title: 'Take out trash & recycling bins', assignedTo: 'm_david', assignedBy: 'm_david', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
-        { id: 'c4', title: 'Vacuum upstairs hallway & stairs', assignedTo: 'm_maya', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 35, status: 'Completed', completedAt: today, notes: 'Done before Saturday shift' },
-        { id: 'c5', title: 'Clean shared bathroom sink & mirror', assignedTo: 'm_maya', assignedBy: 'm_david', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 30, status: 'Pending', completedAt: null, notes: 'Before Sunday evening' },
-        { id: 'c6', title: 'Walk & brush Biscuit the dog', assignedTo: 'm_mateo', assignedBy: 'm_elena', frequency: 'Daily', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '20-minute neighborhood loop' },
-        { id: 'c7', title: 'Tidy living room & put away toys/books', assignedTo: 'm_mateo', assignedBy: 'm_david', frequency: 'Daily', dueDate: today, effortWeight: 2, rewardPoints: 15, status: 'Completed', completedAt: today, notes: '' },
-        { id: 'c8', title: 'Organize garage tool shelf', assignedTo: 'm_david', assignedBy: 'm_david', frequency: 'One-time', dueDate: today, effortWeight: 4, rewardPoints: 45, status: 'In Progress', completedAt: null, notes: 'Halfway done' },
-        { id: 'c9', title: 'Sort & fold family towel basket', assignedTo: 'm_elena', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
-        { id: 'c10', title: 'Water patio plants & sweep porch', assignedTo: 'm_mateo', assignedBy: 'm_elena', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Pending', completedAt: null, notes: '' },
+        { id: 'c1', title: 'Weekly grocery run & meal prep planning', assignedTo: 'm_kadee', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Stocked pantry and snacks' },
+        { id: 'c2', title: 'Deep clean kitchen & wipe appliances', assignedTo: 'm_wayne', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Stovetop & counters spotless' },
+        { id: 'c3', title: 'Take out trash & recycling bins', assignedTo: 'm_wayne', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
+        { id: 'c4', title: 'Vacuum hallway, stairs & common area', assignedTo: 'm_river', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 35, status: 'Completed', completedAt: today, notes: 'Finished ahead of schedule' },
+        { id: 'c5', title: 'Clean bathroom sink, counter & mirror', assignedTo: 'm_river', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 30, status: 'Pending', completedAt: null, notes: 'Before Sunday evening' },
+        { id: 'c6', title: 'Organize garage & utility shelf', assignedTo: 'm_wayne', assignedBy: 'm_wayne', frequency: 'One-time', dueDate: today, effortWeight: 4, rewardPoints: 45, status: 'In Progress', completedAt: null, notes: 'Halfway complete' },
+        { id: 'c7', title: 'Sort & fold household towel basket', assignedTo: 'm_kadee', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
+        { id: 'c8', title: 'Tidy living room & put away shared items', assignedTo: 'm_river', assignedBy: 'm_wayne', frequency: 'Daily', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
       ],
       needFulfillments: [
-        { id: 'nf1', helperId: 'm_david', recipientId: 'm_elena', needId: 'n2', category: 'Practical', description: 'Handled full dinner cleanup & packed school lunches so Elena could rest.', impact: 4, date: today },
-        { id: 'nf2', helperId: 'm_elena', recipientId: 'm_david', needId: 'n5', category: 'Emotional', description: 'Sat down for tea and talked through his stressful sprint release.', impact: 4, date: today },
-        { id: 'nf3', helperId: 'm_maya', recipientId: 'm_mateo', needId: 'n11', category: 'Practical', description: 'Helped Mateo map out his science fair volcano timeline.', impact: 4, date: today },
-        { id: 'nf4', helperId: 'm_elena', recipientId: 'm_maya', needId: 'n8', category: 'Practical', description: 'Picked Maya up from robotics club and brought warm soup.', impact: 3, date: today },
-        { id: 'nf5', helperId: 'm_david', recipientId: 'm_mateo', needId: 'n10', category: 'Quality Time', description: 'Played 30 minutes of chess and read two chapters before bed.', impact: 4, date: today },
-        { id: 'nf6', helperId: 'm_mateo', recipientId: 'm_elena', needId: 'n3', category: 'Care', description: 'Made Elena a thank-you drawing and helped unload groceries.', impact: 3, date: today },
-        { id: 'nf7', helperId: 'm_maya', recipientId: 'm_elena', needId: 'n1', category: 'Care', description: 'Kept Sunday morning quiet and made coffee for both parents.', impact: 3, date: today },
+        { id: 'nf1', helperId: 'm_wayne', recipientId: 'm_kadee', needId: 'n2', category: 'Practical', description: 'Handled full dinner cleanup and reset the kitchen so Kadee could rest.', impact: 4, date: today },
+        { id: 'nf2', helperId: 'm_kadee', recipientId: 'm_wayne', needId: 'n8', category: 'Emotional', description: 'Checked in over coffee and acknowledged Wayne’s hard work this week.', impact: 4, date: today },
+        { id: 'nf3', helperId: 'm_kadee', recipientId: 'm_river', needId: 'n5', category: 'Practical', description: 'Handled afternoon pickup and brought River’s favorite snack.', impact: 3, date: today },
+        { id: 'nf4', helperId: 'm_river', recipientId: 'm_kadee', needId: 'n1', category: 'Care', description: 'Kept the morning quiet and made coffee for Kadee.', impact: 3, date: today },
+        { id: 'nf5', helperId: 'm_wayne', recipientId: 'm_river', needId: 'n4', category: 'Practical', description: 'Set up River’s desk lamp and kept common noise low during study time.', impact: 3, date: today },
       ],
       emotionalLogs: [
-        { id: 'el1', giverId: 'm_elena', receiverId: 'm_david', category: 'Listening & Empathy', weight: 4, note: 'Supported David during late-night product launch stress.', date: today },
-        { id: 'el2', giverId: 'm_elena', receiverId: 'm_maya', category: 'Patience & Grace', weight: 4, note: 'Listened patiently after a tough AP chemistry quiz without lecturing.', date: today },
-        { id: 'el3', giverId: 'm_elena', receiverId: 'm_mateo', category: 'Comfort & Care', weight: 3, note: 'Calmed bedtime worries about the upcoming soccer tournament.', date: today },
-        { id: 'el4', giverId: 'm_david', receiverId: 'm_elena', category: 'Encouragement', weight: 4, note: 'Thanked Elena openly at dinner & protected her evening break.', date: today },
-        { id: 'el5', giverId: 'm_david', receiverId: 'm_mateo', category: 'Quality Presence', weight: 4, note: 'Cheered Mateo on at soccer practice and praised his effort.', date: today },
-        { id: 'el6', giverId: 'm_david', receiverId: 'm_maya', category: 'Encouragement', weight: 3, note: 'Helped Maya feel confident about her cafe job interview.', date: today },
-        { id: 'el7', giverId: 'm_maya', receiverId: 'm_mateo', category: 'Patience & Grace', weight: 4, note: 'Encouraged Mateo patiently through tricky fraction homework.', date: today },
-        { id: 'el8', giverId: 'm_maya', receiverId: 'm_elena', category: 'Listening & Empathy', weight: 3, note: 'Checked in on Mom after a long shift at the clinic.', date: today },
-        { id: 'el9', giverId: 'm_mateo', receiverId: 'm_david', category: 'Comfort & Care', weight: 2, note: 'Shared jokes & big hugs when Dad got home tired.', date: today },
-        { id: 'el10', giverId: 'm_mateo', receiverId: 'm_elena', category: 'Encouragement', weight: 2, note: 'Wrote a sweet note on the fridge for Mom.', date: today },
+        { id: 'el1', giverId: 'm_kadee', receiverId: 'm_wayne', category: 'Listening & Empathy', weight: 4, note: 'Supported Wayne after a demanding workweek.', date: today },
+        { id: 'el2', giverId: 'm_kadee', receiverId: 'm_river', category: 'Patience & Grace', weight: 4, note: 'Listened patiently after a tough school day without lecturing.', date: today },
+        { id: 'el3', giverId: 'm_wayne', receiverId: 'm_kadee', category: 'Encouragement', weight: 4, note: 'Thanked Kadee openly & protected her evening recharge break.', date: today },
+        { id: 'el4', giverId: 'm_wayne', receiverId: 'm_river', category: 'Encouragement', weight: 3, note: 'Cheered River on and boosted confidence before a big project.', date: today },
+        { id: 'el5', giverId: 'm_river', receiverId: 'm_kadee', category: 'Listening & Empathy', weight: 3, note: 'Checked in on Mom after a long day.', date: today },
+        { id: 'el6', giverId: 'm_river', receiverId: 'm_wayne', category: 'Comfort & Care', weight: 3, note: 'Shared laughs and helped Wayne unwind after work.', date: today },
       ],
       goals: [
-        { id: 'g1', memberId: 'm_elena', title: 'Establish stress-free Sunday meal prep rhythm', category: 'Family', progress: 100, rewardPoints: 60, targetDate: today, status: 'Completed', completedAt: today, notes: '4 consecutive weeks completed!' },
-        { id: 'g2', memberId: 'm_david', title: 'Complete 8 strength workouts this month', category: 'Health', progress: 75, rewardPoints: 60, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '6 of 8 sessions done' },
-        { id: 'g3', memberId: 'm_maya', title: 'Save $400 toward first car insurance fund', category: 'Financial', progress: 85, rewardPoints: 80, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '$340 saved so far from cafe shifts' },
-        { id: 'g4', memberId: 'm_maya', title: 'Honor roll across all AP classes', category: 'Academic & Work', progress: 100, rewardPoints: 100, targetDate: today, status: 'Completed', completedAt: today, notes: 'Achieved 3.9 GPA this term!' },
-        { id: 'g5', memberId: 'm_mateo', title: 'Read 5 chapter books this quarter', category: 'Academic & Work', progress: 100, rewardPoints: 75, targetDate: today, status: 'Completed', completedAt: today, notes: 'Finished book #5 this week!' },
-        { id: 'g6', memberId: 'm_mateo', title: '30-day streak of feeding Biscuit without reminders', category: 'Personal', progress: 70, rewardPoints: 50, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: 'Day 21 of 30!' },
+        { id: 'g1', memberId: 'm_kadee', title: 'Establish stress-free Sunday meal prep rhythm', category: 'Family', progress: 100, rewardPoints: 60, targetDate: today, status: 'Completed', completedAt: today, notes: '4 consecutive weeks completed!' },
+        { id: 'g2', memberId: 'm_wayne', title: 'Complete 8 strength workouts this month', category: 'Health', progress: 75, rewardPoints: 60, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '6 of 8 sessions done' },
+        { id: 'g3', memberId: 'm_river', title: 'Hit academic honor roll & stay ahead on assignments', category: 'Academic & Work', progress: 100, rewardPoints: 90, targetDate: today, status: 'Completed', completedAt: today, notes: 'Strong finish this term!' },
+        { id: 'g4', memberId: 'm_river', title: 'Save $300 toward personal savings goal', category: 'Financial', progress: 80, rewardPoints: 75, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '$240 saved so far' },
       ],
       rewards: [
         { id: 'rw1', title: 'Pick Friday Family Movie & Takeout', costPoints: 50, category: 'Privilege', description: 'Full veto-free choice of movie and dinner spot.' },
         { id: 'rw2', title: 'Chore Pass (Skip One Routine Chore)', costPoints: 40, category: 'Chore Pass', description: 'Trade in points so another volunteer covers one daily chore.' },
-        { id: 'rw3', title: 'Solo Coffee / Bookstore Outing ($25)', costPoints: 75, category: 'Outing', description: 'Two uninterrupted hours out with a $25 treat budget.' },
+        { id: 'rw3', title: 'Solo Coffee / Outing Treat ($25)', costPoints: 75, category: 'Outing', description: 'Two uninterrupted hours out with a $25 treat budget.' },
         { id: 'rw4', title: 'Extra Weekend Game / Screen Hour', costPoints: 35, category: 'Privilege', description: 'Bonus 60 minutes of gaming or streaming on Saturday.' },
         { id: 'rw5', title: '$20 Personal Allowance Bonus', costPoints: 90, category: 'Allowance', description: 'Direct cash or savings deposit reward.' },
       ],
       redemptions: [
-        { id: 'rd1', memberId: 'm_mateo', rewardId: 'rw4', rewardTitle: 'Extra Weekend Game / Screen Hour', costPoints: 35, date: today, status: 'Fulfilled' },
-        { id: 'rd2', memberId: 'm_maya', rewardId: 'rw1', rewardTitle: 'Pick Friday Family Movie & Takeout', costPoints: 50, date: today, status: 'Claimed' },
+        { id: 'rd1', memberId: 'm_river', rewardId: 'rw1', rewardTitle: 'Pick Friday Family Movie & Takeout', costPoints: 50, date: today, status: 'Claimed' },
       ],
       financialItems: [
-        // Elena
-        { id: 'f1', memberId: 'm_elena', type: 'income', category: 'Salary / Wages', title: 'Clinic Operations Salary (Net)', monthlyAmount: 3650, notes: 'Biweekly take-home' },
-        { id: 'f2', memberId: 'm_elena', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share (Adult)', monthlyAmount: 950, notes: 'Proportional household overhead' },
-        { id: 'f3', memberId: 'm_elena', type: 'resource', category: 'Groceries & Dining', title: 'Food & Household Supplies Share', monthlyAmount: 340, notes: '' },
-        { id: 'f4', memberId: 'm_elena', type: 'resource', category: 'Transport', title: 'Commute Fuel & Car Insurance Share', monthlyAmount: 240, notes: '' },
-        { id: 'f5', memberId: 'm_elena', type: 'resource', category: 'Personal & Clothing', title: 'Personal Care & Wellness', monthlyAmount: 190, notes: '' },
+        // Kadee Anderson
+        { id: 'f1', memberId: 'm_kadee', type: 'income', category: 'Salary / Wages', title: 'Primary Monthly Income (Net)', monthlyAmount: 4200, notes: 'Monthly take-home' },
+        { id: 'f2', memberId: 'm_kadee', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share', monthlyAmount: 1050, notes: 'Proportional household overhead' },
+        { id: 'f3', memberId: 'm_kadee', type: 'resource', category: 'Groceries & Dining', title: 'Food & Household Supplies Share', monthlyAmount: 350, notes: '' },
+        { id: 'f4', memberId: 'm_kadee', type: 'resource', category: 'Transport', title: 'Fuel & Car Insurance Share', monthlyAmount: 240, notes: '' },
+        { id: 'f5', memberId: 'm_kadee', type: 'resource', category: 'Personal & Clothing', title: 'Personal Care & Wellness', monthlyAmount: 190, notes: '' },
 
-        // David
-        { id: 'f6', memberId: 'm_david', type: 'income', category: 'Salary / Wages', title: 'Software Engineering Salary (Net)', monthlyAmount: 5400, notes: 'Monthly net pay' },
-        { id: 'f7', memberId: 'm_david', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share (Adult)', monthlyAmount: 950, notes: '' },
-        { id: 'f8', memberId: 'm_david', type: 'resource', category: 'Groceries & Dining', title: 'Food & Coffee Share', monthlyAmount: 360, notes: '' },
-        { id: 'f9', memberId: 'm_david', type: 'resource', category: 'Transport', title: 'Commute & Vehicle Maintenance Share', monthlyAmount: 280, notes: '' },
-        { id: 'f10', memberId: 'm_david', type: 'resource', category: 'Healthcare', title: 'Gym & Health Copays', monthlyAmount: 160, notes: '' },
+        // Wayne
+        { id: 'f6', memberId: 'm_wayne', type: 'income', category: 'Salary / Wages', title: 'Primary Monthly Income (Net)', monthlyAmount: 4800, notes: 'Monthly take-home' },
+        { id: 'f7', memberId: 'm_wayne', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share', monthlyAmount: 1050, notes: '' },
+        { id: 'f8', memberId: 'm_wayne', type: 'resource', category: 'Groceries & Dining', title: 'Food & Coffee Share', monthlyAmount: 360, notes: '' },
+        { id: 'f9', memberId: 'm_wayne', type: 'resource', category: 'Transport', title: 'Commute & Vehicle Maintenance Share', monthlyAmount: 270, notes: '' },
+        { id: 'f10', memberId: 'm_wayne', type: 'resource', category: 'Healthcare', title: 'Gym & Health Expenses', monthlyAmount: 160, notes: '' },
 
-        // Maya
-        { id: 'f11', memberId: 'm_maya', type: 'income', category: 'Freelance / Side Work', title: 'Weekend Cafe Part-Time Pay', monthlyAmount: 380, notes: 'Covers own outings & car savings' },
-        { id: 'f12', memberId: 'm_maya', type: 'resource', category: 'Housing Share', title: 'Room & Utilities Share', monthlyAmount: 420, notes: '' },
-        { id: 'f13', memberId: 'm_maya', type: 'resource', category: 'Groceries & Dining', title: 'Groceries & School Lunches', monthlyAmount: 290, notes: '' },
-        { id: 'f14', memberId: 'm_maya', type: 'resource', category: 'Education & Activities', title: 'Robotics Club, AP Fees & Phone Plan', monthlyAmount: 195, notes: '' },
-        { id: 'f15', memberId: 'm_maya', type: 'resource', category: 'Personal & Clothing', title: 'Clothing & Personal Items', monthlyAmount: 110, notes: '' },
-
-        // Mateo
-        { id: 'f16', memberId: 'm_mateo', type: 'income', category: 'Allowance / Chores Earned', title: 'Earned Chore & Pet-Care Allowance', monthlyAmount: 40, notes: 'Rewarded for consistent daily habits' },
-        { id: 'f17', memberId: 'm_mateo', type: 'resource', category: 'Housing Share', title: 'Room & Utilities Share', monthlyAmount: 420, notes: '' },
-        { id: 'f18', memberId: 'm_mateo', type: 'resource', category: 'Groceries & Dining', title: 'Groceries & Snacks', monthlyAmount: 250, notes: '' },
-        { id: 'f19', memberId: 'm_mateo', type: 'resource', category: 'Education & Activities', title: 'Youth Soccer League & School Supplies', monthlyAmount: 155, notes: '' },
-        { id: 'f20', memberId: 'm_mateo', type: 'resource', category: 'Personal & Clothing', title: 'Clothes, Books & Gear', monthlyAmount: 95, notes: '' },
+        // River Sorrell
+        { id: 'f11', memberId: 'm_river', type: 'income', category: 'Allowance / Chores Earned', title: 'Earned Chore & Side Income', monthlyAmount: 120, notes: 'Allowance & extra jobs' },
+        { id: 'f12', memberId: 'm_river', type: 'resource', category: 'Housing Share', title: 'Room & Utilities Share', monthlyAmount: 450, notes: '' },
+        { id: 'f13', memberId: 'm_river', type: 'resource', category: 'Groceries & Dining', title: 'Groceries & Lunches', monthlyAmount: 280, notes: '' },
+        { id: 'f14', memberId: 'm_river', type: 'resource', category: 'Education & Activities', title: 'School, Clubs & Phone Plan', monthlyAmount: 185, notes: '' },
+        { id: 'f15', memberId: 'm_river', type: 'resource', category: 'Personal & Clothing', title: 'Clothing & Personal Items', monthlyAmount: 110, notes: '' },
       ],
     };
   }
@@ -726,7 +687,7 @@
           <div class="form-row-2">
             <div class="field">
               <label for="mf-name">Full Name</label>
-              <input id="mf-name" class="input" required value="${esc(existingMember?.name || '')}" placeholder="e.g., Sofia Alvarez" />
+              <input id="mf-name" class="input" required value="${esc(existingMember?.name || '')}" placeholder="e.g., Alex Anderson" />
             </div>
             <div class="field">
               <label for="mf-age">Age Group</label>
@@ -3102,7 +3063,7 @@
         return;
       }
       if (target.hasAttribute('data-reset-sample')) {
-        if (!confirm('Replace current data with the sample Alvarez Family dataset?')) return;
+        if (!confirm('Replace current data with the default Anderson-Sorrell Household dataset?')) return;
         appState.data = createSampleData();
         appState.focusMemberId = 'all';
         appState.selectedMemberId = appState.data.members[0]?.id || null;
