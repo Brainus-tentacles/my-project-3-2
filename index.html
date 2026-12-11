@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HearthScale — Local Network Family Scale</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile overlay -->
+    <div id="sidebar-overlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="36" height="36" rx="10" fill="#2C6E63" />
+            <path d="M18 8V27" stroke="#F7F5F0" stroke-width="2.2" stroke-linecap="round" />
+            <path d="M12 27H24" stroke="#F7F5F0" stroke-width="2.2" stroke-linecap="round" />
+            <path d="M9 14L27 12" stroke="#F2D08B" stroke-width="2.2" stroke-linecap="round" />
+            <path d="M9 14L6.5 20.5H11.5L9 14Z" stroke="#F7F5F0" stroke-width="1.5" stroke-linejoin="round" />
+            <path d="M27 12L24.5 18.5H29.5L27 12Z" stroke="#F7F5F0" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="18" cy="13" r="2.2" fill="#F2D08B" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">HearthScale</div>
+          <button id="family-name-btn" class="family-name-btn" title="Click to rename household">
+            <span id="sidebar-family-name">The Alvarez Family</span>
+            <span class="edit-hint">✎</span>
+          </button>
+        </div>
+        <button id="close-sidebar-btn" class="icon-btn mobile-only" aria-label="Close navigation">✕</button>
+      </div>
+
+      <div class="member-focus-box">
+        <label for="member-focus-select" class="micro-label">Active Member Filter</label>
+        <select id="member-focus-select" class="select-input compact">
+          <option value="all">All Family Members</option>
+        </select>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="overview">
+          <span class="nav-icon" aria-hidden="true">⚖️</span>
+          <span>Family Scales</span>
+        </button>
+        <button class="nav-item" data-view="members">
+          <span class="nav-icon" aria-hidden="true">👨‍👩‍👧‍👦</span>
+          <span>Members &amp; Roles</span>
+        </button>
+        <button class="nav-item" data-view="chores">
+          <span class="nav-icon" aria-hidden="true">🧹</span>
+          <span>Chores &amp; Work</span>
+        </button>
+        <button class="nav-item" data-view="needs">
+          <span class="nav-icon" aria-hidden="true">🤝</span>
+          <span>Needs &amp; Care</span>
+        </button>
+        <button class="nav-item" data-view="rewards">
+          <span class="nav-icon" aria-hidden="true">🏆</span>
+          <span>Goals &amp; Rewards</span>
+        </button>
+        <button class="nav-item" data-view="finances">
+          <span class="nav-icon" aria-hidden="true">💰</span>
+          <span>Income &amp; Resources</span>
+        </button>
+        <div class="nav-divider"></div>
+        <button class="nav-item" data-view="network">
+          <span class="nav-icon" aria-hidden="true">📡</span>
+          <span>Local Network &amp; Data</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="sync-status-card" class="sync-pill local">
+          <span class="sync-dot"></span>
+          <div class="sync-pill-text">
+            <div id="sync-mode-label" class="sync-title">Local Device Mode</div>
+            <div id="sync-sub-label" class="sync-sub">Saved in browser</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="open-sidebar-btn" class="icon-btn mobile-only" aria-label="Open navigation">☰</button>
+          <div>
+            <h1 id="page-title" class="page-title">Family Scales</h1>
+            <p id="page-subtitle" class="page-subtitle">Emotional balance, household fulfillment, and financial value across the family</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="quick-log-btn" class="btn btn-secondary">+ Quick Log</button>
+          <button id="add-member-top-btn" class="btn btn-primary">+ Member</button>
+        </div>
+      </header>
+
+      <main id="app-content" class="content-area" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Reusable Modal -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-title">Modal Title</h2>
+        <button id="modal-close-btn" class="icon-btn" aria-label="Close dialog">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
