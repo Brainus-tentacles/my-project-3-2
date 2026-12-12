@@ -1203,6 +1203,101 @@
      Sign-In Gate & PIN Modals
      ========================= */
 
+  function renderCategoryPickerHtml({ prefix, selectedCategory = 'Adult', selectedSubcategory = 'Parent / Guardian', selectedPartnerId = '', excludeMemberId = null }) {
+    const cat = selectedCategory === 'Child' ? 'Child' : 'Adult';
+    const subs = getSubcategoriesFor(cat);
+    const sub = subs.includes(selectedSubcategory) ? selectedSubcategory : subs[0];
+    const showPartner = cat === 'Adult' && sub === 'Parent / Guardian';
+    const eligiblePartners = getEligiblePartnersFor(excludeMemberId);
+
+    return `
+      <div class="field">
+        <label>Member Type</label>
+        <input type="hidden" id="${prefix}-category" value="${esc(cat)}" />
+        <div class="category-choice-grid" data-cat-group="${prefix}">
+          <button type="button" class="category-choice-card ${cat === 'Adult' ? 'selected' : ''}" data-cat-choice="${prefix}|Adult">
+            <span class="category-choice-icon" aria-hidden="true">🧑</span>
+            <div>
+              <div class="category-choice-title">Adult</div>
+              <div class="category-choice-sub">Parent/Guardian, Grandparent, Uncle, Aunt…</div>
+            </div>
+          </button>
+          <button type="button" class="category-choice-card ${cat === 'Child' ? 'selected' : ''}" data-cat-choice="${prefix}|Child">
+            <span class="category-choice-icon" aria-hidden="true">🧒</span>
+            <div>
+              <div class="category-choice-title">Child</div>
+              <div class="category-choice-sub">Daughter, Son, Stepchild, Grandchild…</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="${prefix}-subcategory">Subcategory</label>
+        <select id="${prefix}-subcategory" class="select-input" data-subcat-select="${prefix}">
+          ${subs.map((s) => `<option value="${esc(s)}" ${s === sub ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+        </select>
+      </div>
+
+      <div id="${prefix}-partner-wrap" class="partner-field-box ${showPartner ? '' : 'hidden'}">
+        <div class="partner-box-title">💞 Partner Selection <span class="badge badge-rose">Parent / Guardian Only</span></div>
+        <div class="field" style="margin:0;">
+          <label for="${prefix}-partner">Add / Select Partner (Optional)</label>
+          <select id="${prefix}-partner" class="select-input">
+            <option value="">None / Select Later</option>
+            ${eligiblePartners.map((p) => `<option value="${esc(p.id)}" ${selectedPartnerId === p.id ? 'selected' : ''}>${esc(p.name)} (${esc(p.role)})</option>`).join('')}
+          </select>
+        </div>
+        <p class="partner-box-hint">
+          ${eligiblePartners.length === 0
+            ? 'No other Adult · Parent / Guardian profiles exist yet. Once your partner signs up as Parent / Guardian, you can select one another.'
+            : 'When you and another Parent / Guardian both select one another, a private Partner Sanctuary unlocks for the two of you and the Admin.'
+          }
+        </p>
+      </div>
+    `;
+  }
+
+  function wireCategoryPicker(container, prefix) {
+    if (!container) return;
+    const catInput = container.querySelector(`#${prefix}-category`);
+    const subSelect = container.querySelector(`#${prefix}-subcategory`);
+    const partnerWrap = container.querySelector(`#${prefix}-partner-wrap`);
+    const partnerSelect = container.querySelector(`#${prefix}-partner`);
+    const roleInput = container.querySelector(`#${prefix}-role`);
+
+    function syncPartnerVisibility() {
+      const cat = catInput?.value || 'Adult';
+      const sub = subSelect?.value || '';
+      const eligible = cat === 'Adult' && sub === 'Parent / Guardian';
+      if (partnerWrap) partnerWrap.classList.toggle('hidden', !eligible);
+      if (!eligible && partnerSelect) partnerSelect.value = '';
+    }
+
+    container.querySelectorAll(`[data-cat-choice^="${prefix}|"]`).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextCat = btn.dataset.catChoice.split('|')[1];
+        if (catInput) catInput.value = nextCat;
+        container.querySelectorAll(`[data-cat-choice^="${prefix}|"]`).forEach((b) => {
+          b.classList.toggle('selected', b === btn);
+        });
+        const subs = getSubcategoriesFor(nextCat);
+        if (subSelect) {
+          subSelect.innerHTML = subs.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+        }
+        if (roleInput && !roleInput.value.trim()) {
+          roleInput.placeholder = nextCat === 'Adult' ? 'e.g., Mom, Dad, Guardian, Grandma, Uncle' : 'e.g., Daughter, Son, Older Sister';
+        }
+        syncPartnerVisibility();
+      });
+    });
+
+    if (subSelect) {
+      subSelect.addEventListener('change', syncPartnerVisibility);
+    }
+    syncPartnerVisibility();
+  }
+
   function renderAuthGate() {
     const gate = document.getElementById('auth-gate');
     if (!gate || !appState.data) return;
@@ -1213,7 +1308,66 @@
 
     let bodyHtml = '';
 
-    if (!target) {
+    if (appState.authMode === 'signup') {
+      const defaultColor = MEMBER_COLORS[appState.data.members.length % MEMBER_COLORS.length];
+      bodyHtml = `
+        <div class="auth-signup-card">
+          <div class="row-between" style="margin-bottom:14px;">
+            <div>
+              <div style="font-family:var(--font-serif);font-size:1.3rem;font-weight:700;">Sign Up New Family Profile</div>
+              <div style="font-size:0.84rem;color:var(--text-secondary);">Choose Adult or Child, pick your subcategory, and set your personal sign-in PIN.</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" data-auth-back>← Back</button>
+          </div>
+
+          ${appState.authError ? `<div class="auth-error" style="margin-bottom:14px;">${esc(appState.authError)}</div>` : ''}
+
+          <form id="auth-signup-form" class="form-grid">
+            <div class="field">
+              <label for="su-name">Full Name</label>
+              <input id="su-name" class="input" required placeholder="e.g., Jordan Anderson" />
+            </div>
+
+            ${renderCategoryPickerHtml({
+              prefix: 'su',
+              selectedCategory: 'Adult',
+              selectedSubcategory: 'Parent / Guardian',
+              selectedPartnerId: '',
+              excludeMemberId: null,
+            })}
+
+            <div class="form-row-2">
+              <div class="field">
+                <label for="su-role">Custom Family Role / Title (Optional)</label>
+                <input id="su-role" class="input" placeholder="Defaults to your subcategory if left blank" />
+              </div>
+              <div class="field">
+                <label for="su-color">Badge Color</label>
+                <select id="su-color" class="select-input">
+                  ${MEMBER_COLORS.map((c, idx) => `<option value="${c}" ${defaultColor === c ? 'selected' : ''}>Palette ${idx + 1} (${c})</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="field">
+                <label for="su-pin-1">Create Personal PIN (min 4 chars)</label>
+                <input id="su-pin-1" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" placeholder="At least 4 digits or chars" />
+              </div>
+              <div class="field">
+                <label for="su-pin-2">Confirm PIN</label>
+                <input id="su-pin-2" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" placeholder="Re-enter PIN" />
+              </div>
+            </div>
+
+            <div class="form-actions" style="justify-content:space-between;">
+              <button type="button" class="btn btn-secondary" data-auth-back>← Profiles</button>
+              <button type="submit" class="btn btn-primary">Create Profile &amp; Sign In</button>
+            </div>
+          </form>
+        </div>
+      `;
+    } else if (!target) {
       bodyHtml = `
         <div>
           <div class="auth-section-label">Household Administration</div>
@@ -1233,12 +1387,21 @@
         </div>
 
         <div>
-          <div class="auth-section-label">Personal Member Profiles (Edit Own Profile Only)</div>
+          <div class="auth-section-header">
+            <div class="auth-section-label">Personal Member Profiles (Edit Own Profile Only)</div>
+            <button type="button" class="btn btn-sm btn-primary" data-auth-signup>+ Sign Up New Profile</button>
+          </div>
           ${appState.data.members.length === 0
-            ? `<div class="card empty-state">No member profiles yet. Sign in as <strong>${esc(adminName)}</strong> to add household members.</div>`
+            ? `<div class="card empty-state">
+                No member profiles yet. Click <strong>Sign Up New Profile</strong> above or sign in as <strong>${esc(adminName)}</strong> to add household members.
+                <div style="margin-top:12px;">
+                  <button type="button" class="btn btn-primary" data-auth-signup>+ Sign Up New Profile</button>
+                </div>
+              </div>`
             : `<div class="profile-pick-grid">
                 ${appState.data.members.map((m) => {
                   const hasPin = Boolean(appState.data.auth?.memberPins?.[m.id]);
+                  const catBadgeClass = m.memberCategory === 'Child' ? 'badge-terracotta' : 'badge-pine';
                   return `
                     <button type="button" class="profile-pick-card" data-auth-pick="member|${esc(m.id)}">
                       <div class="row" style="flex-wrap:nowrap;">
@@ -1249,7 +1412,7 @@
                         </div>
                       </div>
                       <div class="profile-pick-footer">
-                        <span class="badge badge-pine">Personal Profile</span>
+                        <span class="badge ${catBadgeClass}">${esc(getMemberCategoryBadge(m))}</span>
                         <span style="color:var(--text-secondary);font-weight:600;">${hasPin ? '🔒 PIN Set' : '✨ First-Time Setup'}</span>
                       </div>
                     </button>
@@ -1277,9 +1440,9 @@
             <div style="min-width:0;">
               <div style="font-family:var(--font-serif);font-size:1.25rem;font-weight:700;">${esc(displayName)}</div>
               <div style="font-size:0.84rem;color:var(--text-secondary);">${esc(displayRole)}</div>
-              <div style="margin-top:4px;">
+              <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;">
                 <span class="badge ${isTargetAdmin ? 'badge-ochre' : 'badge-pine'}">
-                  ${isTargetAdmin ? 'Admin · All Household Data' : 'Personal · Own Profile Only'}
+                  ${isTargetAdmin ? 'Admin · All Household Data' : esc(getMemberCategoryBadge(mem))}
                 </span>
               </div>
             </div>
@@ -1343,13 +1506,17 @@
             </div>
             <h1 class="auth-title">${esc(appState.data.familyName)}</h1>
           </div>
-          <p class="auth-subtitle">HearthScale · Choose your profile to sign in</p>
+          <p class="auth-subtitle">HearthScale · ${appState.authMode === 'signup' ? 'Create your family member profile' : 'Choose your profile to sign in or sign up'}</p>
         </div>
         ${bodyHtml}
       </div>
     `;
 
-    const focusInput = gate.querySelector('#auth-pin-login, #auth-pin-1');
+    if (appState.authMode === 'signup') {
+      wireCategoryPicker(gate, 'su');
+    }
+
+    const focusInput = gate.querySelector('#su-name, #auth-pin-login, #auth-pin-1');
     if (focusInput) setTimeout(() => focusInput.focus(), 10);
   }
 
