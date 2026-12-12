@@ -26,6 +26,10 @@
   --ochre-soft: #fbf3e2;
   --sage: #4a8b71;
   --sage-soft: #e6f3ec;
+  --rose: #9c4a5b;
+  --rose-soft: #f9ecef;
+  --plum: #6d597a;
+  --plum-soft: #f1edf5;
   --danger: #b84242;
   --danger-soft: #fbeaea;
 
@@ -780,6 +784,8 @@ textarea {
 .badge-indigo { background: var(--indigo-soft); color: var(--indigo); }
 .badge-ochre { background: var(--ochre-soft); color: #9a6814; }
 .badge-sage { background: var(--sage-soft); color: #2f6951; }
+.badge-rose { background: var(--rose-soft); color: var(--rose); }
+.badge-plum { background: var(--plum-soft); color: var(--plum); }
 .badge-danger { background: var(--danger-soft); color: var(--danger); }
 .badge-neutral { background: var(--bg-subtle); color: var(--text-secondary); }
 
