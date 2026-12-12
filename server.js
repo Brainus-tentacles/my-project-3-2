@@ -27,6 +27,7 @@ const MIME_TYPES = {
   '.mov': 'video/quicktime',
   '.m4v': 'video/mp4',
   '.ogg': 'video/ogg',
+  '.pdf': 'application/pdf',
   '.ico': 'image/x-icon',
 };
 

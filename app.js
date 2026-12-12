@@ -38,6 +38,33 @@
     'Custom Action…',
   ];
 
+  const PARTNER_QA_DEFAULT_QUESTIONS = [
+    { id: 'def_qa_01', category: 'Connection', text: 'What is one small thing I did recently that made you feel deeply loved or appreciated?' },
+    { id: 'def_qa_02', category: 'Romance', text: 'If we had an uninterrupted evening together with zero chores or obligations, how would you want to spend it?' },
+    { id: 'def_qa_03', category: 'Intimacy', text: 'What kind of touch, affection, or closeness have you been craving more of lately?' },
+    { id: 'def_qa_04', category: 'Gratitude', text: 'What is a favorite memory of the two of us that still makes you smile whenever you think of it?' },
+    { id: 'def_qa_05', category: 'Connection', text: 'How can I best support you emotionally this week when life gets busy?' },
+    { id: 'def_qa_06', category: 'Playful', text: 'What is a spontaneous date idea or mini-adventure you would love us to try this month?' },
+    { id: 'def_qa_07', category: 'Intimacy', text: 'What helps you feel most desired, relaxed, and present with me?' },
+    { id: 'def_qa_08', category: 'Romance', text: 'When did you last feel a spark of butterflies for me, and what triggered it?' },
+    { id: 'def_qa_09', category: 'Dreams', text: 'What is one dream or experience you want us to share together in the next year?' },
+    { id: 'def_qa_10', category: 'Gratitude', text: 'What is a quality about me that you admire most right now?' },
+    { id: 'def_qa_11', category: 'Connection', text: 'Is there anything on your mind lately that you have been wanting to talk through together?' },
+    { id: 'def_qa_12', category: 'Intimacy', text: 'What is one romantic or intimate wish you would love for us to explore soon?' },
+    { id: 'def_qa_13', category: 'Playful', text: 'If you could redeem any surprise favor from me tonight, what would it be?' },
+    { id: 'def_qa_14', category: 'Romance', text: 'What song, scent, or place immediately reminds you of us?' },
+    { id: 'def_qa_15', category: 'Connection', text: 'What makes you feel safest and most understood when we are talking?' },
+    { id: 'def_qa_16', category: 'Dreams', text: 'If we could take a 48-hour couples getaway anywhere, where would we go and what would we do first?' },
+    { id: 'def_qa_17', category: 'Gratitude', text: 'What is something hard we got through together that made our partnership stronger?' },
+    { id: 'def_qa_18', category: 'Intimacy', text: 'What is your favorite way for me to initiate affection or intimate time together?' },
+    { id: 'def_qa_19', category: 'Playful', text: 'What is one funny or quirky habit of mine that you secretly find endearing?' },
+    { id: 'def_qa_20', category: 'Romance', text: 'How do you love being complimented, and what words mean the most to you?' },
+    { id: 'def_qa_21', category: 'Connection', text: 'What daily ritual—big or small—would bring us even closer together?' },
+    { id: 'def_qa_22', category: 'Dreams', text: 'Ten years from now, what kind of ordinary weekend morning do you picture us enjoying together?' },
+    { id: 'def_qa_23', category: 'Intimacy', text: 'What sets the mood best for you when we want to unwind and reconnect at night?' },
+    { id: 'def_qa_24', category: 'Gratitude', text: 'What is one way I have shown up for our family or partnership recently that meant a lot to you?' },
+  ];
+
   const appState = {
     data: null,
     session: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
@@ -52,6 +79,9 @@
     partnerVaultFilter: 'all', // 'all' | 'for-partner' | 'together-videos' | 'photo-shoots'
     partnerNotesFilter: 'all', // 'all' | 'available-tokens' | 'redeemed-tokens' | 'notes-only'
     selectedPartnerPairKey: null,
+    partnerQaAdminAs: {}, // { [pairKey]: memberId }
+    partnerQaDrafts: {}, // { [`${pairKey}|${date}|${memberId}`]: string }
+    partnerQaEditing: {}, // { [`${pairKey}|${date}|${memberId}`]: boolean }
     choresFilterStatus: 'all',
     networkMode: 'local', // 'local' | 'lan'
     networkInfo: null,
@@ -73,6 +103,33 @@
 
   function todayIso() {
     return new Date().toISOString().slice(0, 10);
+  }
+
+  function localTodayIso() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function fmtPrettyDate(isoDate) {
+    if (!isoDate || typeof isoDate !== 'string') return '';
+    const parts = isoDate.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function fmtShortTime(isoTs) {
+    if (!isoTs) return '';
+    const d = new Date(isoTs);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function escMultiline(str) {
+    return esc(str).replace(/\r?\n/g, '<br />');
   }
 
   function esc(str) {
@@ -480,6 +537,27 @@
     return getAccessiblePartnerPairs().some((p) => p.pairKey === pairKey);
   }
 
+  function normalizeDailyQaSchema(sp) {
+    if (!sp.dailyQA || typeof sp.dailyQA !== 'object') {
+      sp.dailyQA = {
+        questionBank: [],
+        includeBuiltIn: true,
+        questionMode: 'shared', // 'shared' | 'individual'
+        uploadedSources: [],
+        days: {},
+        usedQuestionIds: [],
+      };
+    }
+    const qa = sp.dailyQA;
+    if (!Array.isArray(qa.questionBank)) qa.questionBank = [];
+    if (typeof qa.includeBuiltIn !== 'boolean') qa.includeBuiltIn = true;
+    if (qa.questionMode !== 'individual' && qa.questionMode !== 'shared') qa.questionMode = 'shared';
+    if (!Array.isArray(qa.uploadedSources)) qa.uploadedSources = [];
+    if (!qa.days || typeof qa.days !== 'object') qa.days = {};
+    if (!Array.isArray(qa.usedQuestionIds)) qa.usedQuestionIds = [];
+    return qa;
+  }
+
   function ensurePartnerSpace(pairKey) {
     if (!appState.data.partnerSpaces || typeof appState.data.partnerSpaces !== 'object') {
       appState.data.partnerSpaces = {};
@@ -493,6 +571,7 @@
         media: [],
         photoShoots: [],
         avatars: {},
+        dailyQA: null,
       };
     }
     const sp = appState.data.partnerSpaces[pairKey];
@@ -503,6 +582,7 @@
     if (!Array.isArray(sp.media)) sp.media = [];
     if (!Array.isArray(sp.photoShoots)) sp.photoShoots = [];
     if (!sp.avatars || typeof sp.avatars !== 'object') sp.avatars = {};
+    normalizeDailyQaSchema(sp);
     return sp;
   }
 
@@ -740,6 +820,7 @@
             if (!isValidAvatarDataUrl(val)) delete sp.avatars[mid];
           }
         }
+        normalizeDailyQaSchema(sp);
       }
     }
     return data;
