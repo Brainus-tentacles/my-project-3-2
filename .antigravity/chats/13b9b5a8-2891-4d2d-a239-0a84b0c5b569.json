@@ -304,6 +304,18 @@
       "created_at": "2026-12-12T10:43:35.937Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "17f31f2d-52e7-4b8f-98a2-5626d67ed637",
+      "role": "user",
+      "content": "in the partner sanctuary is it possible to access https://aria.bonded.me/?_gl=1*1vm4ziq*_gcl_au*MTcxODMyNDY3NC4xNzk3MDcyNDc0 in the app itself",
+      "status": "pending",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-12T10:49:35.775Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
