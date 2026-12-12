@@ -3320,71 +3320,75 @@
     let tabBody = '';
 
     if (appState.memberTab === 'profile') {
+      const partnerLinkHtml = renderPartnerLinkCard(mem);
       tabBody = `
-        <div class="grid grid-2">
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Ongoing Responsibilities</h3>
-                <p class="card-subtitle">Core household duties owned by ${esc(mem.name)} (Avg consistency: ${active.respConsistency}%)</p>
+        <div class="stack">
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Ongoing Responsibilities</h3>
+                  <p class="card-subtitle">Core household duties owned by ${esc(mem.name)} (Avg consistency: ${active.respConsistency}%)</p>
+                </div>
+                ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-resp="${esc(mem.id)}">+ Add</button>` : ''}
               </div>
-              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-resp="${esc(mem.id)}">+ Add</button>` : ''}
-            </div>
-            ${mem.responsibilities.length === 0
-              ? `<div class="empty-state">No responsibilities defined yet.</div>`
-              : `<div class="item-list">
-                  ${mem.responsibilities.map((r) => `
-                    <div class="item-row">
-                      <div style="flex:1;">
-                        <div class="row" style="gap:6px;">
-                          <span class="item-title">${esc(r.title)}</span>
-                          <span class="badge badge-pine">${esc(r.frequency)}</span>
-                          <span class="badge badge-neutral">Weight ${r.weight}/5</span>
+              ${mem.responsibilities.length === 0
+                ? `<div class="empty-state">No responsibilities defined yet.</div>`
+                : `<div class="item-list">
+                    ${mem.responsibilities.map((r) => `
+                      <div class="item-row">
+                        <div style="flex:1;">
+                          <div class="row" style="gap:6px;">
+                            <span class="item-title">${esc(r.title)}</span>
+                            <span class="badge badge-pine">${esc(r.frequency)}</span>
+                            <span class="badge badge-neutral">Weight ${r.weight}/5</span>
+                          </div>
+                          ${r.notes ? `<div class="item-meta">${esc(r.notes)}</div>` : ''}
+                          <div class="row" style="margin-top:8px;">
+                            <span style="font-size:0.78rem;color:var(--text-secondary);">Consistency:</span>
+                            ${canEdit
+                              ? `<input type="range" min="0" max="100" step="5" value="${r.consistency}" data-resp-slider="${esc(mem.id)}|${esc(r.id)}" style="width:130px;accent-color:var(--pine);" />`
+                              : `<div class="meter-track" style="width:130px;"><div class="meter-fill pine" style="width:${r.consistency}%;"></div></div>`
+                            }
+                            <strong class="tabular" style="font-size:0.82rem;">${r.consistency}%</strong>
+                          </div>
                         </div>
-                        ${r.notes ? `<div class="item-meta">${esc(r.notes)}</div>` : ''}
-                        <div class="row" style="margin-top:8px;">
-                          <span style="font-size:0.78rem;color:var(--text-secondary);">Consistency:</span>
-                          ${canEdit
-                            ? `<input type="range" min="0" max="100" step="5" value="${r.consistency}" data-resp-slider="${esc(mem.id)}|${esc(r.id)}" style="width:130px;accent-color:var(--pine);" />`
-                            : `<div class="meter-track" style="width:130px;"><div class="meter-fill pine" style="width:${r.consistency}%;"></div></div>`
-                          }
-                          <strong class="tabular" style="font-size:0.82rem;">${r.consistency}%</strong>
-                        </div>
+                        ${canEdit ? `<button class="icon-btn" title="Remove responsibility" data-del-resp="${esc(mem.id)}|${esc(r.id)}">✕</button>` : ''}
                       </div>
-                      ${canEdit ? `<button class="icon-btn" title="Remove responsibility" data-del-resp="${esc(mem.id)}|${esc(r.id)}">✕</button>` : ''}
-                    </div>
-                  `).join('')}
-                </div>`
-            }
-          </div>
+                    `).join('')}
+                  </div>`
+              }
+            </div>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Fixed Obligations</h3>
-                <p class="card-subtitle">Work, school, care & external commitments (${active.obligationHours} hrs/week)</p>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Fixed Obligations</h3>
+                  <p class="card-subtitle">Work, school, care & external commitments (${active.obligationHours} hrs/week)</p>
+                </div>
+                ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-ob="${esc(mem.id)}">+ Add</button>` : ''}
               </div>
-              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-ob="${esc(mem.id)}">+ Add</button>` : ''}
-            </div>
-            ${mem.obligations.length === 0
-              ? `<div class="empty-state">No obligations listed yet.</div>`
-              : `<div class="item-list">
-                  ${mem.obligations.map((o) => `
-                    <div class="item-row">
-                      <div>
-                        <div class="row" style="gap:6px;">
-                          <span class="item-title">${esc(o.title)}</span>
-                          <span class="badge badge-indigo">${esc(o.category)}</span>
-                          <span class="badge badge-neutral tabular">${o.hoursPerWeek} hrs/wk</span>
+              ${mem.obligations.length === 0
+                ? `<div class="empty-state">No obligations listed yet.</div>`
+                : `<div class="item-list">
+                    ${mem.obligations.map((o) => `
+                      <div class="item-row">
+                        <div>
+                          <div class="row" style="gap:6px;">
+                            <span class="item-title">${esc(o.title)}</span>
+                            <span class="badge badge-indigo">${esc(o.category)}</span>
+                            <span class="badge badge-neutral tabular">${o.hoursPerWeek} hrs/wk</span>
+                          </div>
+                          ${o.notes ? `<div class="item-meta">${esc(o.notes)}</div>` : ''}
                         </div>
-                        ${o.notes ? `<div class="item-meta">${esc(o.notes)}</div>` : ''}
+                        ${canEdit ? `<button class="icon-btn" title="Remove obligation" data-del-ob="${esc(mem.id)}|${esc(o.id)}">✕</button>` : ''}
                       </div>
-                      ${canEdit ? `<button class="icon-btn" title="Remove obligation" data-del-ob="${esc(mem.id)}|${esc(o.id)}">✕</button>` : ''}
-                    </div>
-                  `).join('')}
-                </div>`
-            }
+                    `).join('')}
+                  </div>`
+              }
+            </div>
           </div>
+          ${partnerLinkHtml}
         </div>
       `;
     } else if (appState.memberTab === 'needs') {
