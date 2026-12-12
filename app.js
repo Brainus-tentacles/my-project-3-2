@@ -226,6 +226,13 @@
     return isValidAvatarDataUrl(raw) ? raw : null;
   }
 
+  function getActiveSanctuaryAvatarForMember(memberId) {
+    if (!memberId || !appState.data?.partnerSpaces) return null;
+    const partner = getMutualPartnerFor(memberId);
+    if (!partner) return null;
+    return getMemberSanctuaryAvatar(getPairKey(memberId, partner.id), memberId);
+  }
+
   function setMemberSanctuaryAvatar(pairKey, memberId, dataUrl) {
     if (!pairKey || !memberId) return;
     const sp = ensurePartnerSpace(pairKey);
@@ -1748,6 +1755,228 @@
     syncPartnerVisibility();
   }
 
+  function renderAvatarUploadField({
+    prefix,
+    currentAvatar = null,
+    fallbackText = '?',
+    bgColor = '#2c6e63',
+    textColor = '',
+    title = 'Profile Avatar Image',
+    hint = 'Shown on your main household profile. Automatically cropped to a crisp square.',
+    sanctuary = false,
+  }) {
+    const hasPhoto = isValidAvatarDataUrl(currentAvatar);
+    return `
+      <div class="avatar-upload-field ${sanctuary ? 'sanctuary-theme' : ''}" data-avatar-field="${esc(prefix)}">
+        <div id="${esc(prefix)}-avatar-preview">
+          ${renderAvatarHtml({
+            src: currentAvatar,
+            fallbackText,
+            bgColor,
+            textColor,
+            size: 'lg',
+            sanctuary,
+          })}
+        </div>
+        <div class="avatar-upload-meta">
+          <div class="avatar-upload-title">${esc(title)}</div>
+          <div class="avatar-upload-hint">${esc(hint)}</div>
+          <div class="row" style="gap:8px;margin-top:2px;">
+            <label class="btn btn-sm ${sanctuary ? 'btn-rose' : 'btn-secondary'}" style="cursor:pointer;">
+              📷 ${hasPhoto ? 'Change Photo' : 'Upload Photo'}
+              <input id="${esc(prefix)}-avatar-file" type="file" accept="image/*" style="display:none;" />
+            </label>
+            <button type="button" id="${esc(prefix)}-avatar-clear" class="btn btn-sm btn-ghost ${hasPhoto ? '' : 'hidden'}">Remove</button>
+          </div>
+          <input type="hidden" id="${esc(prefix)}-avatar-data" value="${hasPhoto ? esc(currentAvatar) : ''}" />
+        </div>
+      </div>
+    `;
+  }
+
+  function wireAvatarUploadField(container, {
+    prefix,
+    getFallbackText,
+    getBgColor,
+    textColor = '',
+    sanctuary = false,
+    onChange = null,
+  }) {
+    if (!container) return;
+    const fileInput = container.querySelector(`#${prefix}-avatar-file`);
+    const hiddenInput = container.querySelector(`#${prefix}-avatar-data`);
+    const previewEl = container.querySelector(`#${prefix}-avatar-preview`);
+    const clearBtn = container.querySelector(`#${prefix}-avatar-clear`);
+    const labelEl = fileInput?.closest('label');
+
+    function refreshPreview() {
+      const val = hiddenInput?.value || '';
+      const valid = isValidAvatarDataUrl(val) ? val : null;
+      if (previewEl) {
+        previewEl.innerHTML = renderAvatarHtml({
+          src: valid,
+          fallbackText: typeof getFallbackText === 'function' ? getFallbackText() : '?',
+          bgColor: typeof getBgColor === 'function' ? getBgColor() : '#2c6e63',
+          textColor,
+          size: 'lg',
+          sanctuary,
+        });
+      }
+      if (clearBtn) clearBtn.classList.toggle('hidden', !valid);
+      if (labelEl) {
+        const textNode = Array.from(labelEl.childNodes).find((n) => n.nodeType === Node.TEXT_NODE);
+        if (textNode) textNode.textContent = valid ? ' 📷 Change Photo ' : ' 📷 Upload Photo ';
+      }
+      if (typeof onChange === 'function') onChange(valid);
+    }
+
+    if (fileInput) {
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        try {
+          const dataUrl = await processAvatarImageFile(file);
+          if (hiddenInput) hiddenInput.value = dataUrl;
+          refreshPreview();
+        } catch (err) {
+          showToast(err?.message || 'Could not process that image');
+        } finally {
+          fileInput.value = '';
+        }
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        if (hiddenInput) hiddenInput.value = '';
+        refreshPreview();
+      });
+    }
+
+    return { refreshPreview };
+  }
+
+  function openMainAvatarModal(target) {
+    if (!target) return;
+    const isTargetAdmin = target.type === 'admin';
+    if (isTargetAdmin) {
+      if (!guardAdmin('updating the Admin avatar')) return;
+    } else {
+      if (!guardMemberEdit(target.memberId)) return;
+    }
+
+    const member = isTargetAdmin ? null : getMemberById(target.memberId);
+    if (!isTargetAdmin && !member) return;
+
+    const displayName = isTargetAdmin ? getAdminName() : member.name;
+    const currentAvatar = isTargetAdmin ? (appState.data.auth?.admin?.avatar || null) : (member.avatar || null);
+    const bgColor = isTargetAdmin ? '#1f2b2a' : (member.color || '#2c6e63');
+    const textColor = isTargetAdmin ? '#f2d08b' : '';
+    const fallbackText = isTargetAdmin ? '🛡️' : initials(displayName);
+    const hasPartnerSanctuary = !isTargetAdmin && Boolean(getMutualPartnerFor(member.id));
+
+    let draftAvatar = currentAvatar;
+
+    openModal(
+      `Main Profile Avatar — ${displayName}`,
+      `
+        <form id="main-avatar-form" class="form-grid">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0 4px;">
+            <div id="mav-preview">
+              ${renderAvatarHtml({
+                src: draftAvatar,
+                fallbackText,
+                bgColor,
+                textColor,
+                size: 'xl',
+                alt: `${displayName} main avatar`,
+              })}
+            </div>
+            <div style="text-align:center;">
+              <div style="font-family:var(--font-serif);font-size:1.1rem;font-weight:700;">${esc(displayName)}</div>
+              <div style="font-size:0.8rem;color:var(--text-secondary);">Main household profile avatar · visible across family views &amp; sign-in</div>
+            </div>
+          </div>
+
+          ${hasPartnerSanctuary ? `
+            <div style="padding:10px 12px;border-radius:var(--radius-md);background:var(--rose-soft);border:1px solid #e7cfd5;font-size:0.81rem;color:#6e2d3b;">
+              💞 <strong>Separate from Partner Sanctuary:</strong> This image is only for your main family profile. Your Partner Sanctuary has its own separate private avatar.
+            </div>
+          ` : ''}
+
+          <label class="upload-dropzone" style="border-color:var(--border-strong);background:var(--bg-subtle);">
+            <div style="font-size:1.35rem;">📷</div>
+            <div style="font-weight:700;font-size:0.9rem;">Choose an Avatar Photo</div>
+            <div style="font-size:0.78rem;color:var(--text-secondary);">PNG, JPG, WebP, or GIF · Center-cropped automatically</div>
+            <input id="mav-file" type="file" accept="image/*" style="display:none;" />
+          </label>
+
+          <div class="form-actions" style="justify-content:space-between;">
+            <button type="button" id="mav-remove-btn" class="btn btn-danger ${draftAvatar ? '' : 'hidden'}">Remove Photo</button>
+            <div class="row" style="margin-left:auto;">
+              <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Main Avatar</button>
+            </div>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const previewEl = body.querySelector('#mav-preview');
+        const fileInput = body.querySelector('#mav-file');
+        const removeBtn = body.querySelector('#mav-remove-btn');
+
+        function renderPreview() {
+          previewEl.innerHTML = renderAvatarHtml({
+            src: draftAvatar,
+            fallbackText,
+            bgColor,
+            textColor,
+            size: 'xl',
+            alt: `${displayName} main avatar`,
+          });
+          removeBtn.classList.toggle('hidden', !draftAvatar);
+        }
+
+        fileInput.addEventListener('change', async () => {
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          try {
+            const nextUrl = await processAvatarImageFile(file);
+            if (!isTargetAdmin && member && nextUrl === getActiveSanctuaryAvatarForMember(member.id)) {
+              showToast('Your main profile avatar must be different from your Partner Sanctuary avatar — please choose another photo.');
+              return;
+            }
+            draftAvatar = nextUrl;
+            renderPreview();
+          } catch (err) {
+            showToast(err?.message || 'Could not process avatar image');
+          } finally {
+            fileInput.value = '';
+          }
+        });
+
+        removeBtn.addEventListener('click', () => {
+          draftAvatar = null;
+          renderPreview();
+        });
+
+        body.querySelector('#main-avatar-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (isTargetAdmin) {
+            ensureAuthSchema(appState.data);
+            appState.data.auth.admin.avatar = draftAvatar;
+          } else {
+            member.avatar = draftAvatar;
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(draftAvatar ? `Updated main profile avatar for ${displayName}` : `Removed avatar photo for ${displayName}`);
+        });
+      }
+    );
+  }
+
   function renderAuthGate() {
     const gate = document.getElementById('auth-gate');
     if (!gate || !appState.data) return;
@@ -1773,6 +2002,15 @@
           ${appState.authError ? `<div class="auth-error" style="margin-bottom:14px;">${esc(appState.authError)}</div>` : ''}
 
           <form id="auth-signup-form" class="form-grid">
+            ${renderAvatarUploadField({
+              prefix: 'su',
+              currentAvatar: null,
+              fallbackText: '?',
+              bgColor: defaultColor,
+              title: 'Profile Avatar (Optional)',
+              hint: 'Upload a photo for your main family profile. You can change it anytime.',
+            })}
+
             <div class="field">
               <label for="su-name">Full Name</label>
               <input id="su-name" class="input" required placeholder="e.g., Jordan Anderson" />
@@ -1823,7 +2061,7 @@
           <div class="auth-section-label">Household Administration</div>
           <button type="button" class="profile-pick-card admin-card" data-auth-pick="admin">
             <div class="row" style="flex-wrap:nowrap;">
-              <div class="avatar" style="background:#c68b2c;color:#1f2b2a;">🛡️</div>
+              ${renderAdminAvatar()}
               <div style="min-width:0;flex:1;">
                 <div class="profile-pick-name">${esc(adminName)}</div>
                 <div class="profile-pick-role">Full control over all members, chores, rewards, finances &amp; access</div>
@@ -1855,7 +2093,7 @@
                   return `
                     <button type="button" class="profile-pick-card" data-auth-pick="member|${esc(m.id)}">
                       <div class="row" style="flex-wrap:nowrap;">
-                        <div class="avatar" style="background:${esc(m.color)};">${esc(initials(m.name))}</div>
+                        ${renderMemberAvatar(m)}
                         <div style="min-width:0;flex:1;">
                           <div class="profile-pick-name">${esc(m.name)}</div>
                           <div class="profile-pick-role">${esc(m.role)}</div>
@@ -1884,8 +2122,8 @@
         <div class="auth-pin-card">
           <div class="row" style="margin-bottom:16px;flex-wrap:nowrap;">
             ${isTargetAdmin
-              ? `<div class="avatar avatar-lg" style="background:#1f2b2a;color:#f2d08b;">🛡️</div>`
-              : `<div class="avatar avatar-lg" style="background:${esc(mem?.color || '#2c6e63')};">${esc(initials(displayName))}</div>`
+              ? renderAdminAvatar({ size: 'lg', dark: true })
+              : renderMemberAvatar(mem, { size: 'lg', fallbackName: displayName })
             }
             <div style="min-width:0;">
               <div style="font-family:var(--font-serif);font-size:1.25rem;font-weight:700;">${esc(displayName)}</div>
@@ -1964,6 +2202,15 @@
 
     if (appState.authMode === 'signup') {
       wireCategoryPicker(gate, 'su');
+      const suNameInput = gate.querySelector('#su-name');
+      const suColorSelect = gate.querySelector('#su-color');
+      const suAvatarCtl = wireAvatarUploadField(gate, {
+        prefix: 'su',
+        getFallbackText: () => initials(suNameInput?.value || '?'),
+        getBgColor: () => suColorSelect?.value || MEMBER_COLORS[0],
+      });
+      suNameInput?.addEventListener('input', () => suAvatarCtl?.refreshPreview());
+      suColorSelect?.addEventListener('change', () => suAvatarCtl?.refreshPreview());
     }
 
     const focusInput = gate.querySelector('#su-name, #auth-pin-login, #auth-pin-1');
@@ -2094,6 +2341,17 @@
       isEdit ? `Edit ${existingMember.name}` : 'Add Family Member',
       `
         <form id="member-form" class="form-grid">
+          ${renderAvatarUploadField({
+            prefix: 'mf',
+            currentAvatar: existingMember?.avatar || null,
+            fallbackText: initials(existingMember?.name || '?'),
+            bgColor: defaultColor,
+            title: 'Main Profile Avatar',
+            hint: isEdit && getMutualPartnerFor(existingMember.id)
+              ? 'Shown across your family profile & sign-in. Your Partner Sanctuary has its own separate private avatar.'
+              : 'Shown on your main family profile across the household.',
+          })}
+
           <div class="field">
             <label for="mf-name">Full Name</label>
             <input id="mf-name" class="input" required value="${esc(existingMember?.name || '')}" placeholder="e.g., Alex Anderson" />
@@ -2137,6 +2395,15 @@
       `,
       (body) => {
         wireCategoryPicker(body, 'mf');
+        const mfNameInput = body.querySelector('#mf-name');
+        const mfColorSelect = body.querySelector('#mf-color');
+        const mfAvatarCtl = wireAvatarUploadField(body, {
+          prefix: 'mf',
+          getFallbackText: () => initials(mfNameInput?.value || '?'),
+          getBgColor: () => mfColorSelect?.value || defaultColor,
+        });
+        mfNameInput?.addEventListener('input', () => mfAvatarCtl?.refreshPreview());
+        mfColorSelect?.addEventListener('change', () => mfAvatarCtl?.refreshPreview());
 
         body.querySelector('#member-form').addEventListener('submit', (e) => {
           e.preventDefault();
@@ -2147,6 +2414,8 @@
           const role = roleRaw || memberSubcategory;
           const color = body.querySelector('#mf-color').value;
           const bio = body.querySelector('#mf-bio').value.trim();
+          const rawAvatar = body.querySelector('#mf-avatar-data')?.value || '';
+          const avatar = isValidAvatarDataUrl(rawAvatar) ? rawAvatar : null;
           const partnerSelectionId = (memberCategory === 'Adult' && memberSubcategory === 'Parent / Guardian')
             ? (body.querySelector('#mf-partner')?.value || null)
             : null;
@@ -2156,12 +2425,17 @@
 
           if (isEdit) {
             if (!guardMemberEdit(existingMember.id)) return;
+            if (avatar && avatar === getActiveSanctuaryAvatarForMember(existingMember.id)) {
+              showToast('Your main profile avatar must be different from your Partner Sanctuary avatar — please choose another photo.');
+              return;
+            }
             existingMember.name = name;
             existingMember.role = role;
             existingMember.memberCategory = memberCategory;
             existingMember.memberSubcategory = memberSubcategory;
             existingMember.ageGroup = memberCategory;
             existingMember.color = color;
+            existingMember.avatar = avatar;
             existingMember.bio = bio;
             if (!isParentGuardian(existingMember)) {
               existingMember.partnerSelectionId = null;
@@ -2191,6 +2465,7 @@
               ageGroup: memberCategory,
               partnerSelectionId: null,
               color,
+              avatar,
               bio,
               responsibilities: [],
               obligations: [],
@@ -3052,6 +3327,150 @@
 
   function getPairObjByKey(pairKey) {
     return getAccessiblePartnerPairs().find((p) => p.pairKey === pairKey) || null;
+  }
+
+  function openSanctuaryAvatarModal(pairKey, focusMemberId = null) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const [mA, mB] = pair.members;
+    const drafts = {
+      [mA.id]: getMemberSanctuaryAvatar(pair.pairKey, mA.id),
+      [mB.id]: getMemberSanctuaryAvatar(pair.pairKey, mB.id),
+    };
+
+    function renderPartnerSlotCard(mem) {
+      const editable = canEditMember(mem.id);
+      const hasPhoto = isValidAvatarDataUrl(drafts[mem.id]);
+      const isFocused = focusMemberId === mem.id;
+      return `
+        <div class="sanctuary-partner-avatar-card ${editable ? '' : 'is-readonly'}" data-sanc-slot="${esc(mem.id)}" style="${isFocused && editable ? 'border-color:var(--rose);box-shadow:0 0 0 2px rgba(156,74,91,0.16);' : ''}">
+          <div data-sanc-preview="${esc(mem.id)}">
+            ${renderAvatarHtml({
+              src: drafts[mem.id],
+              fallbackText: initials(mem.name),
+              bgColor: mem.color || '#9c4a5b',
+              size: 'xl',
+              alt: `${mem.name} sanctuary avatar`,
+              sanctuary: true,
+            })}
+          </div>
+          <div>
+            <div class="row" style="justify-content:center;gap:6px;">
+              <strong>${esc(mem.name)}</strong>
+              ${currentMemberId() === mem.id ? '<span class="badge badge-rose">You</span>' : ''}
+            </div>
+            <div style="font-size:0.76rem;color:var(--text-secondary);margin-top:2px;">
+              ${hasPhoto ? 'Private Sanctuary photo active' : 'Using Sanctuary initials badge'}
+            </div>
+          </div>
+          ${editable ? `
+            <div class="row" style="justify-content:center;gap:6px;margin-top:2px;">
+              <label class="btn btn-sm btn-rose" style="cursor:pointer;">
+                📷 ${hasPhoto ? 'Change Photo' : 'Upload Photo'}
+                <input type="file" accept="image/*" data-sanc-file="${esc(mem.id)}" style="display:none;" />
+              </label>
+              <button type="button" class="btn btn-sm btn-ghost ${hasPhoto ? '' : 'hidden'}" data-sanc-clear="${esc(mem.id)}">Remove</button>
+            </div>
+          ` : `
+            <div style="font-size:0.75rem;color:var(--text-muted);">
+              Only ${esc(mem.name)} or Admin can change this avatar.
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    openModal(
+      '🖼️ Partner Sanctuary Avatars',
+      `
+        <form id="sanctuary-avatars-form" class="form-grid">
+          <div style="padding:11px 14px;border-radius:var(--radius-md);background:var(--rose-soft);border:1px solid #e7cfd5;font-size:0.83rem;color:#6e2d3b;line-height:1.45;">
+            🔒 <strong>Separate from Your Main Profile Avatar:</strong> Avatars uploaded here are shown <strong>only inside this private Partner Sanctuary</strong> and must be different from the main avatar shown to the rest of the household.
+          </div>
+
+          <div class="sanctuary-avatar-grid">
+            ${renderPartnerSlotCard(mA)}
+            ${renderPartnerSlotCard(mB)}
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose">Save Sanctuary Avatars</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        function refreshSlot(mem) {
+          const card = body.querySelector(`[data-sanc-slot="${mem.id}"]`);
+          if (!card) return;
+          const prevEl = card.querySelector(`[data-sanc-preview="${mem.id}"]`);
+          const clearBtn = card.querySelector(`[data-sanc-clear="${mem.id}"]`);
+          const statusEl = card.querySelector('strong')?.parentElement?.nextElementSibling;
+          const fileInput = card.querySelector(`[data-sanc-file="${mem.id}"]`);
+          const labelEl = fileInput?.closest('label');
+          const hasPhoto = isValidAvatarDataUrl(drafts[mem.id]);
+          if (prevEl) {
+            prevEl.innerHTML = renderAvatarHtml({
+              src: drafts[mem.id],
+              fallbackText: initials(mem.name),
+              bgColor: mem.color || '#9c4a5b',
+              size: 'xl',
+              alt: `${mem.name} sanctuary avatar`,
+              sanctuary: true,
+            });
+          }
+          if (clearBtn) clearBtn.classList.toggle('hidden', !hasPhoto);
+          if (statusEl) statusEl.textContent = hasPhoto ? 'Private Sanctuary photo active' : 'Using Sanctuary initials badge';
+          if (labelEl) {
+            const tn = Array.from(labelEl.childNodes).find((n) => n.nodeType === Node.TEXT_NODE);
+            if (tn) tn.textContent = hasPhoto ? ' 📷 Change Photo ' : ' 📷 Upload Photo ';
+          }
+        }
+
+        [mA, mB].forEach((mem) => {
+          if (!canEditMember(mem.id)) return;
+          const fileInput = body.querySelector(`[data-sanc-file="${mem.id}"]`);
+          const clearBtn = body.querySelector(`[data-sanc-clear="${mem.id}"]`);
+
+          fileInput?.addEventListener('change', async () => {
+            const file = fileInput.files?.[0];
+            if (!file) return;
+            try {
+              const dataUrl = await processAvatarImageFile(file);
+              if (mem.avatar && dataUrl === mem.avatar) {
+                showToast('Your Partner Sanctuary avatar must be different from your main profile avatar — please choose another photo.');
+                return;
+              }
+              drafts[mem.id] = dataUrl;
+              refreshSlot(mem);
+            } catch (err) {
+              showToast(err?.message || 'Could not process sanctuary avatar image');
+            } finally {
+              fileInput.value = '';
+            }
+          });
+
+          clearBtn?.addEventListener('click', () => {
+            drafts[mem.id] = null;
+            refreshSlot(mem);
+          });
+        });
+
+        body.querySelector('#sanctuary-avatars-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pair.pairKey)) return;
+          [mA, mB].forEach((mem) => {
+            if (canEditMember(mem.id)) {
+              setMemberSanctuaryAvatar(pair.pairKey, mem.id, drafts[mem.id]);
+            }
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Updated Partner Sanctuary avatar(s)');
+        });
+      }
+    );
   }
 
   function openPartnerCheckInModal(pairKey) {
@@ -4143,7 +4562,7 @@
                     <tr>
                       <td>
                         <div class="row" style="flex-wrap:nowrap;">
-                          <div class="avatar avatar-sm" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                          ${renderMemberAvatar(m.member, { size: 'sm' })}
                           <div>
                             <div style="font-weight:700;">${esc(m.member.name)}${currentMemberId() === m.member.id ? ' <span class="badge badge-pine" style="margin-left:4px;">You</span>' : ''}</div>
                             <div style="font-size:0.78rem;color:var(--text-secondary);">${esc(m.member.role)}</div>
@@ -4232,7 +4651,7 @@
         ${mutualPartner ? `
           <div class="row-between" style="padding:12px 14px;border-radius:var(--radius-md);background:var(--rose-soft);border:1px solid #e7cfd5;margin-bottom:12px;">
             <div class="row" style="gap:10px;">
-              <div class="avatar avatar-sm" style="background:${esc(mutualPartner.color)};">${esc(initials(mutualPartner.name))}</div>
+              ${renderMemberAvatar(mutualPartner, { size: 'sm' })}
               <div>
                 <div style="font-weight:700;color:var(--rose);">Linked with ${esc(mutualPartner.name)}</div>
                 <div style="font-size:0.8rem;color:var(--text-secondary);">Both partners have selected one another. Private Partner Sanctuary is unlocked for you, ${esc(mutualPartner.name)}, and Admin.</div>
@@ -4251,7 +4670,7 @@
             ${incomingRequests.map((req) => `
               <div class="item-row" style="background:var(--rose-soft);border-color:#e7cfd5;">
                 <div class="row" style="gap:10px;">
-                  <div class="avatar avatar-sm" style="background:${esc(req.color)};">${esc(initials(req.name))}</div>
+                  ${renderMemberAvatar(req, { size: 'sm' })}
                   <div>
                     <div class="item-title" style="color:var(--rose);">${esc(req.name)} selected you as their partner</div>
                     <div class="item-meta">Select them back to mutually unlock your private Partner Sanctuary.</div>
@@ -4688,7 +5107,7 @@
           ${summary.metrics.map((m) => `
             <div class="card member-card ${m.member.id === mem.id ? 'selected' : ''}" data-select-member="${esc(m.member.id)}">
               <div class="row" style="flex-wrap:nowrap;">
-                <div class="avatar" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                ${renderMemberAvatar(m.member)}
                 <div style="min-width:0;flex:1;">
                   <div class="row" style="gap:6px;flex-wrap:nowrap;">
                     <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.member.name)}</div>
@@ -4729,7 +5148,12 @@
         <section class="card">
           <div class="row-between">
             <div class="row" style="gap:14px;">
-              <div class="avatar avatar-lg" style="background:${esc(mem.color)};">${esc(initials(mem.name))}</div>
+              ${renderMemberAvatar(mem, {
+                size: 'lg',
+                editable: canEdit,
+                editAttrs: `data-edit-avatar="${esc(mem.id)}"`,
+                editTitle: `Change ${mem.name}’s main profile avatar`,
+              })}
               <div>
                 <div class="row" style="gap:8px;">
                   <h2 style="margin:0;font-family:var(--font-serif);font-size:1.35rem;">${esc(mem.name)}</h2>
@@ -4741,6 +5165,7 @@
               </div>
             </div>
             <div class="row">
+              ${canEdit ? `<button class="btn btn-sm btn-secondary" data-edit-avatar="${esc(mem.id)}">📷 Avatar</button>` : ''}
               ${canEdit ? `<button class="btn btn-sm btn-secondary" data-edit-member="${esc(mem.id)}">${isAdmin() ? 'Edit Member' : 'Edit My Profile'}</button>` : ''}
               ${isAdmin() ? `<button class="btn btn-sm btn-danger" data-delete-member="${esc(mem.id)}">Remove</button>` : ''}
             </div>
@@ -4887,7 +5312,7 @@
                   <div style="border:1px solid var(--border-light);border-radius:var(--radius-md);padding:14px;background:#fcfbf8;">
                     <div class="row-between" style="margin-bottom:10px;">
                       <div class="row">
-                        <div class="avatar avatar-sm" style="background:${esc(m.color)};">${esc(initials(m.name))}</div>
+                        ${renderMemberAvatar(m, { size: 'sm' })}
                         <div>
                           <strong>${esc(m.name)}${currentMemberId() === m.id ? ' <span class="badge badge-pine" style="margin-left:4px;">You</span>' : ''}</strong>
                           <div style="font-size:0.76rem;color:var(--text-secondary);">${esc(m.role)}</div>
@@ -5037,7 +5462,7 @@
           ${summary.metrics.map((m) => `
             <div class="kpi-card">
               <div class="row" style="gap:8px;">
-                <div class="avatar avatar-sm" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                ${renderMemberAvatar(m.member, { size: 'sm' })}
                 <div class="kpi-label">${esc(m.member.name)}</div>
               </div>
               <div class="kpi-value tabular" style="color:var(--ochre);">★ ${m.availablePoints} pts</div>
@@ -5213,7 +5638,7 @@
                   <div style="padding:12px;border:1px solid var(--border-light);border-radius:var(--radius-md);background:#fcfbf8;">
                     <div class="row-between" style="margin-bottom:6px;">
                       <div class="row">
-                        <div class="avatar avatar-sm" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
+                        ${renderMemberAvatar(m.member, { size: 'sm' })}
                         <div>
                           <strong>${esc(m.member.name)}</strong>
                           <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:6px;">${esc(m.member.role)}</span>
@@ -5307,7 +5732,12 @@
             <section class="card">
               <div class="card-header">
                 <div class="row" style="gap:12px;">
-                  <div class="avatar avatar-lg" style="background:${esc(me.color)};">${esc(initials(me.name))}</div>
+                  ${renderMemberAvatar(me, {
+                    size: 'lg',
+                    editable: true,
+                    editAttrs: `data-edit-avatar="${esc(me.id)}"`,
+                    editTitle: 'Change my main profile avatar',
+                  })}
                   <div>
                     <h2 class="card-title">${esc(me.name)}</h2>
                     <p class="card-subtitle">${esc(me.role)}</p>
@@ -5321,6 +5751,7 @@
                 </p>
                 <div class="row">
                   <button class="btn btn-primary" data-open-change-pin>🔑 Change My PIN</button>
+                  <button class="btn btn-secondary" data-edit-avatar="${esc(me.id)}">📷 Change Avatar</button>
                   <button class="btn btn-secondary" data-edit-member="${esc(me.id)}">✎ Edit My Profile</button>
                   <button class="btn btn-secondary" data-sign-out>⇄ Switch Profile / Sign Out</button>
                 </div>
@@ -5361,7 +5792,13 @@
           <section class="card">
             <div class="card-header">
               <div class="row" style="gap:12px;">
-                <div class="avatar avatar-lg" style="background:#1f2b2a;color:#f2d08b;">🛡️</div>
+                ${renderAdminAvatar({
+                  size: 'lg',
+                  dark: true,
+                  editable: true,
+                  editAttrs: 'data-edit-admin-avatar',
+                  editTitle: 'Change Admin profile avatar',
+                })}
                 <div>
                   <h2 class="card-title">${esc(adminName)}</h2>
                   <p class="card-subtitle">Full control over every member profile, chore, reward, financial entry &amp; setting.</p>
@@ -5376,6 +5813,7 @@
               </div>
               <div class="row">
                 <button class="btn btn-primary" data-save-admin-name>Save Admin Name</button>
+                <button class="btn btn-secondary" data-edit-admin-avatar>📷 Admin Avatar</button>
                 <button class="btn btn-secondary" data-open-change-pin>🔑 ${adminHasPin ? 'Change Admin PIN' : 'Set Admin PIN'}</button>
                 <button class="btn btn-secondary" data-sign-out>⇄ Switch Profile / Sign Out</button>
               </div>
@@ -5424,7 +5862,11 @@
                   return `
                     <div class="item-row">
                       <div class="row" style="gap:12px;">
-                        <div class="avatar" style="background:${esc(m.color)};">${esc(initials(m.name))}</div>
+                        ${renderMemberAvatar(m, {
+                          editable: true,
+                          editAttrs: `data-edit-avatar="${esc(m.id)}"`,
+                          editTitle: `Change ${m.name}’s main profile avatar`,
+                        })}
                         <div>
                           <div class="row" style="gap:6px;">
                             <span class="item-title">${esc(m.name)}</span>
@@ -5437,6 +5879,7 @@
                         </div>
                       </div>
                       <div class="row">
+                        <button class="btn btn-sm btn-secondary" data-edit-avatar="${esc(m.id)}">📷 Avatar</button>
                         <button class="btn btn-sm btn-secondary" data-admin-set-pin="${esc(m.id)}">🔑 ${hasPin ? 'Reset PIN' : 'Set PIN'}</button>
                         ${hasPin ? `<button class="btn btn-sm btn-ghost" data-admin-clear-pin="${esc(m.id)}">Clear PIN</button>` : ''}
                         <button class="btn btn-sm btn-secondary" data-open-member="${esc(m.id)}">Open Profile</button>
@@ -5531,10 +5974,13 @@
           ${space.checkIns.length === 0
             ? `<div class="empty-state">No pulse check-ins yet. Each partner can submit a quick 1–10 check-in on Trust, Happiness, Love, and Intimate Fulfillment.</div>`
             : `<div class="item-list">
-                ${space.checkIns.map((ci) => `
+                ${space.checkIns.map((ci) => {
+                  const ciMember = getMemberById(ci.memberId);
+                  return `
                   <div class="item-row">
                     <div style="flex:1;">
                       <div class="row" style="gap:6px;">
+                        ${renderSanctuaryAvatar(pair.pairKey, ciMember, { size: 'xs' })}
                         <span class="item-title">${esc(getMemberName(ci.memberId))}</span>
                         <span class="badge badge-neutral">${esc(ci.date)}</span>
                         <span class="badge badge-indigo">Trust ${ci.trust}/10</span>
@@ -5546,7 +5992,8 @@
                     </div>
                     <button type="button" class="icon-btn" title="Delete check-in" data-del-partner-checkin="${esc(pair.pairKey)}|${esc(ci.id)}">✕</button>
                   </div>
-                `).join('')}
+                `;
+                }).join('')}
               </div>`
           }
         </section>
@@ -5759,7 +6206,7 @@
           <div class="token-wallet-bar">
             <div class="token-wallet-pill">
               <div class="row" style="gap:10px;">
-                <div class="avatar avatar-sm" style="background:${esc(mA.color)};">${esc(initials(mA.name))}</div>
+                ${renderSanctuaryAvatar(pair.pairKey, mA, { size: 'sm' })}
                 <div>
                   <div style="font-weight:700;font-size:0.9rem;">${esc(mA.name)}’s Token Wallet</div>
                   <div style="font-size:0.76rem;color:var(--text-secondary);">${pm.tokensPendingA > 0 ? `${pm.tokensPendingA} redeemed awaiting fulfillment` : 'Ready to redeem anytime'}</div>
@@ -5769,7 +6216,7 @@
             </div>
             <div class="token-wallet-pill">
               <div class="row" style="gap:10px;">
-                <div class="avatar avatar-sm" style="background:${esc(mB.color)};">${esc(initials(mB.name))}</div>
+                ${renderSanctuaryAvatar(pair.pairKey, mB, { size: 'sm' })}
                 <div>
                   <div style="font-weight:700;font-size:0.9rem;">${esc(mB.name)}’s Token Wallet</div>
                   <div style="font-size:0.76rem;color:var(--text-secondary);">${pm.tokensPendingB > 0 ? `${pm.tokensPendingB} redeemed awaiting fulfillment` : 'Ready to redeem anytime'}</div>
@@ -5796,10 +6243,12 @@
                   const canRedeem = Boolean(tk && usesLeft > 0 && (isAdmin() || currentMemberId() === recipientId));
                   const redemptions = tk && Array.isArray(tk.redemptions) ? tk.redemptions : [];
 
+                  const authorMem = getMemberById(nt.authorId);
                   return `
                     <div class="item-row">
                       <div style="flex:1;">
                         <div class="row" style="gap:6px;">
+                          ${renderSanctuaryAvatar(pair.pairKey, authorMem, { size: 'xs' })}
                           <span class="item-title">From ${esc(getMemberName(nt.authorId))} → ${esc(getMemberName(recipientId))}</span>
                           <span class="badge ${nt.tag === 'Trust' ? 'badge-indigo' : nt.tag === 'Desire' ? 'badge-plum' : nt.tag === 'Gratitude' ? 'badge-ochre' : 'badge-rose'}">${esc(nt.tag)}</span>
                           <span class="badge badge-neutral">${esc(nt.date)}</span>
@@ -5865,11 +6314,17 @@
     }
 
     function renderPartnerMeters(stats) {
+      const canEditSlot = canEditMember(stats.member.id);
       return `
         <div class="item-row" style="flex-direction:column;align-items:stretch;gap:10px;background:#fff;">
           <div class="row-between">
             <div class="row" style="gap:10px;">
-              <div class="avatar avatar-sm" style="background:${esc(stats.member.color)};">${esc(initials(stats.member.name))}</div>
+              ${renderSanctuaryAvatar(pair.pairKey, stats.member, {
+                size: 'sm',
+                editable: canEditSlot,
+                editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(stats.member.id)}"`,
+                editTitle: `Change ${stats.member.name}’s Partner Sanctuary avatar`,
+              })}
               <div>
                 <div style="font-weight:700;">${esc(stats.member.name)}</div>
                 <div style="font-size:0.76rem;color:var(--text-muted);">${stats.checkInCount} pulse check-in(s)</div>
@@ -5912,8 +6367,18 @@
           <div class="sanctuary-hero-top">
             <div class="sanctuary-pair-lockup">
               <div class="sanctuary-avatars">
-                <div class="avatar avatar-lg" style="background:${esc(mA.color)};">${esc(initials(mA.name))}</div>
-                <div class="avatar avatar-lg" style="background:${esc(mB.color)};">${esc(initials(mB.name))}</div>
+                ${renderSanctuaryAvatar(pair.pairKey, mA, {
+                  size: 'lg',
+                  editable: canEditMember(mA.id),
+                  editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(mA.id)}"`,
+                  editTitle: `Change ${mA.name}’s private Partner Sanctuary avatar`,
+                })}
+                ${renderSanctuaryAvatar(pair.pairKey, mB, {
+                  size: 'lg',
+                  editable: canEditMember(mB.id),
+                  editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(mB.id)}"`,
+                  editTitle: `Change ${mB.name}’s private Partner Sanctuary avatar`,
+                })}
               </div>
               <div>
                 <div class="row" style="gap:8px;">
@@ -5921,7 +6386,7 @@
                   <span class="badge" style="background:rgba(242,208,139,0.2);color:#f2d08b;">🔒 Private · Partners &amp; Admin Only</span>
                 </div>
                 <p class="sanctuary-subtitle">
-                  Hidden sanctuary for nurturing healthy sexual &amp; romantic intimacy — directly contributing to each partner’s Trust, Happiness, and Love.
+                  Hidden sanctuary for nurturing healthy sexual &amp; romantic intimacy — with private Sanctuary Avatars separate from your main profile.
                 </p>
               </div>
             </div>
@@ -5935,6 +6400,7 @@
           </div>
           <div class="sanctuary-actions">
             <button type="button" class="btn btn-rose" data-partner-moment="${esc(pair.pairKey)}">💞 + Log Intimate Moment</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-avatars="${esc(pair.pairKey)}|${esc(currentMemberId() || mA.id)}">🖼️ Sanctuary Avatars</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-token-note="${esc(pair.pairKey)}">🎟️ + Give Action Token</button>
@@ -6176,7 +6642,12 @@
       box.classList.add('is-admin');
       box.innerHTML = `
         <div class="active-profile-top">
-          <div class="avatar avatar-sm" style="background:#c68b2c;color:#1f2b2a;">🛡️</div>
+          ${renderAdminAvatar({
+            size: 'sm',
+            editable: true,
+            editAttrs: 'data-sidebar-avatar',
+            editTitle: 'Change Admin profile avatar',
+          })}
           <div class="active-profile-meta">
             <div class="active-profile-name">${esc(getAdminName())}</div>
             <div class="active-profile-scope">Admin · Full Household Control</div>
@@ -6192,7 +6663,12 @@
       box.classList.remove('is-admin');
       box.innerHTML = `
         <div class="active-profile-top">
-          <div class="avatar avatar-sm" style="background:${esc(me?.color || '#2c6e63')};">${esc(initials(me?.name || '?'))}</div>
+          ${renderMemberAvatar(me, {
+            size: 'sm',
+            editable: true,
+            editAttrs: 'data-sidebar-avatar',
+            editTitle: 'Change my main profile avatar',
+          })}
           <div class="active-profile-meta">
             <div class="active-profile-name">${esc(me?.name || 'Member')}</div>
             <div class="active-profile-scope">${esc(getMemberCategoryBadge(me))}</div>
@@ -6366,6 +6842,8 @@
           const roleRaw = authGate.querySelector('#su-role')?.value.trim() || '';
           const role = roleRaw || memberSubcategory;
           const color = authGate.querySelector('#su-color')?.value || MEMBER_COLORS[appState.data.members.length % MEMBER_COLORS.length];
+          const rawAvatar = authGate.querySelector('#su-avatar-data')?.value || '';
+          const avatar = isValidAvatarDataUrl(rawAvatar) ? rawAvatar : null;
           const partnerSelectionId = (memberCategory === 'Adult' && memberSubcategory === 'Parent / Guardian')
             ? (authGate.querySelector('#su-partner')?.value || null)
             : null;
@@ -6394,6 +6872,7 @@
             ageGroup: memberCategory,
             partnerSelectionId: null,
             color,
+            avatar,
             bio: '',
             responsibilities: [],
             obligations: [],
@@ -6452,6 +6931,12 @@
     const profileBox = document.getElementById('active-profile-box');
     if (profileBox) {
       profileBox.addEventListener('click', (e) => {
+        if (e.target.closest('[data-sidebar-avatar]')) {
+          if (isAdmin()) return openMainAvatarModal({ type: 'admin' });
+          const meId = currentMemberId();
+          if (meId) return openMainAvatarModal({ type: 'member', memberId: meId });
+          return;
+        }
         if (e.target.closest('[data-sidebar-pin]')) return openChangePinModal();
         if (e.target.closest('[data-sidebar-signout]')) return signOut();
       });
@@ -6561,6 +7046,10 @@
         return renderApp();
       }
       if (target.dataset.partnerMoment) return openPartnerMomentModal(target.dataset.partnerMoment);
+      if (target.dataset.partnerAvatars) {
+        const [pairKey, focusMid] = target.dataset.partnerAvatars.split('|');
+        return openSanctuaryAvatarModal(pairKey, focusMid || null);
+      }
       if (target.dataset.partnerCheckin) return openPartnerCheckInModal(target.dataset.partnerCheckin);
       if (target.dataset.partnerWish) return openPartnerWishModal(target.dataset.partnerWish);
       if (target.dataset.partnerNote) return openPartnerNoteModal(target.dataset.partnerNote, false);
@@ -6712,12 +7201,21 @@
       if (action === 'add-finance-resource') return openFinanceModal(null, 'resource');
 
       // Member-scoped add/edit/delete
+      if (target.dataset.editAvatar) return openMainAvatarModal({ type: 'member', memberId: target.dataset.editAvatar });
+      if (target.hasAttribute('data-edit-admin-avatar')) return openMainAvatarModal({ type: 'admin' });
       if (target.dataset.editMember) return openMemberModal(getMemberById(target.dataset.editMember));
       if (target.dataset.deleteMember) {
         if (!guardAdmin('removing family members')) return;
         const m = getMemberById(target.dataset.deleteMember);
         if (!m || !confirm(`Remove ${m.name} and their associated entries?`)) return;
         clearStalePartnerReferences(m.id);
+        if (appState.data.partnerSpaces && typeof appState.data.partnerSpaces === 'object') {
+          for (const sp of Object.values(appState.data.partnerSpaces)) {
+            if (sp?.avatars && typeof sp.avatars === 'object') {
+              delete sp.avatars[m.id];
+            }
+          }
+        }
         appState.data.members = appState.data.members.filter((x) => x.id !== m.id);
         appState.data.chores = appState.data.chores.filter((c) => c.assignedTo !== m.id);
         appState.data.goals = appState.data.goals.filter((g) => g.memberId !== m.id);

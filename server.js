@@ -114,7 +114,7 @@ function parseBody(req) {
     const chunks = [];
     req.on('data', (chunk) => {
       total += chunk.length;
-      if (total > 5 * 1024 * 1024) {
+      if (total > 15 * 1024 * 1024) {
         reject(new Error('Payload too large'));
         req.destroy();
         return;
