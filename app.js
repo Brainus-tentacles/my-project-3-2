@@ -2119,6 +2119,19 @@
       };
     }
 
+    window.addEventListener('storage', (event) => {
+      if (event.key === STORAGE_KEY && event.newValue) {
+        try {
+          const parsed = JSON.parse(event.newValue);
+          if (parsed && parsed.updatedAt !== appState.data?.updatedAt) {
+            appState.data = ensureAuthSchema(parsed);
+            validateSession();
+            renderApp();
+          }
+        } catch {}
+      }
+    });
+
     if (currentMemberId()) {
       appState.selectedMemberId = currentMemberId();
     } else if (appState.data.members.length > 0 && !appState.selectedMemberId) {
@@ -8421,8 +8434,19 @@
     document.getElementById('page-title').textContent = meta.title;
     document.getElementById('page-subtitle').textContent = meta.subtitle;
 
-    // Content
+    // Content (preserve active Daily Q&A typing state across live sync re-renders)
     const content = document.getElementById('app-content');
+    let activeQaDraftFocus = null;
+    if (document.activeElement && document.activeElement.dataset?.qaDraftKey) {
+      const el = document.activeElement;
+      appState.partnerQaDrafts[el.dataset.qaDraftKey] = el.value;
+      activeQaDraftFocus = {
+        key: el.dataset.qaDraftKey,
+        start: el.selectionStart,
+        end: el.selectionEnd,
+      };
+    }
+
     if (appState.currentView === 'overview') content.innerHTML = renderOverviewView();
     else if (appState.currentView === 'members') content.innerHTML = renderMembersView();
     else if (appState.currentView === 'chores') content.innerHTML = renderChoresView();
@@ -8432,6 +8456,15 @@
     else if (appState.currentView === 'partners') {
       content.innerHTML = renderPartnersView();
       PartnerMediaStore.hydrateMediaIn(content);
+      if (activeQaDraftFocus) {
+        const nextTextarea = content.querySelector(`textarea[data-qa-draft-key="${CSS.escape(activeQaDraftFocus.key)}"]`);
+        if (nextTextarea) {
+          nextTextarea.focus();
+          if (typeof activeQaDraftFocus.start === 'number' && typeof activeQaDraftFocus.end === 'number') {
+            nextTextarea.setSelectionRange(activeQaDraftFocus.start, activeQaDraftFocus.end);
+          }
+        }
+      }
     }
     else if (appState.currentView === 'access') content.innerHTML = renderAccessView();
     else if (appState.currentView === 'network') content.innerHTML = renderNetworkView();
@@ -8716,6 +8749,44 @@
       }
 
       // Partner Sanctuary actions (Strictly gated to mutually linked partners & Admin)
+      if (target.dataset.qaOpenUpload) return openPartnerQaBankModal(target.dataset.qaOpenUpload, 'upload');
+      if (target.dataset.qaOpenBank) return openPartnerQaBankModal(target.dataset.qaOpenBank, 'bank');
+      if (target.dataset.qaOpenHistory) return openPartnerQaHistoryModal(target.dataset.qaOpenHistory);
+      if (target.dataset.qaReroll) {
+        const [pairKey, viewerId] = target.dataset.qaReroll.split('|');
+        if (rerollTodayQa(pairKey, viewerId || null)) {
+          renderApp();
+          showToast('🎲 Drew a fresh random question for today!');
+        }
+        return;
+      }
+      if (target.dataset.qaAdminAs) {
+        const [pairKey, memberId] = target.dataset.qaAdminAs.split('|');
+        if (isAdmin() && canAccessPairKey(pairKey)) {
+          appState.partnerQaAdminAs[pairKey] = memberId;
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.qaEdit) {
+        const draftKey = target.dataset.qaEdit;
+        appState.partnerQaEditing[draftKey] = true;
+        renderApp();
+        const ta = document.querySelector(`textarea[data-qa-draft-key="${CSS.escape(draftKey)}"]`);
+        if (ta) {
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+        return;
+      }
+      if (target.dataset.qaCancelEdit) {
+        const draftKey = target.dataset.qaCancelEdit;
+        delete appState.partnerQaEditing[draftKey];
+        delete appState.partnerQaDrafts[draftKey];
+        renderApp();
+        return;
+      }
+
       if (target.dataset.partnerVaultFilter) {
         appState.partnerVaultFilter = target.dataset.partnerVaultFilter;
         return renderApp();
@@ -9232,6 +9303,34 @@
           }
         };
         reader.readAsText(t.files[0]);
+      }
+    });
+
+    // Delegated input (preserve Daily Q&A drafts across live re-renders)
+    content.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t?.dataset?.qaDraftKey) {
+        appState.partnerQaDrafts[t.dataset.qaDraftKey] = t.value;
+      }
+    });
+
+    // Delegated form submissions (Daily Random Q&A)
+    content.addEventListener('submit', (e) => {
+      const form = e.target.closest('[data-qa-submit-form]');
+      if (!form) return;
+      e.preventDefault();
+      const [pairKey, memberId] = form.dataset.qaSubmitForm.split('|');
+      const textarea = form.querySelector('textarea[data-qa-draft-key]');
+      const answerText = textarea ? textarea.value : '';
+      if (submitPartnerQaAnswer(pairKey, memberId, answerText)) {
+        renderApp();
+        const members = getQaPairMembers(pairKey);
+        const partner = members ? members.find((m) => m.id !== memberId) : null;
+        showToast(
+          partner
+            ? `💌 Submitted! Your question & answer are now displayed above ${partner.name}’s Q&A.`
+            : '💌 Daily Q&A answer submitted!'
+        );
       }
     });
   }

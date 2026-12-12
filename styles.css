@@ -1943,8 +1943,354 @@ table.data-table tbody tr:hover {
   gap: 6px;
 }
 
-.upload-dropzone:hover {
+.upload-dropzone:hover,
+.upload-dropzone.dragover {
   border-color: var(--rose);
+  background: linear-gradient(135deg, #fff1f5 0%, #f5eefb 100%);
+}
+
+/* Partner Sanctuary Daily Random Q&A */
+.sanctuary-qa-card {
+  position: relative;
+  overflow: hidden;
+  border-color: #e4cad3;
+  background: linear-gradient(180deg, #fffdfd 0%, #fcf8f9 100%);
+}
+
+.sanctuary-qa-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--rose), var(--plum), var(--ochre));
+}
+
+.qa-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.qa-admin-switch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(109, 89, 122, 0.08);
+  border: 1px solid rgba(109, 89, 122, 0.2);
+}
+
+.qa-admin-switch-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--plum);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.qa-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.qa-partner-reveal {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid #dfb6c2;
+  background: linear-gradient(135deg, #fff5f8 0%, #fdf8ef 100%);
+  box-shadow: 0 4px 14px rgba(156, 74, 91, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: qaRevealIn 0.25s ease;
+}
+
+@keyframes qaRevealIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.qa-partner-waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px dashed #d8bec7;
+  background: #faf6f7;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+.qa-waiting-copy {
+  line-height: 1.4;
+}
+
+.qa-self-box {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qa-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qa-block-kicker {
+  font-weight: 700;
+  font-size: 0.93rem;
+  color: var(--text-primary);
+}
+
+.qa-block-meta {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.qa-revealed-question,
+.qa-self-question {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.qa-revealed-answer,
+.qa-self-submitted {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid #edd4dc;
+}
+
+.qa-self-submitted {
+  background: #faf9f6;
+  border-color: var(--border-light);
+}
+
+.qa-q-pill,
+.qa-a-pill {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.qa-q-pill.partner {
+  background: var(--rose);
+  color: #ffffff;
+}
+
+.qa-a-pill.partner {
+  background: var(--ochre);
+  color: #ffffff;
+}
+
+.qa-q-pill.self {
+  background: var(--plum);
+  color: #ffffff;
+}
+
+.qa-a-pill.self {
+  background: var(--pine);
+  color: #ffffff;
+}
+
+.qa-q-text {
+  font-family: var(--font-serif);
+  font-size: 1.03rem;
+  font-weight: 700;
+  color: #542634;
+  line-height: 1.4;
+}
+
+.qa-self-q-text {
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.qa-a-text {
+  font-size: 0.93rem;
+  color: var(--text-primary);
+  line-height: 1.55;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.qa-answer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qa-answer-input {
+  min-height: 86px;
+  resize: vertical;
+  font-size: 0.93rem;
+  line-height: 1.5;
+}
+
+.qa-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qa-form-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.qa-parse-status {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 500;
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.qa-parse-status.hidden {
+  display: none;
+}
+
+.qa-parse-status.success {
+  background: #edf7f3;
+  border-color: #b7dfd2;
+  color: #1f5c4e;
+}
+
+.qa-parse-status.warn {
+  background: #fff8eb;
+  border-color: #ecd1a2;
+  color: #7d5211;
+}
+
+.qa-import-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: #fdf8f9;
+  border: 1px solid #ead4db;
+}
+
+.qa-settings-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: #faf8f4;
+  border: 1px solid var(--border-light);
+}
+
+.qa-bank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.qa-bank-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: #fcfbf8;
+}
+
+.qa-bank-idx {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 24px;
+  padding-top: 2px;
+}
+
+.qa-bank-text {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.qa-bank-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.qa-history-day-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid #e7cfd5;
+  background: #fffdfd;
+}
+
+.qa-history-shared-q {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: #542634;
+  margin-bottom: 10px;
+}
+
+.qa-history-entry {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: #faf9f6;
+}
+
+.qa-history-sub-q {
+  font-family: var(--font-serif);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--rose);
+  margin-bottom: 4px;
+}
+
+.qa-history-ans {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  line-height: 1.5;
 }
 
 /* Love Note Redeemable Action Tokens */
