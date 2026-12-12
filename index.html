@@ -7,7 +7,10 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Profile Sign-In Gate -->
+  <div id="auth-gate" class="auth-gate hidden" aria-label="Profile Sign In"></div>
+
+  <div id="app-shell" class="app-shell hidden">
     <!-- Mobile overlay -->
     <div id="sidebar-overlay" class="sidebar-overlay" aria-hidden="true"></div>
 
@@ -34,6 +37,8 @@
         </div>
         <button id="close-sidebar-btn" class="icon-btn mobile-only" aria-label="Close navigation">✕</button>
       </div>
+
+      <div id="active-profile-box" class="active-profile-box"></div>
 
       <div class="member-focus-box">
         <label for="member-focus-select" class="micro-label">Active Member Filter</label>
@@ -68,6 +73,10 @@
           <span>Income &amp; Resources</span>
         </button>
         <div class="nav-divider"></div>
+        <button class="nav-item" data-view="access">
+          <span class="nav-icon" aria-hidden="true">🔐</span>
+          <span>Profiles &amp; Access</span>
+        </button>
         <button class="nav-item" data-view="network">
           <span class="nav-icon" aria-hidden="true">📡</span>
           <span>Local Network &amp; Data</span>
