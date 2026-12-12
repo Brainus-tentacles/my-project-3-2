@@ -232,6 +232,18 @@
       "created_at": "2026-12-12T10:16:12.828Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "b0540352-9e16-431f-b828-ecc217592d3f",
+      "role": "user",
+      "content": "in the partner sanctuary on the mainpage create a daily random q&a. The question and  answer is displayed above your q&a as soon as they submit it. can I upload a pdf listing the question",
+      "status": "pending",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-12T10:19:48.103Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
