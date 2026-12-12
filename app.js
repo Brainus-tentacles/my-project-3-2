@@ -3647,6 +3647,46 @@
                 </div>`
             }
           </div>
+          ${(() => {
+            const partner = getMutualPartnerFor(mem.id);
+            if (!partner) return '';
+            const pairKey = getPairKey(mem.id, partner.id);
+            if (!canAccessPairKey(pairKey)) return '';
+            const pm = computePartnerSpaceMetrics(pairKey, mem, partner);
+            const selfStats = pm.memberA;
+            return `
+              <div class="card partner-link-card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title">💞 Partner Intimacy Contribution — Trust, Happiness &amp; Love</h3>
+                    <p class="card-subtitle">Private view for ${esc(mem.name)}, ${esc(partner.name)} &amp; Admin · Attributes from Partner Sanctuary</p>
+                  </div>
+                  <div class="row">
+                    <span class="badge badge-rose">🔒 Private</span>
+                    <button type="button" class="btn btn-sm btn-rose" data-goto-view="partners">Open Sanctuary →</button>
+                  </div>
+                </div>
+                <div class="grid grid-4">
+                  <div class="partner-meter-row">
+                    <div class="partner-meter-label"><span>Trust</span><strong class="tabular">${selfStats.trust !== null ? `${selfStats.trust}%` : '—'}</strong></div>
+                    <div class="meter-track"><div class="meter-fill indigo" style="width:${selfStats.trust || 0}%;"></div></div>
+                  </div>
+                  <div class="partner-meter-row">
+                    <div class="partner-meter-label"><span>Happiness</span><strong class="tabular">${selfStats.happiness !== null ? `${selfStats.happiness}%` : '—'}</strong></div>
+                    <div class="meter-track"><div class="meter-fill ochre" style="width:${selfStats.happiness || 0}%;"></div></div>
+                  </div>
+                  <div class="partner-meter-row">
+                    <div class="partner-meter-label"><span>Love</span><strong class="tabular">${selfStats.love !== null ? `${selfStats.love}%` : '—'}</strong></div>
+                    <div class="meter-track"><div class="meter-fill rose" style="width:${selfStats.love || 0}%;"></div></div>
+                  </div>
+                  <div class="partner-meter-row">
+                    <div class="partner-meter-label"><span>Intimate Vitality</span><strong class="tabular">${selfStats.intimacy !== null ? `${selfStats.intimacy}%` : '—'}</strong></div>
+                    <div class="meter-track"><div class="meter-fill plum" style="width:${selfStats.intimacy || 0}%;"></div></div>
+                  </div>
+                </div>
+              </div>
+            `;
+          })()}
         </div>
       `;
     }
@@ -3665,6 +3705,7 @@
                     ${currentMemberId() === m.member.id ? `<span class="badge badge-pine">You</span>` : ''}
                   </div>
                   <div style="font-size:0.78rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.member.role)}</div>
+                  <div style="font-size:0.71rem;color:var(--text-muted);margin-top:2px;">${esc(getMemberCategoryBadge(m.member))}</div>
                 </div>
               </div>
               <div class="member-mini-scales">
@@ -3703,7 +3744,7 @@
                 <div class="row" style="gap:8px;">
                   <h2 style="margin:0;font-family:var(--font-serif);font-size:1.35rem;">${esc(mem.name)}</h2>
                   <span class="badge badge-pine">${esc(mem.role)}</span>
-                  <span class="badge badge-neutral">${esc(mem.ageGroup)}</span>
+                  <span class="badge ${mem.memberCategory === 'Child' ? 'badge-terracotta' : 'badge-neutral'}">${esc(getMemberCategoryBadge(mem))}</span>
                   <span class="badge badge-ochre tabular">★ ${active.availablePoints} reward pts</span>
                 </div>
                 <p style="margin:5px 0 0;color:var(--text-secondary);font-size:0.9rem;">${esc(mem.bio || 'No role description added yet.')}</p>
@@ -4269,6 +4310,7 @@
       const me = currentMember();
       if (!me) return '';
       const hasPin = Boolean(appState.data.auth?.memberPins?.[me.id]);
+      const partnerCardHtml = renderPartnerLinkCard(me);
       return `
         <div class="stack">
           <div class="grid grid-2">
@@ -4281,7 +4323,7 @@
                     <p class="card-subtitle">${esc(me.role)}</p>
                   </div>
                 </div>
-                <span class="badge badge-pine">Personal Profile</span>
+                <span class="badge ${me.memberCategory === 'Child' ? 'badge-terracotta' : 'badge-pine'}">${esc(getMemberCategoryBadge(me))}</span>
               </div>
               <div class="stack" style="gap:12px;">
                 <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
@@ -4318,6 +4360,7 @@
               </div>
             </section>
           </div>
+          ${partnerCardHtml}
         </div>
       `;
     }
@@ -4360,13 +4403,13 @@
               <div class="item-row">
                 <div>
                   <div class="item-title">🛡️ Admin Profile (${esc(adminName)})</div>
-                  <div class="item-meta">Controls all household info: add/edit/remove members, assign chores to anyone, manage rewards, approve redemptions, adjust any entry, manage backups, and set or reset any member’s PIN.</div>
+                  <div class="item-meta">Controls all household info: add/edit/remove members, assign chores to anyone, manage rewards, approve redemptions, adjust any entry, manage backups, access mutually linked Partner Sanctuaries, and set or reset any member’s PIN.</div>
                 </div>
               </div>
               <div class="item-row">
                 <div>
                   <div class="item-title">👤 Personal Member Profiles</div>
-                  <div class="item-meta">Each member signs into their own profile with their personal PIN. They can view household scales, but can only add or edit info on their own profile — other members’ records stay read-only.</div>
+                  <div class="item-meta">Each member signs into their own profile with their personal PIN. Adult · Parent / Guardian profiles can mutually select one another as partners to unlock their private Partner Sanctuary (hidden from all other members).</div>
                 </div>
               </div>
             </div>
@@ -4377,7 +4420,7 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Personal Member Profiles &amp; PINs</h2>
-              <p class="card-subtitle">Manage sign-in access for each member of ${esc(appState.data.familyName)}.</p>
+              <p class="card-subtitle">Manage sign-in access, Adult/Child roles, and partner links for ${esc(appState.data.familyName)}.</p>
             </div>
             <button class="btn btn-sm btn-primary" data-action="add-member">+ Add Member</button>
           </div>
@@ -4386,6 +4429,8 @@
             : `<div class="item-list">
                 ${appState.data.members.map((m) => {
                   const hasPin = Boolean(appState.data.auth?.memberPins?.[m.id]);
+                  const mutual = getMutualPartnerFor(m.id);
+                  const pending = !mutual && m.partnerSelectionId ? getMemberById(m.partnerSelectionId) : null;
                   return `
                     <div class="item-row">
                       <div class="row" style="gap:12px;">
@@ -4393,7 +4438,10 @@
                         <div>
                           <div class="row" style="gap:6px;">
                             <span class="item-title">${esc(m.name)}</span>
+                            <span class="badge ${m.memberCategory === 'Child' ? 'badge-terracotta' : 'badge-pine'}">${esc(getMemberCategoryBadge(m))}</span>
                             <span class="badge ${hasPin ? 'badge-sage' : 'badge-ochre'}">${hasPin ? '🔒 PIN Active' : '✨ Needs Setup'}</span>
+                            ${mutual ? `<span class="badge badge-rose">💞 Partner: ${esc(mutual.name)}</span>` : ''}
+                            ${pending ? `<span class="badge badge-neutral">⏳ Selected: ${esc(pending.name)}</span>` : ''}
                           </div>
                           <div class="item-meta">${esc(m.role)} · Can edit only their own profile</div>
                         </div>
@@ -4409,6 +4457,350 @@
               </div>`
           }
         </section>
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 7B: Hidden Partner Sanctuary (Mutually Linked Partners & Admin Only)
+     ========================= */
+
+  function renderPartnersView() {
+    const pairs = getAccessiblePartnerPairs();
+    if (pairs.length === 0) return '';
+
+    if (!appState.selectedPartnerPairKey || !pairs.some((p) => p.pairKey === appState.selectedPartnerPairKey)) {
+      appState.selectedPartnerPairKey = pairs[0].pairKey;
+    }
+    const pair = pairs.find((p) => p.pairKey === appState.selectedPartnerPairKey) || pairs[0];
+    const [mA, mB] = pair.members;
+    const pm = computePartnerSpaceMetrics(pair.pairKey, mA, mB);
+    const space = pm.space;
+
+    const tabs = [
+      { id: 'moments', label: `Intimate & Romantic Moments (${pm.logsCount})` },
+      { id: 'checkins', label: `Trust, Happiness & Love Check-Ins (${pm.checkInsCount})` },
+      { id: 'wishes', label: `Wishes, Preferences & Boundaries (${pm.wishesOpen} open · ${pm.wishesEnjoyed} enjoyed)` },
+      { id: 'notes', label: `Private Love Notes (${pm.notesCount})` },
+    ];
+
+    let tabHtml = '';
+
+    if (appState.partnerTab === 'moments') {
+      tabHtml = `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Intimate &amp; Romantic Connection Log</h3>
+              <p class="card-subtitle">Nurturing a healthy sexual, romantic, and emotionally close partnership — every entry directly contributes to Trust, Happiness &amp; Love.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-rose" data-partner-moment="${esc(pair.pairKey)}">+ Log Moment</button>
+          </div>
+          ${space.logs.length === 0
+            ? `<div class="empty-state">No intimate or romantic moments logged yet. Start by recording a meaningful night, date, affection, or conversation together.</div>`
+            : `<div class="item-list">
+                ${space.logs.map((lg) => {
+                  const initLabel = lg.initiator === 'mutual' ? 'Mutual' : getMemberName(lg.initiator);
+                  return `
+                    <div class="item-row">
+                      <div style="flex:1;">
+                        <div class="row" style="gap:6px;">
+                          <span class="badge badge-rose">${esc(lg.category)}</span>
+                          <span class="item-title">${esc(lg.title)}</span>
+                          <span class="badge badge-plum">Led by: ${esc(initLabel)}</span>
+                        </div>
+                        <div class="row" style="gap:6px;margin-top:6px;">
+                          <span class="badge badge-indigo">Trust ${lg.trustImpact}/5</span>
+                          <span class="badge badge-ochre">Happiness ${lg.happinessImpact}/5</span>
+                          <span class="badge badge-rose">Love ${lg.loveImpact}/5</span>
+                          <span class="badge badge-plum">Intimacy ${lg.satisfaction}/5</span>
+                        </div>
+                        <div class="item-meta" style="margin-top:6px;">
+                          ${esc(lg.date)}${lg.notes ? ` · ${esc(lg.notes)}` : ''}
+                        </div>
+                      </div>
+                      <button type="button" class="icon-btn" title="Delete moment" data-del-partner-moment="${esc(pair.pairKey)}|${esc(lg.id)}">✕</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </section>
+      `;
+    } else if (appState.partnerTab === 'checkins') {
+      tabHtml = `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Private Trust, Happiness &amp; Love Check-Ins</h3>
+              <p class="card-subtitle">Regular private pulse checks help both partners stay attuned to each other’s needs, desires, and emotional safety.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-rose" data-partner-checkin="${esc(pair.pairKey)}">+ Pulse Check-In</button>
+          </div>
+          ${space.checkIns.length === 0
+            ? `<div class="empty-state">No pulse check-ins yet. Each partner can submit a quick 1–10 check-in on Trust, Happiness, Love, and Intimate Fulfillment.</div>`
+            : `<div class="item-list">
+                ${space.checkIns.map((ci) => `
+                  <div class="item-row">
+                    <div style="flex:1;">
+                      <div class="row" style="gap:6px;">
+                        <span class="item-title">${esc(getMemberName(ci.memberId))}</span>
+                        <span class="badge badge-neutral">${esc(ci.date)}</span>
+                        <span class="badge badge-indigo">Trust ${ci.trust}/10</span>
+                        <span class="badge badge-ochre">Happiness ${ci.happiness}/10</span>
+                        <span class="badge badge-rose">Love ${ci.love}/10</span>
+                        <span class="badge badge-plum">Intimacy ${ci.intimacy}/10</span>
+                      </div>
+                      ${ci.note ? `<div class="partner-note-quote">“${esc(ci.note)}”</div>` : ''}
+                    </div>
+                    <button type="button" class="icon-btn" title="Delete check-in" data-del-partner-checkin="${esc(pair.pairKey)}|${esc(ci.id)}">✕</button>
+                  </div>
+                `).join('')}
+              </div>`
+          }
+        </section>
+      `;
+    } else if (appState.partnerTab === 'wishes') {
+      tabHtml = `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Shared Wishes, Preferences &amp; Comfort Boundaries</h3>
+              <p class="card-subtitle">A safe, judgment-free list to communicate desires, romantic ideas, turn-ons, and boundaries clearly.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-rose" data-partner-wish="${esc(pair.pairKey)}">+ Add Wish / Idea</button>
+          </div>
+          ${space.wishes.length === 0
+            ? `<div class="empty-state">No private wishes or ideas added yet. Share a romantic date idea, intimate wish, preference, or comfort boundary.</div>`
+            : `<div class="item-list">
+                ${space.wishes.map((w) => {
+                  const enjoyed = w.status === 'Enjoyed';
+                  return `
+                    <div class="item-row ${enjoyed ? 'completed' : ''}">
+                      <div class="row" style="align-items:flex-start;flex:1;flex-wrap:nowrap;">
+                        <button type="button" class="checkbox-btn ${enjoyed ? 'checked' : ''}" data-toggle-partner-wish="${esc(pair.pairKey)}|${esc(w.id)}" title="${enjoyed ? 'Mark Open' : 'Mark Shared & Enjoyed'}">${enjoyed ? '✓' : ''}</button>
+                        <div style="flex:1;min-width:0;">
+                          <div class="row" style="gap:6px;">
+                            <span class="item-title" style="${enjoyed ? 'text-decoration:line-through;' : ''}">${esc(w.title)}</span>
+                            <span class="badge ${w.category.includes('Boundary') ? 'badge-indigo' : 'badge-rose'}">${esc(w.category)}</span>
+                            <span class="badge ${enjoyed ? 'badge-sage' : 'badge-ochre'}">${enjoyed ? 'Shared & Enjoyed' : 'Open'}</span>
+                          </div>
+                          <div class="item-meta">
+                            Shared by <strong>${esc(getMemberName(w.authorId))}</strong> · ${esc(w.createdAt)}${w.enjoyedAt ? ` · Enjoyed ${esc(w.enjoyedAt)}` : ''}
+                            ${w.notes ? ` · ${esc(w.notes)}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <button type="button" class="icon-btn" title="Delete wish" data-del-partner-wish="${esc(pair.pairKey)}|${esc(w.id)}">✕</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </section>
+      `;
+    } else if (appState.partnerTab === 'notes') {
+      tabHtml = `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Private Love, Desire &amp; Trust Notes</h3>
+              <p class="card-subtitle">Short private affirmations that keep affection, attraction, and gratitude alive between the two of you.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-rose" data-partner-note="${esc(pair.pairKey)}">+ Write Note</button>
+          </div>
+          ${space.notes.length === 0
+            ? `<div class="empty-state">No private notes yet. Leave a note telling your partner what you appreciate or desire most about them.</div>`
+            : `<div class="item-list">
+                ${space.notes.map((nt) => `
+                  <div class="item-row">
+                    <div style="flex:1;">
+                      <div class="row" style="gap:6px;">
+                        <span class="item-title">From ${esc(getMemberName(nt.authorId))}</span>
+                        <span class="badge ${nt.tag === 'Trust' ? 'badge-indigo' : nt.tag === 'Desire' ? 'badge-plum' : nt.tag === 'Gratitude' ? 'badge-ochre' : 'badge-rose'}">${esc(nt.tag)}</span>
+                        <span class="badge badge-neutral">${esc(nt.date)}</span>
+                      </div>
+                      <div class="partner-note-quote" style="margin-top:8px;">“${esc(nt.message)}”</div>
+                    </div>
+                    <button type="button" class="icon-btn" title="Delete note" data-del-partner-note="${esc(pair.pairKey)}|${esc(nt.id)}">✕</button>
+                  </div>
+                `).join('')}
+              </div>`
+          }
+        </section>
+      `;
+    }
+
+    function renderPartnerMeters(stats) {
+      return `
+        <div class="item-row" style="flex-direction:column;align-items:stretch;gap:10px;background:#fff;">
+          <div class="row-between">
+            <div class="row" style="gap:10px;">
+              <div class="avatar avatar-sm" style="background:${esc(stats.member.color)};">${esc(initials(stats.member.name))}</div>
+              <div>
+                <div style="font-weight:700;">${esc(stats.member.name)}</div>
+                <div style="font-size:0.76rem;color:var(--text-muted);">${stats.checkInCount} pulse check-in(s)</div>
+              </div>
+            </div>
+            <span class="badge badge-rose tabular">Overall Bond: ${stats.overall !== null ? `${stats.overall}%` : '—'}</span>
+          </div>
+          <div class="partner-meter-group">
+            <div class="partner-meter-row">
+              <div class="partner-meter-label"><span>Trust</span><strong class="tabular">${stats.trust !== null ? `${stats.trust}%` : '—'}</strong></div>
+              <div class="meter-track"><div class="meter-fill indigo" style="width:${stats.trust || 0}%;"></div></div>
+            </div>
+            <div class="partner-meter-row">
+              <div class="partner-meter-label"><span>Happiness</span><strong class="tabular">${stats.happiness !== null ? `${stats.happiness}%` : '—'}</strong></div>
+              <div class="meter-track"><div class="meter-fill ochre" style="width:${stats.happiness || 0}%;"></div></div>
+            </div>
+            <div class="partner-meter-row">
+              <div class="partner-meter-label"><span>Love</span><strong class="tabular">${stats.love !== null ? `${stats.love}%` : '—'}</strong></div>
+              <div class="meter-track"><div class="meter-fill rose" style="width:${stats.love || 0}%;"></div></div>
+            </div>
+            <div class="partner-meter-row">
+              <div class="partner-meter-label"><span>Intimate Fulfillment</span><strong class="tabular">${stats.intimacy !== null ? `${stats.intimacy}%` : '—'}</strong></div>
+              <div class="meter-track"><div class="meter-fill plum" style="width:${stats.intimacy || 0}%;"></div></div>
+            </div>
+          </div>
+          ${stats.latestCheckIn?.note ? `
+            <div class="partner-note-quote">
+              <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--rose);margin-bottom:2px;">Latest Private Thought (${esc(stats.latestCheckIn.date)})</div>
+              “${esc(stats.latestCheckIn.note)}”
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="stack">
+        <!-- Sanctuary Private Header -->
+        <section class="sanctuary-hero">
+          <div class="sanctuary-hero-top">
+            <div class="sanctuary-pair-lockup">
+              <div class="sanctuary-avatars">
+                <div class="avatar avatar-lg" style="background:${esc(mA.color)};">${esc(initials(mA.name))}</div>
+                <div class="avatar avatar-lg" style="background:${esc(mB.color)};">${esc(initials(mB.name))}</div>
+              </div>
+              <div>
+                <div class="row" style="gap:8px;">
+                  <h2 class="sanctuary-title">${esc(mA.name)} &amp; ${esc(mB.name)}</h2>
+                  <span class="badge" style="background:rgba(242,208,139,0.2);color:#f2d08b;">🔒 Private · Partners &amp; Admin Only</span>
+                </div>
+                <p class="sanctuary-subtitle">
+                  Hidden sanctuary for nurturing healthy sexual &amp; romantic intimacy — directly contributing to each partner’s Trust, Happiness, and Love.
+                </p>
+              </div>
+            </div>
+            ${isAdmin() && pairs.length > 1 ? `
+              <div>
+                <select id="partner-pair-select" class="select-input compact" style="background:#fff;color:var(--text-primary);min-width:220px;">
+                  ${pairs.map((p) => `<option value="${esc(p.pairKey)}" ${p.pairKey === pair.pairKey ? 'selected' : ''}>${esc(p.members[0].name)} &amp; ${esc(p.members[1].name)}</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
+          </div>
+          <div class="sanctuary-actions">
+            <button type="button" class="btn btn-rose" data-partner-moment="${esc(pair.pairKey)}">💞 + Log Intimate Moment</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-checkin="${esc(pair.pairKey)}">✨ + Trust / Happiness / Love Check-In</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-wish="${esc(pair.pairKey)}">🌙 + Add Wish / Boundary</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-note="${esc(pair.pairKey)}">💌 + Private Love Note</button>
+          </div>
+        </section>
+
+        <!-- 4 Core Pillar KPI Cards -->
+        <div class="grid grid-4">
+          <div class="card pillar-card trust">
+            <div class="mini-stat-label">Overall Trust</div>
+            <div class="pillar-value tabular" style="color:var(--indigo);">${pm.trust !== null ? `${pm.trust}%` : '—'}</div>
+            <div class="meter-track"><div class="meter-fill indigo" style="width:${pm.trust || 0}%;"></div></div>
+            <div style="font-size:0.78rem;color:var(--text-secondary);margin-top:8px;">
+              ${esc(mA.name.split(' ')[0])}: ${pm.memberA.trust !== null ? `${pm.memberA.trust}%` : '—'} · ${esc(mB.name.split(' ')[0])}: ${pm.memberB.trust !== null ? `${pm.memberB.trust}%` : '—'}
+            </div>
+          </div>
+
+          <div class="card pillar-card happiness">
+            <div class="mini-stat-label">Overall Happiness</div>
+            <div class="pillar-value tabular" style="color:#9a6814;">${pm.happiness !== null ? `${pm.happiness}%` : '—'}</div>
+            <div class="meter-track"><div class="meter-fill ochre" style="width:${pm.happiness || 0}%;"></div></div>
+            <div style="font-size:0.78rem;color:var(--text-secondary);margin-top:8px;">
+              ${esc(mA.name.split(' ')[0])}: ${pm.memberA.happiness !== null ? `${pm.memberA.happiness}%` : '—'} · ${esc(mB.name.split(' ')[0])}: ${pm.memberB.happiness !== null ? `${pm.memberB.happiness}%` : '—'}
+            </div>
+          </div>
+
+          <div class="card pillar-card love">
+            <div class="mini-stat-label">Overall Love</div>
+            <div class="pillar-value tabular" style="color:var(--rose);">${pm.love !== null ? `${pm.love}%` : '—'}</div>
+            <div class="meter-track"><div class="meter-fill rose" style="width:${pm.love || 0}%;"></div></div>
+            <div style="font-size:0.78rem;color:var(--text-secondary);margin-top:8px;">
+              ${esc(mA.name.split(' ')[0])}: ${pm.memberA.love !== null ? `${pm.memberA.love}%` : '—'} · ${esc(mB.name.split(' ')[0])}: ${pm.memberB.love !== null ? `${pm.memberB.love}%` : '—'}
+            </div>
+          </div>
+
+          <div class="card pillar-card intimacy">
+            <div class="mini-stat-label">Intimate Vitality</div>
+            <div class="pillar-value tabular" style="color:var(--plum);">${pm.intimacy !== null ? `${pm.intimacy}%` : '—'}</div>
+            <div class="meter-track"><div class="meter-fill plum" style="width:${pm.intimacy || 0}%;"></div></div>
+            <div style="font-size:0.78rem;color:var(--text-secondary);margin-top:8px;">
+              ${pm.logsCount} moments · ${pm.wishesEnjoyed} wishes enjoyed
+            </div>
+          </div>
+        </div>
+
+        <!-- Intimate Balance Scale & Individual Partner Breakdown -->
+        <div class="grid grid-2">
+          <section class="card scale-card intimacy">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Partner Initiation &amp; Intimate Care Scale</h3>
+                <p class="card-subtitle">Measures mutual initiation, affectionate notes, and fulfilling each other’s wishes.</p>
+              </div>
+              <span class="badge badge-rose">Private Balance</span>
+            </div>
+            <div class="scale-svg-wrap">
+              ${renderBalanceScaleSvg({
+                leftLabel: mA.name.split(' ')[0],
+                leftDisplay: `${pm.aCarePoints} pts`,
+                rightLabel: mB.name.split(' ')[0],
+                rightDisplay: `${pm.bCarePoints} pts`,
+                leftValue: pm.aCarePoints,
+                rightValue: pm.bCarePoints,
+                leftColor: mA.color || '#9c4a5b',
+                rightColor: mB.color || '#6d597a',
+              })}
+            </div>
+            <p style="margin:6px 0 0;font-size:0.82rem;color:var(--text-secondary);text-align:center;">
+              ${!pm.hasData
+                ? 'Log your first intimate moment, pulse check-in, or private note to start tracking your mutual balance.'
+                : Math.abs(pm.aCarePoints - pm.bCarePoints) <= 2
+                  ? 'Beautifully balanced mutual initiation and romantic effort between both partners.'
+                  : pm.aCarePoints > pm.bCarePoints
+                    ? `${esc(mA.name)} has been leading more lately — a great moment for ${esc(mB.name)} to surprise them!`
+                    : `${esc(mB.name)} has been leading more lately — a great moment for ${esc(mA.name)} to surprise them!`
+              }
+            </p>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Each Partner’s Trust, Happiness &amp; Love</h3>
+                <p class="card-subtitle">How your intimate &amp; romantic life attributes to each partner’s wellbeing.</p>
+              </div>
+            </div>
+            <div class="stack" style="gap:12px;">
+              ${renderPartnerMeters(pm.memberA)}
+              ${renderPartnerMeters(pm.memberB)}
+            </div>
+          </section>
+        </div>
+
+        <!-- Sub-Tabs -->
+        <div class="tabs" style="margin-bottom:0;">
+          ${tabs.map((t) => `<button type="button" class="tab-btn ${appState.partnerTab === t.id ? 'active' : ''}" data-partner-tab="${t.id}">${esc(t.label)}</button>`).join('')}
+        </div>
+
+        ${tabHtml}
       </div>
     `;
   }
@@ -4535,6 +4927,7 @@
     needs: { title: 'Needs & Emotional Care', subtitle: 'Track personal needs, how members fulfill each other’s needs, and emotional given/taken' },
     rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
     finances: { title: 'Income & Resources Scale', subtitle: 'Compare monthly income brought in against resources used by each member' },
+    partners: { title: 'Partner Sanctuary', subtitle: 'Private space for mutually linked partners & Admin — nurturing intimacy, trust, happiness, and love' },
     access: { title: 'Profiles & Access', subtitle: 'Admin controls, personal member profiles, and sign-in PIN security' },
     network: { title: 'Local Network & Data', subtitle: 'Connect family devices over home Wi-Fi, export backups, and configure household settings' },
   };
@@ -4566,7 +4959,7 @@
           <div class="avatar avatar-sm" style="background:${esc(me?.color || '#2c6e63')};">${esc(initials(me?.name || '?'))}</div>
           <div class="active-profile-meta">
             <div class="active-profile-name">${esc(me?.name || 'Member')}</div>
-            <div class="active-profile-scope">Personal · Own Profile Only</div>
+            <div class="active-profile-scope">${esc(getMemberCategoryBadge(me))}</div>
           </div>
         </div>
         <div class="active-profile-actions">
@@ -4592,6 +4985,14 @@
 
     gateEl?.classList.add('hidden');
     shellEl?.classList.remove('hidden');
+
+    // Enforce private Partner Sanctuary visibility & access control
+    const hasPartnerAccess = canAccessPartnerSpace();
+    const partnerNavBtn = document.getElementById('nav-partner-space');
+    if (partnerNavBtn) partnerNavBtn.classList.toggle('hidden', !hasPartnerAccess);
+    if (appState.currentView === 'partners' && !hasPartnerAccess) {
+      appState.currentView = 'overview';
+    }
 
     // Sidebar household name & edit affordance
     document.getElementById('sidebar-family-name').textContent = appState.data.familyName;
@@ -4637,11 +5038,16 @@
     else if (appState.currentView === 'needs') content.innerHTML = renderNeedsView();
     else if (appState.currentView === 'rewards') content.innerHTML = renderRewardsView();
     else if (appState.currentView === 'finances') content.innerHTML = renderFinancesView();
+    else if (appState.currentView === 'partners') content.innerHTML = renderPartnersView();
     else if (appState.currentView === 'access') content.innerHTML = renderAccessView();
     else if (appState.currentView === 'network') content.innerHTML = renderNetworkView();
   }
 
   function switchView(view) {
+    if (view === 'partners' && !canAccessPartnerSpace()) {
+      showToast('Partner Sanctuary is restricted to mutually linked partners and Admin');
+      return;
+    }
     appState.currentView = view;
     closeMobileSidebar();
     renderApp();
