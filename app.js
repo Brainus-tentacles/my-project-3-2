@@ -2,11 +2,15 @@
   'use strict';
 
   const STORAGE_KEY = 'hearthscale_family_state_v3';
+  const SESSION_KEY = 'hearthscale_active_session_v1';
   const CLIENT_ID = `client_${Math.random().toString(36).slice(2, 10)}`;
   const MEMBER_COLORS = ['#2c6e63', '#3b5b8a', '#c46247', '#b57f24', '#6d597a', '#357a5b', '#9c4a5b', '#4d6b7c'];
 
   const appState = {
     data: null,
+    session: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
+    authTarget: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
+    authError: '',
     currentView: 'overview',
     focusMemberId: 'all',
     selectedMemberId: null,
@@ -72,17 +76,259 @@
   }
 
   /* =========================
+     PIN Hashing, Auth & Access Control
+     ========================= */
+
+  function sha256Hex(ascii) {
+    const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));
+    const maxWord = Math.pow(2, 32);
+    let result = '';
+    const words = [];
+    const bytes = typeof TextEncoder !== 'undefined'
+      ? Array.from(new TextEncoder().encode(String(ascii)))
+      : Array.from(unescape(encodeURIComponent(String(ascii))), (c) => c.charCodeAt(0));
+    const asciiBitLength = bytes.length * 8;
+
+    const hash = [
+      0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+      0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    const k = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0x00);
+    for (let i = 0; i < bytes.length; i++) {
+      words[i >> 2] |= bytes[i] << ((3 - (i % 4)) * 8);
+    }
+    words[words.length] = (asciiBitLength / maxWord) | 0;
+    words[words.length] = asciiBitLength | 0;
+
+    for (let j = 0; j < words.length;) {
+      const w = words.slice(j, (j += 16));
+      const oldHash = hash.slice(0);
+      for (let i = 0; i < 64; i++) {
+        const w15 = w[i - 15];
+        const w2 = w[i - 2];
+        const a = hash[0];
+        const e = hash[4];
+        const temp1 =
+          hash[7] +
+          (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+          ((e & hash[5]) ^ (~e & hash[6])) +
+          k[i] +
+          (w[i] =
+            i < 16
+              ? w[i]
+              : (w[i - 16] +
+                  (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                  w[i - 7] +
+                  (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
+                0);
+        const temp2 =
+          (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+          ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+
+        hash.unshift((temp1 + temp2) | 0);
+        hash[4] = (hash[4] + temp1) | 0;
+        hash.pop();
+      }
+      for (let i = 0; i < 8; i++) {
+        hash[i] = (hash[i] + oldHash[i]) | 0;
+      }
+    }
+
+    for (let i = 0; i < 8; i++) {
+      for (let j = 3; j + 1; j--) {
+        const b = (hash[i] >> (j * 8)) & 255;
+        result += (b < 16 ? '0' : '') + b.toString(16);
+      }
+    }
+    return result;
+  }
+
+  function hashPin(profileKey, pin) {
+    return sha256Hex(`hearthscale_pin_v1:${profileKey}:${String(pin)}`);
+  }
+
+  function ensureAuthSchema(data) {
+    if (!data || typeof data !== 'object') return data;
+    if (!data.auth || typeof data.auth !== 'object') {
+      data.auth = { admin: { name: 'Household Admin', pinHash: null }, memberPins: {} };
+    }
+    if (!data.auth.admin || typeof data.auth.admin !== 'object') {
+      data.auth.admin = { name: 'Household Admin', pinHash: null };
+    }
+    if (!data.auth.admin.name) data.auth.admin.name = 'Household Admin';
+    if (typeof data.auth.admin.pinHash === 'undefined') data.auth.admin.pinHash = null;
+    if (!data.auth.memberPins || typeof data.auth.memberPins !== 'object') {
+      data.auth.memberPins = {};
+    }
+    return data;
+  }
+
+  function getAdminName() {
+    return appState.data?.auth?.admin?.name || 'Household Admin';
+  }
+
+  function getProfilePinHash(target) {
+    if (!appState.data?.auth || !target) return null;
+    if (target.type === 'admin') return appState.data.auth.admin.pinHash || null;
+    return appState.data.auth.memberPins[target.memberId] || null;
+  }
+
+  function setProfilePinHash(target, pinHash) {
+    ensureAuthSchema(appState.data);
+    if (target.type === 'admin') {
+      appState.data.auth.admin.pinHash = pinHash;
+    } else if (target.memberId) {
+      if (pinHash) appState.data.auth.memberPins[target.memberId] = pinHash;
+      else delete appState.data.auth.memberPins[target.memberId];
+    }
+  }
+
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.type === 'admin' || (parsed.type === 'member' && parsed.memberId))) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function saveSession(session) {
+    appState.session = session;
+    try {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch {}
+  }
+
+  function validateSession() {
+    if (!appState.session) return false;
+    if (appState.session.type === 'admin') return true;
+    if (appState.session.type === 'member' && getMemberById(appState.session.memberId)) return true;
+    saveSession(null);
+    return false;
+  }
+
+  function isAdmin() {
+    return appState.session?.type === 'admin';
+  }
+
+  function currentMemberId() {
+    return appState.session?.type === 'member' ? appState.session.memberId : null;
+  }
+
+  function currentMember() {
+    const id = currentMemberId();
+    return id ? getMemberById(id) : null;
+  }
+
+  function canEditMember(memberId) {
+    if (isAdmin()) return true;
+    const me = currentMemberId();
+    return Boolean(me && memberId && me === memberId);
+  }
+
+  function guardAdmin(actionLabel = 'this action') {
+    if (isAdmin()) return true;
+    showToast(`Admin profile required for ${actionLabel}`);
+    return false;
+  }
+
+  function guardMemberEdit(memberId) {
+    if (canEditMember(memberId)) return true;
+    showToast('You can only update or add to your own profile');
+    return false;
+  }
+
+  function canDeleteChore(chore) {
+    if (!chore) return false;
+    if (isAdmin()) return true;
+    const me = currentMemberId();
+    return Boolean(me && chore.assignedTo === me && chore.assignedBy === me);
+  }
+
+  function canToggleChore(chore) {
+    if (!chore) return false;
+    if (isAdmin()) return true;
+    const me = currentMemberId();
+    return Boolean(me && chore.assignedTo === me);
+  }
+
+  function canDeleteEmotionalLog(log) {
+    if (!log) return false;
+    if (isAdmin()) return true;
+    const me = currentMemberId();
+    if (!me) return false;
+    return log.createdBy ? log.createdBy === me : log.giverId === me;
+  }
+
+  function canDeleteFulfillment(nf) {
+    if (!nf) return false;
+    if (isAdmin()) return true;
+    const me = currentMemberId();
+    return Boolean(me && nf.helperId === me);
+  }
+
+  function signInAs(target) {
+    saveSession(target);
+    appState.authTarget = null;
+    appState.authError = '';
+    if (target.type === 'member') {
+      appState.selectedMemberId = target.memberId;
+      appState.focusMemberId = 'all';
+    } else if (appState.data.members.length > 0 && !appState.selectedMemberId) {
+      appState.selectedMemberId = appState.data.members[0].id;
+    }
+    appState.currentView = target.type === 'member' ? 'members' : 'overview';
+    renderApp();
+    const label = target.type === 'admin' ? getAdminName() : (getMemberName(target.memberId) || 'Member');
+    showToast(`Signed in as ${label}`);
+  }
+
+  function signOut() {
+    closeModal();
+    closeMobileSidebar();
+    saveSession(null);
+    appState.authTarget = null;
+    appState.authError = '';
+    renderApp();
+    showToast('Signed out — choose a profile to continue');
+  }
+
+  /* =========================
      Default & Blank Datasets
      ========================= */
 
   function createDefaultHouseholdData() {
     return {
-      version: 3,
+      version: 4,
       familyName: 'Anderson-Sorrell Household',
       currency: '$',
       includeHouseholdLaborInValue: false,
       hourlyHouseholdRate: 20,
       updatedAt: new Date().toISOString(),
+      auth: {
+        admin: {
+          name: 'Household Admin',
+          pinHash: null,
+        },
+        memberPins: {},
+      },
       members: [
         {
           id: 'm_kadee',
@@ -128,14 +374,20 @@
     };
   }
 
-  function createBlankData(familyName = 'Our Family') {
+  function createBlankData(familyName = 'Our Family', preserveAdminAuth = null) {
     return {
-      version: 3,
+      version: 4,
       familyName,
       currency: '$',
       includeHouseholdLaborInValue: false,
       hourlyHouseholdRate: 20,
       updatedAt: new Date().toISOString(),
+      auth: {
+        admin: preserveAdminAuth
+          ? { name: preserveAdminAuth.name || 'Household Admin', pinHash: preserveAdminAuth.pinHash || null }
+          : { name: 'Household Admin', pinHash: null },
+        memberPins: {},
+      },
       members: [],
       chores: [],
       needFulfillments: [],
@@ -235,10 +487,10 @@
         const res = await fetch('/api/state', { cache: 'no-store' });
         const payload = await res.json();
         if (payload.exists && payload.state) {
-          appState.data = payload.state;
+          appState.data = ensureAuthSchema(payload.state);
           saveLocal();
         } else {
-          appState.data = loadLocal() || createDefaultHouseholdData();
+          appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
           await fetch('/api/state', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -246,25 +498,31 @@
           });
         }
       } catch {
-        appState.data = loadLocal() || createDefaultHouseholdData();
+        appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
       }
       connectSse();
     } else {
       appState.networkMode = 'local';
-      appState.data = loadLocal() || createDefaultHouseholdData();
+      appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
       saveLocal();
     }
+
+    appState.session = loadSession();
+    validateSession();
 
     if (appState.broadcastChannel) {
       appState.broadcastChannel.onmessage = (event) => {
         if (event.data?.type === 'state-updated' && event.data.clientId !== CLIENT_ID && event.data.data) {
-          appState.data = event.data.data;
+          appState.data = ensureAuthSchema(event.data.data);
+          validateSession();
           renderApp();
         }
       };
     }
 
-    if (appState.data.members.length > 0 && !appState.selectedMemberId) {
+    if (currentMemberId()) {
+      appState.selectedMemberId = currentMemberId();
+    } else if (appState.data.members.length > 0 && !appState.selectedMemberId) {
       appState.selectedMemberId = appState.data.members[0].id;
     }
 
@@ -298,7 +556,8 @@
         const res = await fetch('/api/state', { cache: 'no-store' });
         const payload = await res.json();
         if (payload.exists && payload.state) {
-          appState.data = payload.state;
+          appState.data = ensureAuthSchema(payload.state);
+          validateSession();
           saveLocal();
           renderApp();
           showToast('Synced update from another family device');
@@ -317,6 +576,7 @@
 
   function getMemberName(id) {
     if (id === 'family') return 'Whole Family';
+    if (id === 'admin') return getAdminName();
     return getMemberById(id)?.name || 'Unknown';
   }
 
