@@ -8,6 +8,8 @@ const HOST = process.env.HOST || '0.0.0.0';
 const ROOT_DIR = __dirname;
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'family-state.json');
+const MEDIA_DIR = path.join(DATA_DIR, 'partner-media');
+const MAX_MEDIA_BYTES = 250 * 1024 * 1024; // 250 MB per file
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -16,6 +18,15 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.m4v': 'video/mp4',
+  '.ogg': 'video/ogg',
   '.ico': 'image/x-icon',
 };
 
@@ -26,6 +37,19 @@ function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
+}
+
+function ensureMediaDir() {
+  ensureDataDir();
+  if (!fs.existsSync(MEDIA_DIR)) {
+    fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  }
+}
+
+function sanitizeMediaId(raw) {
+  const s = String(raw || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,80}$/.test(s)) return null;
+  return s;
 }
 
 function readStoredState() {
