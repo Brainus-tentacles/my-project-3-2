@@ -5,16 +5,38 @@
   const SESSION_KEY = 'hearthscale_active_session_v1';
   const CLIENT_ID = `client_${Math.random().toString(36).slice(2, 10)}`;
   const MEMBER_COLORS = ['#2c6e63', '#3b5b8a', '#c46247', '#b57f24', '#6d597a', '#357a5b', '#9c4a5b', '#4d6b7c'];
+  const MEMBER_CATEGORIES = {
+    Adult: [
+      'Parent / Guardian',
+      'Grandma / Grandpa',
+      'Uncle',
+      'Aunt',
+      'Adult Sibling',
+      'Extended Family',
+      'Other Adult',
+    ],
+    Child: [
+      'Daughter',
+      'Son',
+      'Stepdaughter',
+      'Stepson',
+      'Grandchild',
+      'Other Child',
+    ],
+  };
 
   const appState = {
     data: null,
     session: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
+    authMode: 'pick', // 'pick' | 'pin' | 'signup'
     authTarget: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
     authError: '',
     currentView: 'overview',
     focusMemberId: 'all',
     selectedMemberId: null,
     memberTab: 'profile',
+    partnerTab: 'moments',
+    selectedPartnerPairKey: null,
     choresFilterStatus: 'all',
     networkMode: 'local', // 'local' | 'lan'
     networkInfo: null,
