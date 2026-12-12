@@ -181,6 +181,170 @@
     return sha256Hex(`hearthscale_pin_v1:${profileKey}:${String(pin)}`);
   }
 
+  function getSubcategoriesFor(category) {
+    return MEMBER_CATEGORIES[category] || MEMBER_CATEGORIES.Adult;
+  }
+
+  function normalizeMemberClassification(member) {
+    if (!member || typeof member !== 'object') return member;
+    if (member.memberCategory !== 'Adult' && member.memberCategory !== 'Child') {
+      const roleStr = String(member.role || '');
+      const ag = String(member.ageGroup || '');
+      if (ag === 'Child' || ag === 'Teen' || /\b(daughter|son|child|kid|teen|stepdaughter|stepson|grandchild)\b/i.test(roleStr)) {
+        member.memberCategory = 'Child';
+      } else {
+        member.memberCategory = 'Adult';
+      }
+    }
+    const validSubs = getSubcategoriesFor(member.memberCategory);
+    if (!validSubs.includes(member.memberSubcategory)) {
+      const roleStr = String(member.role || '');
+      if (member.memberCategory === 'Child') {
+        if (/\bson\b/i.test(roleStr) && !/\bdaughter\b/i.test(roleStr)) member.memberSubcategory = 'Son';
+        else member.memberSubcategory = 'Daughter';
+      } else {
+        if (/grandma|grandpa|grandparent|nana|papa/i.test(roleStr)) member.memberSubcategory = 'Grandma / Grandpa';
+        else if (/\buncle\b/i.test(roleStr)) member.memberSubcategory = 'Uncle';
+        else if (/\baunt\b/i.test(roleStr)) member.memberSubcategory = 'Aunt';
+        else member.memberSubcategory = 'Parent / Guardian';
+      }
+    }
+    member.ageGroup = member.memberCategory;
+    if (!isParentGuardian(member)) {
+      member.partnerSelectionId = null;
+    } else if (typeof member.partnerSelectionId === 'undefined') {
+      member.partnerSelectionId = null;
+    }
+    return member;
+  }
+
+  function isParentGuardian(member) {
+    return Boolean(member && member.memberCategory === 'Adult' && member.memberSubcategory === 'Parent / Guardian');
+  }
+
+  function getMemberCategoryBadge(member) {
+    if (!member) return '';
+    return `${member.memberCategory || 'Adult'} · ${member.memberSubcategory || 'Parent / Guardian'}`;
+  }
+
+  function getEligiblePartnersFor(excludeMemberId = null) {
+    if (!appState.data?.members) return [];
+    return appState.data.members.filter((m) => isParentGuardian(m) && m.id !== excludeMemberId);
+  }
+
+  function getPairKey(idA, idB) {
+    return [String(idA), String(idB)].sort().join('__');
+  }
+
+  function getMutualPartnerFor(memberId) {
+    if (!memberId || !appState.data?.members) return null;
+    const member = getMemberById(memberId);
+    if (!isParentGuardian(member) || !member.partnerSelectionId) return null;
+    const other = getMemberById(member.partnerSelectionId);
+    if (!isParentGuardian(other) || other.id === member.id) return null;
+    if (other.partnerSelectionId !== member.id) return null;
+    return other;
+  }
+
+  function getIncomingPartnerRequestsFor(memberId) {
+    if (!memberId || !appState.data?.members) return [];
+    const member = getMemberById(memberId);
+    if (!isParentGuardian(member)) return [];
+    return appState.data.members.filter(
+      (m) => m.id !== memberId && isParentGuardian(m) && m.partnerSelectionId === memberId && member.partnerSelectionId !== m.id
+    );
+  }
+
+  function getAllMutualPartnerPairs() {
+    if (!appState.data?.members) return [];
+    const seen = new Set();
+    const pairs = [];
+    for (const m of appState.data.members) {
+      const other = getMutualPartnerFor(m.id);
+      if (!other) continue;
+      const pairKey = getPairKey(m.id, other.id);
+      if (seen.has(pairKey)) continue;
+      seen.add(pairKey);
+      const sorted = [m, other].sort((a, b) => a.id.localeCompare(b.id));
+      pairs.push({ pairKey, members: sorted });
+    }
+    return pairs;
+  }
+
+  function getAccessiblePartnerPairs() {
+    if (!appState.session || !appState.data) return [];
+    if (isAdmin()) return getAllMutualPartnerPairs();
+    const me = currentMember();
+    if (!me) return [];
+    const partner = getMutualPartnerFor(me.id);
+    if (!partner) return [];
+    const pairKey = getPairKey(me.id, partner.id);
+    return [{ pairKey, members: [me, partner] }];
+  }
+
+  function canAccessPartnerSpace() {
+    return getAccessiblePartnerPairs().length > 0;
+  }
+
+  function canAccessPairKey(pairKey) {
+    if (!pairKey) return false;
+    return getAccessiblePartnerPairs().some((p) => p.pairKey === pairKey);
+  }
+
+  function ensurePartnerSpace(pairKey) {
+    if (!appState.data.partnerSpaces || typeof appState.data.partnerSpaces !== 'object') {
+      appState.data.partnerSpaces = {};
+    }
+    if (!appState.data.partnerSpaces[pairKey] || typeof appState.data.partnerSpaces[pairKey] !== 'object') {
+      appState.data.partnerSpaces[pairKey] = {
+        checkIns: [],
+        logs: [],
+        wishes: [],
+        notes: [],
+      };
+    }
+    const sp = appState.data.partnerSpaces[pairKey];
+    if (!Array.isArray(sp.checkIns)) sp.checkIns = [];
+    if (!Array.isArray(sp.logs)) sp.logs = [];
+    if (!Array.isArray(sp.wishes)) sp.wishes = [];
+    if (!Array.isArray(sp.notes)) sp.notes = [];
+    return sp;
+  }
+
+  function clearStalePartnerReferences(memberId) {
+    if (!appState.data?.members) return;
+    for (const m of appState.data.members) {
+      if (m.partnerSelectionId === memberId) {
+        m.partnerSelectionId = null;
+      }
+    }
+  }
+
+  function setMemberPartnerSelection(member, nextPartnerId) {
+    if (!member) return { mutualUnlocked: false, partner: null };
+    if (!isParentGuardian(member)) {
+      member.partnerSelectionId = null;
+      return { mutualUnlocked: false, partner: null };
+    }
+    const cleanId = nextPartnerId ? String(nextPartnerId) : null;
+    if (!cleanId || cleanId === member.id) {
+      member.partnerSelectionId = null;
+      return { mutualUnlocked: false, partner: null };
+    }
+    const candidate = getMemberById(cleanId);
+    if (!isParentGuardian(candidate)) {
+      member.partnerSelectionId = null;
+      return { mutualUnlocked: false, partner: null };
+    }
+    const wasAlreadyMutual = getMutualPartnerFor(member.id)?.id === candidate.id;
+    member.partnerSelectionId = candidate.id;
+    const isNowMutual = candidate.partnerSelectionId === member.id;
+    if (isNowMutual) {
+      ensurePartnerSpace(getPairKey(member.id, candidate.id));
+    }
+    return { mutualUnlocked: isNowMutual && !wasAlreadyMutual, isMutual: isNowMutual, partner: candidate };
+  }
+
   function ensureAuthSchema(data) {
     if (!data || typeof data !== 'object') return data;
     if (!data.auth || typeof data.auth !== 'object') {
@@ -193,6 +357,20 @@
     if (typeof data.auth.admin.pinHash === 'undefined') data.auth.admin.pinHash = null;
     if (!data.auth.memberPins || typeof data.auth.memberPins !== 'object') {
       data.auth.memberPins = {};
+    }
+    if (!Array.isArray(data.members)) data.members = [];
+    for (const m of data.members) {
+      normalizeMemberClassification(m);
+    }
+    // Validate partnerSelectionId references still point to valid Adult Parent / Guardian members
+    const validParentIds = new Set(data.members.filter(isParentGuardian).map((m) => m.id));
+    for (const m of data.members) {
+      if (m.partnerSelectionId && (!validParentIds.has(m.partnerSelectionId) || m.partnerSelectionId === m.id)) {
+        m.partnerSelectionId = null;
+      }
+    }
+    if (!data.partnerSpaces || typeof data.partnerSpaces !== 'object') {
+      data.partnerSpaces = {};
     }
     return data;
   }
@@ -308,8 +486,10 @@
 
   function signInAs(target) {
     saveSession(target);
+    appState.authMode = 'pick';
     appState.authTarget = null;
     appState.authError = '';
+    appState.selectedPartnerPairKey = null;
     if (target.type === 'member') {
       appState.selectedMemberId = target.memberId;
       appState.focusMemberId = 'all';
@@ -326,8 +506,10 @@
     closeModal();
     closeMobileSidebar();
     saveSession(null);
+    appState.authMode = 'pick';
     appState.authTarget = null;
     appState.authError = '';
+    appState.selectedPartnerPairKey = null;
     renderApp();
     showToast('Signed out — choose a profile to continue');
   }
@@ -338,7 +520,7 @@
 
   function createDefaultHouseholdData() {
     return {
-      version: 4,
+      version: 5,
       familyName: 'Anderson-Sorrell Household',
       currency: '$',
       includeHouseholdLaborInValue: false,
@@ -356,7 +538,10 @@
           id: 'm_kadee',
           name: 'Kadee Anderson',
           role: 'Mother/Queen of household/Main Boss',
+          memberCategory: 'Adult',
+          memberSubcategory: 'Parent / Guardian',
           ageGroup: 'Adult',
+          partnerSelectionId: null,
           color: '#2c6e63',
           bio: '',
           responsibilities: [],
@@ -367,7 +552,10 @@
           id: 'm_river',
           name: 'River Sorrell',
           role: 'Daughter/Successor',
-          ageGroup: 'Teen',
+          memberCategory: 'Child',
+          memberSubcategory: 'Daughter',
+          ageGroup: 'Child',
+          partnerSelectionId: null,
           color: '#c46247',
           bio: '',
           responsibilities: [],
@@ -378,7 +566,10 @@
           id: 'm_wayne',
           name: 'Wayne',
           role: 'Step-Wayne/Human in training/Final Boss',
+          memberCategory: 'Adult',
+          memberSubcategory: 'Parent / Guardian',
           ageGroup: 'Adult',
+          partnerSelectionId: null,
           color: '#3b5b8a',
           bio: '',
           responsibilities: [],
@@ -393,12 +584,13 @@
       rewards: [],
       redemptions: [],
       financialItems: [],
+      partnerSpaces: {},
     };
   }
 
   function createBlankData(familyName = 'Our Family', preserveAdminAuth = null) {
     return {
-      version: 4,
+      version: 5,
       familyName,
       currency: '$',
       includeHouseholdLaborInValue: false,
@@ -418,6 +610,7 @@
       rewards: [],
       redemptions: [],
       financialItems: [],
+      partnerSpaces: {},
     };
   }
 
