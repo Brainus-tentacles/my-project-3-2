@@ -2381,6 +2381,99 @@ table.data-table tbody tr:hover {
   }
 }
 
+/* Personal & Family Advice Resource Card */
+.advice-resource-card {
+  position: relative;
+  overflow: hidden;
+  border-color: #dcd6c8;
+  background: linear-gradient(180deg, #ffffff 0%, #faf8f3 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.advice-resource-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--pine), var(--ochre));
+}
+
+.advice-resource-card.sanctuary-theme {
+  border-color: #e4cad3;
+  background: linear-gradient(180deg, #fffdfd 0%, #fcf8f9 100%);
+}
+
+.advice-resource-card.sanctuary-theme::before {
+  background: linear-gradient(90deg, var(--rose), var(--ochre));
+}
+
+.advice-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.advice-inline-link {
+  color: var(--pine);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.advice-resource-card.sanctuary-theme .advice-inline-link {
+  color: var(--rose);
+}
+
+.advice-cta-btn {
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.advice-advisory-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: #fff8eb;
+  border: 1.5px solid #e4b86b;
+  border-left: 5px solid #c67c18;
+}
+
+.advice-advisory-icon {
+  font-size: 1.25rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.advice-advisory-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.advice-advisory-title {
+  font-weight: 800;
+  font-size: 0.86rem;
+  color: #6f4207;
+  letter-spacing: 0.01em;
+  margin-bottom: 4px;
+}
+
+.advice-advisory-text {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: #5c3a0d;
+}
+
 /* Mobile Responsive */
 .mobile-only {
   display: none;
