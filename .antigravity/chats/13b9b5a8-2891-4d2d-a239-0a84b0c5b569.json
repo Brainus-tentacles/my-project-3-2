@@ -292,6 +292,18 @@
       "created_at": "2026-12-12T10:41:57.356Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "951d9c9c-d225-4ffe-919b-7aab483654cb",
+      "role": "agent",
+      "content": "I’ve added the **Personal & Family Advice Resource** linking to [https://www.freeainotatherapist.com/](https://www.freeainotatherapist.com/)—along with a prominent advisory callout—across each member’s main dashboard views:\n\n- **Where It Appears** ([app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js), [styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css)):\n  - **Main Dashboard (Family Scales)** for every signed-in family member and Admin\n  - **Each Member’s Personal Dashboard (Members & Roles)** tailored to the selected member\n  - **Partner Sanctuary Mainpage** in a matching sanctuary accent\n- **Link & Clear Advisory**:\n  - Includes a direct button and inline link opening `https://www.freeainotatherapist.com/` in a new tab (`target=\"_blank\" rel=\"noopener noreferrer\"`) for advice on both **personal and family matters**.\n  - Displays a clearly highlighted **⚠️ Important Advisory — For Reference Only (Not a Real Therapist)** callout stating that it is strictly a reference/support tool and must never replace a licensed therapist or qualified professional when real therapeutic or clinical help is needed (along with the **988** crisis support reminder).\n\n### View Your Updated Site\nOpen the live site here (updates a few seconds after saving):  \nhttps://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "85c7556f-a784-4456-a0a8-ddd82bcdebb0",
+      "created_at": "2026-12-12T10:43:35.937Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
