@@ -316,6 +316,18 @@
       "created_at": "2026-12-12T10:49:35.775Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "5b61fd57-d4d4-4365-9424-042c3ca1a31a",
+      "role": "agent",
+      "content": "**Yes, it is possible!** I checked `https://aria.bonded.me/` and it does **not** send iframe-blocking headers (`X-Frame-Options` or `CSP frame-ancestors`), so we can embed it directly inside the **Partner Sanctuary** in the app using an embedded view (`<iframe>`).\n\nA couple of practical notes to keep in mind:\n- **Clean URL**: The `?_gl=...` portion is just a temporary Google Analytics tracking parameter, so embedding `https://aria.bonded.me/` cleanly works without expiring.\n- **Sign-in / Browser Permissions**: Some browsers (especially Safari on iOS/iPadOS) restrict third-party cookies, OAuth pop-ups (like “Sign in with Google/Apple”), or microphone access inside embedded frames. Adding a compact toolbar above the embedded frame with **Reload**, **Expand / Fullscreen**, and **Open in New Tab ↗** gives a seamless fallback if you ever need to log in or grant permissions in a full tab.\n\nWould you like me to add it to the Partner Sanctuary now? If so, let me know your preference:\n1. **As a dedicated Partner Sanctuary tab** (e.g., `✨ Aria (Bonded)` alongside Moments, Private Vault, Love Notes, Check-Ins, and Wishes) — keeps it full-width and tall without cluttering the mainpage, or\n2. **As a button / collapsible embedded panel right on the Partner Sanctuary mainpage** (or both: a quick button in the hero bar that jumps straight to the embedded tab).",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "17f31f2d-52e7-4b8f-98a2-5626d67ed637",
+      "created_at": "2026-12-12T10:50:08.987Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
