@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'hearthscale_family_state_v2';
+  const STORAGE_KEY = 'hearthscale_family_state_v3';
   const CLIENT_ID = `client_${Math.random().toString(36).slice(2, 10)}`;
   const MEMBER_COLORS = ['#2c6e63', '#3b5b8a', '#c46247', '#b57f24', '#6d597a', '#357a5b', '#9c4a5b', '#4d6b7c'];
 
@@ -72,17 +72,16 @@
   }
 
   /* =========================
-     Sample & Blank Datasets
+     Default & Blank Datasets
      ========================= */
 
-  function createSampleData() {
-    const today = todayIso();
+  function createDefaultHouseholdData() {
     return {
-      version: 2,
+      version: 3,
       familyName: 'Anderson-Sorrell Household',
       currency: '$',
       includeHouseholdLaborInValue: false,
-      hourlyHouseholdRate: 22,
+      hourlyHouseholdRate: 20,
       updatedAt: new Date().toISOString(),
       members: [
         {
@@ -91,21 +90,10 @@
           role: 'Mother/Queen of household/Main Boss',
           ageGroup: 'Adult',
           color: '#2c6e63',
-          bio: 'Leads the household, coordinates family schedules, meals, finances, and sets the vision and standards for the home.',
-          responsibilities: [
-            { id: 'r1', title: 'Household leadership, grocery planning & budget oversight', frequency: 'Weekly', weight: 5, consistency: 95, notes: 'Keeps the household running smoothly' },
-            { id: 'r2', title: 'Weeknight family dinners & meal coordination', frequency: 'Weekly', weight: 5, consistency: 90, notes: 'Leads meal prep with River and Wayne pitching in' },
-            { id: 'r3', title: 'Appointments, calendars & family administration', frequency: 'Ongoing', weight: 4, consistency: 92, notes: 'School, medical, and household scheduling' },
-          ],
-          obligations: [
-            { id: 'o1', title: 'Primary Work & Career Commitments', category: 'Work', hoursPerWeek: 38, notes: 'Weekday schedule' },
-            { id: 'o2', title: 'Family Planning & Extended Family Care', category: 'Care', hoursPerWeek: 5, notes: 'Weekly calls & errands' },
-          ],
-          needs: [
-            { id: 'n1', title: 'Uninterrupted quiet recharge time on weekends', category: 'Time & Space', priority: 'High', status: 'Partially Met', notes: 'Protected downtime with no household questions' },
-            { id: 'n2', title: 'Shared mental load for evening kitchen cleanup', category: 'Practical', priority: 'High', status: 'Met', notes: 'Wayne & River handle dinner reset' },
-            { id: 'n3', title: 'Appreciation & check-ins during busy weeks', category: 'Emotional', priority: 'Medium', status: 'Partially Met', notes: 'Short evening decompress chat' },
-          ],
+          bio: '',
+          responsibilities: [],
+          obligations: [],
+          needs: [],
         },
         {
           id: 'm_river',
@@ -113,20 +101,10 @@
           role: 'Daughter/Successor',
           ageGroup: 'Teen',
           color: '#c46247',
-          bio: 'Daughter and future heir to running the throne—balancing schoolwork, personal growth, household chores, and stepping up as Successor.',
-          responsibilities: [
-            { id: 'r4', title: 'Own laundry & folding shared household towels', frequency: 'Weekly', weight: 3, consistency: 85, notes: 'Weekend reset' },
-            { id: 'r5', title: 'Keep room tidy & help prep dinner table', frequency: 'Daily', weight: 3, consistency: 88, notes: 'Daily habit building' },
-          ],
-          obligations: [
-            { id: 'o3', title: 'School & Homework', category: 'School', hoursPerWeek: 35, notes: 'Classes, projects & studying' },
-            { id: 'o4', title: 'Extracurriculars & Personal Development', category: 'Community', hoursPerWeek: 6, notes: 'Weekly activities & clubs' },
-          ],
-          needs: [
-            { id: 'n4', title: 'Quiet study space & privacy before tests', category: 'Time & Space', priority: 'High', status: 'Met', notes: 'Respected study blocks' },
-            { id: 'n5', title: 'Transportation & support for activities', category: 'Practical', priority: 'Medium', status: 'Met', notes: 'Coordinated with Kadee & Wayne' },
-            { id: 'n6', title: 'Listening without immediate lectures on tough days', category: 'Emotional', priority: 'High', status: 'Partially Met', notes: 'Space to vent and be heard first' },
-          ],
+          bio: '',
+          responsibilities: [],
+          obligations: [],
+          needs: [],
         },
         {
           id: 'm_wayne',
@@ -134,92 +112,25 @@
           role: 'Step-Wayne/Human in training/Final Boss',
           ageGroup: 'Adult',
           color: '#3b5b8a',
-          bio: 'Step-Wayne, human in training, and Final Boss—handles heavy lifting, maintenance, backup logistics, and leveling up household support.',
-          responsibilities: [
-            { id: 'r6', title: 'Home maintenance, yard care & trash/recycling', frequency: 'Weekly', weight: 4, consistency: 88, notes: 'Bins out on schedule & household fixes' },
-            { id: 'r7', title: 'Evening kitchen reset & dishwasher', frequency: 'Daily', weight: 4, consistency: 85, notes: 'Clears counters and runs dishwasher after dinner' },
-            { id: 'r8', title: 'Errands, car upkeep & backup driving', frequency: 'Weekly', weight: 4, consistency: 92, notes: 'Fuel, maintenance & pickups' },
-          ],
-          obligations: [
-            { id: 'o5', title: 'Full-Time Work Schedule', category: 'Work', hoursPerWeek: 42, notes: 'Primary weekday shifts' },
-            { id: 'o6', title: 'Ongoing Training & Skill Building', category: 'Community', hoursPerWeek: 4, notes: 'Leveling up human-in-training stats' },
-          ],
-          needs: [
-            { id: 'n7', title: '30-minute decompression buffer after work', category: 'Time & Space', priority: 'Medium', status: 'Met', notes: 'Reset before evening duties' },
-            { id: 'n8', title: 'Clear expectations & encouragement from the Main Boss', category: 'Emotional', priority: 'High', status: 'Met', notes: 'Feeling backed up as a team' },
-            { id: 'n9', title: 'Consistent workout / health time twice a week', category: 'Physical', priority: 'High', status: 'Partially Met', notes: 'Keeps energy high for Final Boss duties' },
-          ],
+          bio: '',
+          responsibilities: [],
+          obligations: [],
+          needs: [],
         },
       ],
-      chores: [
-        { id: 'c1', title: 'Weekly grocery run & meal prep planning', assignedTo: 'm_kadee', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Stocked pantry and snacks' },
-        { id: 'c2', title: 'Deep clean kitchen & wipe appliances', assignedTo: 'm_wayne', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 4, rewardPoints: 40, status: 'Completed', completedAt: today, notes: 'Stovetop & counters spotless' },
-        { id: 'c3', title: 'Take out trash & recycling bins', assignedTo: 'm_wayne', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
-        { id: 'c4', title: 'Vacuum hallway, stairs & common area', assignedTo: 'm_river', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 35, status: 'Completed', completedAt: today, notes: 'Finished ahead of schedule' },
-        { id: 'c5', title: 'Clean bathroom sink, counter & mirror', assignedTo: 'm_river', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 3, rewardPoints: 30, status: 'Pending', completedAt: null, notes: 'Before Sunday evening' },
-        { id: 'c6', title: 'Organize garage & utility shelf', assignedTo: 'm_wayne', assignedBy: 'm_wayne', frequency: 'One-time', dueDate: today, effortWeight: 4, rewardPoints: 45, status: 'In Progress', completedAt: null, notes: 'Halfway complete' },
-        { id: 'c7', title: 'Sort & fold household towel basket', assignedTo: 'm_kadee', assignedBy: 'm_kadee', frequency: 'Weekly', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
-        { id: 'c8', title: 'Tidy living room & put away shared items', assignedTo: 'm_river', assignedBy: 'm_wayne', frequency: 'Daily', dueDate: today, effortWeight: 2, rewardPoints: 20, status: 'Completed', completedAt: today, notes: '' },
-      ],
-      needFulfillments: [
-        { id: 'nf1', helperId: 'm_wayne', recipientId: 'm_kadee', needId: 'n2', category: 'Practical', description: 'Handled full dinner cleanup and reset the kitchen so Kadee could rest.', impact: 4, date: today },
-        { id: 'nf2', helperId: 'm_kadee', recipientId: 'm_wayne', needId: 'n8', category: 'Emotional', description: 'Checked in over coffee and acknowledged Wayne’s hard work this week.', impact: 4, date: today },
-        { id: 'nf3', helperId: 'm_kadee', recipientId: 'm_river', needId: 'n5', category: 'Practical', description: 'Handled afternoon pickup and brought River’s favorite snack.', impact: 3, date: today },
-        { id: 'nf4', helperId: 'm_river', recipientId: 'm_kadee', needId: 'n1', category: 'Care', description: 'Kept the morning quiet and made coffee for Kadee.', impact: 3, date: today },
-        { id: 'nf5', helperId: 'm_wayne', recipientId: 'm_river', needId: 'n4', category: 'Practical', description: 'Set up River’s desk lamp and kept common noise low during study time.', impact: 3, date: today },
-      ],
-      emotionalLogs: [
-        { id: 'el1', giverId: 'm_kadee', receiverId: 'm_wayne', category: 'Listening & Empathy', weight: 4, note: 'Supported Wayne after a demanding workweek.', date: today },
-        { id: 'el2', giverId: 'm_kadee', receiverId: 'm_river', category: 'Patience & Grace', weight: 4, note: 'Listened patiently after a tough school day without lecturing.', date: today },
-        { id: 'el3', giverId: 'm_wayne', receiverId: 'm_kadee', category: 'Encouragement', weight: 4, note: 'Thanked Kadee openly & protected her evening recharge break.', date: today },
-        { id: 'el4', giverId: 'm_wayne', receiverId: 'm_river', category: 'Encouragement', weight: 3, note: 'Cheered River on and boosted confidence before a big project.', date: today },
-        { id: 'el5', giverId: 'm_river', receiverId: 'm_kadee', category: 'Listening & Empathy', weight: 3, note: 'Checked in on Mom after a long day.', date: today },
-        { id: 'el6', giverId: 'm_river', receiverId: 'm_wayne', category: 'Comfort & Care', weight: 3, note: 'Shared laughs and helped Wayne unwind after work.', date: today },
-      ],
-      goals: [
-        { id: 'g1', memberId: 'm_kadee', title: 'Establish stress-free Sunday meal prep rhythm', category: 'Family', progress: 100, rewardPoints: 60, targetDate: today, status: 'Completed', completedAt: today, notes: '4 consecutive weeks completed!' },
-        { id: 'g2', memberId: 'm_wayne', title: 'Complete 8 strength workouts this month', category: 'Health', progress: 75, rewardPoints: 60, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '6 of 8 sessions done' },
-        { id: 'g3', memberId: 'm_river', title: 'Hit academic honor roll & stay ahead on assignments', category: 'Academic & Work', progress: 100, rewardPoints: 90, targetDate: today, status: 'Completed', completedAt: today, notes: 'Strong finish this term!' },
-        { id: 'g4', memberId: 'm_river', title: 'Save $300 toward personal savings goal', category: 'Financial', progress: 80, rewardPoints: 75, targetDate: '2026-12-31', status: 'Active', completedAt: null, notes: '$240 saved so far' },
-      ],
-      rewards: [
-        { id: 'rw1', title: 'Pick Friday Family Movie & Takeout', costPoints: 50, category: 'Privilege', description: 'Full veto-free choice of movie and dinner spot.' },
-        { id: 'rw2', title: 'Chore Pass (Skip One Routine Chore)', costPoints: 40, category: 'Chore Pass', description: 'Trade in points so another volunteer covers one daily chore.' },
-        { id: 'rw3', title: 'Solo Coffee / Outing Treat ($25)', costPoints: 75, category: 'Outing', description: 'Two uninterrupted hours out with a $25 treat budget.' },
-        { id: 'rw4', title: 'Extra Weekend Game / Screen Hour', costPoints: 35, category: 'Privilege', description: 'Bonus 60 minutes of gaming or streaming on Saturday.' },
-        { id: 'rw5', title: '$20 Personal Allowance Bonus', costPoints: 90, category: 'Allowance', description: 'Direct cash or savings deposit reward.' },
-      ],
-      redemptions: [
-        { id: 'rd1', memberId: 'm_river', rewardId: 'rw1', rewardTitle: 'Pick Friday Family Movie & Takeout', costPoints: 50, date: today, status: 'Claimed' },
-      ],
-      financialItems: [
-        // Kadee Anderson
-        { id: 'f1', memberId: 'm_kadee', type: 'income', category: 'Salary / Wages', title: 'Primary Monthly Income (Net)', monthlyAmount: 4200, notes: 'Monthly take-home' },
-        { id: 'f2', memberId: 'm_kadee', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share', monthlyAmount: 1050, notes: 'Proportional household overhead' },
-        { id: 'f3', memberId: 'm_kadee', type: 'resource', category: 'Groceries & Dining', title: 'Food & Household Supplies Share', monthlyAmount: 350, notes: '' },
-        { id: 'f4', memberId: 'm_kadee', type: 'resource', category: 'Transport', title: 'Fuel & Car Insurance Share', monthlyAmount: 240, notes: '' },
-        { id: 'f5', memberId: 'm_kadee', type: 'resource', category: 'Personal & Clothing', title: 'Personal Care & Wellness', monthlyAmount: 190, notes: '' },
-
-        // Wayne
-        { id: 'f6', memberId: 'm_wayne', type: 'income', category: 'Salary / Wages', title: 'Primary Monthly Income (Net)', monthlyAmount: 4800, notes: 'Monthly take-home' },
-        { id: 'f7', memberId: 'm_wayne', type: 'resource', category: 'Housing Share', title: 'Housing & Utilities Share', monthlyAmount: 1050, notes: '' },
-        { id: 'f8', memberId: 'm_wayne', type: 'resource', category: 'Groceries & Dining', title: 'Food & Coffee Share', monthlyAmount: 360, notes: '' },
-        { id: 'f9', memberId: 'm_wayne', type: 'resource', category: 'Transport', title: 'Commute & Vehicle Maintenance Share', monthlyAmount: 270, notes: '' },
-        { id: 'f10', memberId: 'm_wayne', type: 'resource', category: 'Healthcare', title: 'Gym & Health Expenses', monthlyAmount: 160, notes: '' },
-
-        // River Sorrell
-        { id: 'f11', memberId: 'm_river', type: 'income', category: 'Allowance / Chores Earned', title: 'Earned Chore & Side Income', monthlyAmount: 120, notes: 'Allowance & extra jobs' },
-        { id: 'f12', memberId: 'm_river', type: 'resource', category: 'Housing Share', title: 'Room & Utilities Share', monthlyAmount: 450, notes: '' },
-        { id: 'f13', memberId: 'm_river', type: 'resource', category: 'Groceries & Dining', title: 'Groceries & Lunches', monthlyAmount: 280, notes: '' },
-        { id: 'f14', memberId: 'm_river', type: 'resource', category: 'Education & Activities', title: 'School, Clubs & Phone Plan', monthlyAmount: 185, notes: '' },
-        { id: 'f15', memberId: 'm_river', type: 'resource', category: 'Personal & Clothing', title: 'Clothing & Personal Items', monthlyAmount: 110, notes: '' },
-      ],
+      chores: [],
+      needFulfillments: [],
+      emotionalLogs: [],
+      goals: [],
+      rewards: [],
+      redemptions: [],
+      financialItems: [],
     };
   }
 
   function createBlankData(familyName = 'Our Family') {
     return {
-      version: 1,
+      version: 3,
       familyName,
       currency: '$',
       includeHouseholdLaborInValue: false,
@@ -230,10 +141,7 @@
       needFulfillments: [],
       emotionalLogs: [],
       goals: [],
-      rewards: [
-        { id: uid('rw'), title: 'Pick Family Movie Night', costPoints: 40, category: 'Privilege', description: 'Choose the movie and snack for the household.' },
-        { id: uid('rw'), title: 'Skip One Routine Chore', costPoints: 35, category: 'Chore Pass', description: 'Redeem to hand off a single daily chore.' },
-      ],
+      rewards: [],
       redemptions: [],
       financialItems: [],
     };
@@ -330,7 +238,7 @@
           appState.data = payload.state;
           saveLocal();
         } else {
-          appState.data = loadLocal() || createSampleData();
+          appState.data = loadLocal() || createDefaultHouseholdData();
           await fetch('/api/state', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -338,12 +246,12 @@
           });
         }
       } catch {
-        appState.data = loadLocal() || createSampleData();
+        appState.data = loadLocal() || createDefaultHouseholdData();
       }
       connectSse();
     } else {
       appState.networkMode = 'local';
-      appState.data = loadLocal() || createSampleData();
+      appState.data = loadLocal() || createDefaultHouseholdData();
       saveLocal();
     }
 
@@ -445,14 +353,14 @@
     const completedChores = memberChores.filter((c) => c.status === 'Completed');
     const choreEffortTotal = memberChores.reduce((s, c) => s + (Number(c.effortWeight) || 1), 0);
     const choreEffortDone = completedChores.reduce((s, c) => s + (Number(c.effortWeight) || 1), 0);
-    const choreRate = choreEffortTotal > 0 ? Math.round((choreEffortDone / choreEffortTotal) * 100) : 100;
+    const choreRate = choreEffortTotal > 0 ? Math.round((choreEffortDone / choreEffortTotal) * 100) : 0;
 
     const respWeightTotal = member.responsibilities.reduce((s, r) => s + (Number(r.weight) || 1), 0);
     const respWeightedSum = member.responsibilities.reduce(
       (s, r) => s + (Number(r.weight) || 1) * (Number(r.consistency) || 0),
       0
     );
-    const respConsistency = respWeightTotal > 0 ? Math.round(respWeightedSum / respWeightTotal) : 100;
+    const respConsistency = respWeightTotal > 0 ? Math.round(respWeightedSum / respWeightTotal) : 0;
     const respEffectivePoints = member.responsibilities.reduce(
       (s, r) => s + (Number(r.weight) || 1) * ((Number(r.consistency) || 0) / 100) * 3,
       0
@@ -464,7 +372,17 @@
     const othersFulfilledImpact = othersFulfilled.reduce((s, nf) => s + (Number(nf.impact) || 1), 0);
     const othersCareScore = Math.min(100, Math.round((othersFulfilledImpact / 8) * 100));
 
-    const fulfillmentScore = Math.round(choreRate * 0.4 + respConsistency * 0.4 + othersCareScore * 0.2);
+    const hasFulfillmentData = choreEffortTotal > 0 || respWeightTotal > 0 || othersFulfilledImpact > 0;
+    let fulfillmentScore = 0;
+    if (hasFulfillmentData) {
+      const wChore = choreEffortTotal > 0 ? 0.4 : 0;
+      const wResp = respWeightTotal > 0 ? 0.4 : 0;
+      const wCare = othersFulfilledImpact > 0 ? 0.2 : 0;
+      const wTotal = wChore + wResp + wCare;
+      fulfillmentScore = wTotal > 0
+        ? Math.round((choreRate * wChore + respConsistency * wResp + othersCareScore * wCare) / wTotal)
+        : 0;
+    }
     const fulfillmentOutputPoints = Math.round(choreEffortDone * 4 + respEffectivePoints * 2 + othersFulfilledImpact * 3);
 
     const needsTotal = member.needs.length;
@@ -500,10 +418,12 @@
       member,
       emotionalGiven,
       emotionalTaken,
+      emotionalTotal,
       emotionalNet,
       emotionalRatio,
       emotionalStatus,
       emotionalBadge,
+      hasFulfillmentData,
       choresTotal: memberChores.length,
       choresDone: completedChores.length,
       choreEffortDone,
@@ -544,14 +464,17 @@
 
     const totalEmotionalGiven = metrics.reduce((s, m) => s + m.emotionalGiven, 0);
     const totalEmotionalTaken = metrics.reduce((s, m) => s + m.emotionalTaken, 0);
+    const hasEmotionalData = totalEmotionalGiven > 0 || totalEmotionalTaken > 0;
     // Measure emotional equity across members (100% = every member's given equals their taken)
     const totalImbalance = metrics.reduce((s, m) => s + Math.abs(m.emotionalNet), 0);
-    const emotionalEquityPct = totalEmotionalGiven > 0
+    const emotionalEquityPct = hasEmotionalData
       ? Math.max(0, Math.round(100 - (totalImbalance / (totalEmotionalGiven * 2)) * 100))
-      : 100;
+      : 0;
 
-    const avgFulfillmentScore = metrics.length > 0
-      ? Math.round(metrics.reduce((s, m) => s + m.fulfillmentScore, 0) / metrics.length)
+    const activeFulfillmentMetrics = metrics.filter((m) => m.hasFulfillmentData);
+    const hasFulfillmentData = activeFulfillmentMetrics.length > 0;
+    const avgFulfillmentScore = hasFulfillmentData
+      ? Math.round(activeFulfillmentMetrics.reduce((s, m) => s + m.fulfillmentScore, 0) / activeFulfillmentMetrics.length)
       : 0;
 
     const totalChores = appState.data.chores.length;
@@ -565,14 +488,18 @@
     const totalEffectiveValueIn = metrics.reduce((s, m) => s + m.effectiveValueIn, 0);
     const totalResources = metrics.reduce((s, m) => s + m.resourceTotal, 0);
     const netFamilyValue = totalEffectiveValueIn - totalResources;
-    const familyCoverageRatio = totalResources > 0 ? Math.round((totalEffectiveValueIn / totalResources) * 100) : 100;
+    const familyCoverageRatio = totalResources > 0
+      ? Math.round((totalEffectiveValueIn / totalResources) * 100)
+      : (totalEffectiveValueIn > 0 ? 100 : 0);
 
     return {
       metrics,
       totalFulfillmentOutput,
       totalEmotionalGiven,
       totalEmotionalTaken,
+      hasEmotionalData,
       emotionalEquityPct,
+      hasFulfillmentData,
       avgFulfillmentScore,
       totalChores,
       completedChores,
@@ -1512,15 +1439,20 @@
     const emoTitle = focused ? `${focused.member.name}’s Emotional Scale` : 'Emotional Given / Taken Scale';
     const emoSubtitle = focused
       ? `Net balance: ${focused.emotionalNet >= 0 ? '+' : ''}${focused.emotionalNet} pts · ${focused.emotionalStatus}`
-      : `Household reciprocity equity: ${summary.emotionalEquityPct}% across ${summary.metrics.length} members`;
+      : summary.hasEmotionalData
+        ? `Household reciprocity equity: ${summary.emotionalEquityPct}% across ${summary.metrics.length} members`
+        : 'No emotional exchanges logged yet';
 
     // Scale 2: Fulfillment of Needs to Overall Family
+    const fulfHasData = focused ? focused.hasFulfillmentData : summary.hasFulfillmentData;
     const fulfLeftVal = focused ? focused.fulfillmentScore : summary.avgFulfillmentScore;
-    const fulfRightVal = Math.max(0, 100 - fulfLeftVal);
+    const fulfRightVal = fulfHasData ? Math.max(0, 100 - fulfLeftVal) : 0;
     const fulfTitle = focused ? `${focused.member.name}’s Family Fulfillment` : 'Overall Family Fulfillment Scale';
-    const fulfSubtitle = focused
-      ? `Chores ${focused.choreRate}% · Responsibilities ${focused.respConsistency}% · Helped others ${focused.othersFulfilledCount}×`
-      : `${summary.completedChores}/${summary.totalChores} chores done · ${summary.metNeeds}/${summary.totalNeeds} member needs fully met`;
+    const fulfSubtitle = !fulfHasData
+      ? 'Add chores, responsibilities, or care acts to start tracking'
+      : focused
+        ? `Chores ${focused.choreRate}% · Responsibilities ${focused.respConsistency}% · Helped others ${focused.othersFulfilledCount}×`
+        : `${summary.completedChores}/${summary.totalChores} chores done · ${summary.metNeeds}/${summary.totalNeeds} member needs fully met`;
 
     // Scale 3: Overall Value (Income vs Resources Used)
     const valLeftVal = focused ? focused.effectiveValueIn : summary.totalEffectiveValueIn;
@@ -1528,7 +1460,9 @@
     const valNet = valLeftVal - valRightVal;
     const valCoverage = focused ? focused.coverageRatio : summary.familyCoverageRatio;
     const valTitle = focused ? `${focused.member.name}’s Value Scale` : 'Income vs. Resources Used Scale';
-    const valSubtitle = `${appState.data.includeHouseholdLaborInValue ? 'Income + Est. Care Value' : 'Monthly Income'} covers ${valCoverage}% of resources (${fmtSignedMoney(valNet)}/mo)`;
+    const valSubtitle = valLeftVal === 0 && valRightVal === 0
+      ? 'Add monthly income and resource entries to calculate value'
+      : `${appState.data.includeHouseholdLaborInValue ? 'Income + Est. Care Value' : 'Monthly Income'} covers ${valCoverage}% of resources (${fmtSignedMoney(valNet)}/mo)`;
 
     return `
       <div class="stack">
@@ -1536,7 +1470,7 @@
         <div class="grid grid-4">
           <div class="kpi-card">
             <div class="kpi-label">Emotional Equity</div>
-            <div class="kpi-value tabular">${focused ? (focused.emotionalNet >= 0 ? '+' : '') + focused.emotionalNet + ' pts' : summary.emotionalEquityPct + '%'}</div>
+            <div class="kpi-value tabular">${focused ? (focused.emotionalNet >= 0 ? '+' : '') + focused.emotionalNet + ' pts' : (summary.hasEmotionalData ? summary.emotionalEquityPct + '%' : '—')}</div>
             <div class="kpi-sub">${focused ? esc(focused.emotionalStatus) : `${appState.data.emotionalLogs.length} care exchanges logged`}</div>
           </div>
           <div class="kpi-card">
@@ -1579,7 +1513,7 @@
               })}
             </div>
             <div class="row-between" style="margin-top:12px;">
-              <span class="badge ${focused ? focused.emotionalBadge : 'badge-sage'}">${focused ? esc(focused.emotionalStatus) : `Equity ${summary.emotionalEquityPct}%`}</span>
+              <span class="badge ${focused ? focused.emotionalBadge : (summary.hasEmotionalData ? 'badge-sage' : 'badge-neutral')}">${focused ? esc(focused.emotionalStatus) : (summary.hasEmotionalData ? `Equity ${summary.emotionalEquityPct}%` : 'No Logs Yet')}</span>
               <button class="btn btn-sm btn-ghost" data-goto-view="needs">View Exchanges →</button>
             </div>
           </section>
@@ -1664,8 +1598,9 @@
               </thead>
               <tbody>
                 ${summary.metrics.map((m) => {
-                  const emoLeftPct = Math.round(m.emotionalRatio * 100);
-                  const emoRightPct = 100 - emoLeftPct;
+                  const hasEmo = m.emotionalTotal > 0;
+                  const emoLeftPct = hasEmo ? Math.round(m.emotionalRatio * 100) : 0;
+                  const emoRightPct = hasEmo ? 100 - emoLeftPct : 0;
                   return `
                     <tr>
                       <td>
@@ -1938,22 +1873,25 @@
               </div>
               <button class="btn btn-sm btn-secondary" data-goto-view="rewards">Reward Shop →</button>
             </div>
-            <div class="item-list">
-              ${appState.data.rewards.map((rw) => {
-                const canAfford = active.availablePoints >= rw.costPoints;
-                return `
-                  <div class="item-row">
-                    <div>
-                      <div class="item-title">${esc(rw.title)}</div>
-                      <div class="item-meta">${esc(rw.description || rw.category)} · <strong>${rw.costPoints} pts</strong></div>
-                    </div>
-                    <button class="btn btn-sm ${canAfford ? 'btn-primary' : 'btn-secondary'}" ${canAfford ? '' : 'disabled'} data-redeem="${esc(mem.id)}|${esc(rw.id)}">
-                      ${canAfford ? 'Redeem' : `Need ${rw.costPoints - active.availablePoints}`}
-                    </button>
-                  </div>
-                `;
-              }).join('')}
-            </div>
+            ${appState.data.rewards.length === 0
+              ? `<div class="empty-state">No rewards in the catalog yet.</div>`
+              : `<div class="item-list">
+                  ${appState.data.rewards.map((rw) => {
+                    const canAfford = active.availablePoints >= rw.costPoints;
+                    return `
+                      <div class="item-row">
+                        <div>
+                          <div class="item-title">${esc(rw.title)}</div>
+                          <div class="item-meta">${esc(rw.description || rw.category)} · <strong>${rw.costPoints} pts</strong></div>
+                        </div>
+                        <button class="btn btn-sm ${canAfford ? 'btn-primary' : 'btn-secondary'}" ${canAfford ? '' : 'disabled'} data-redeem="${esc(mem.id)}|${esc(rw.id)}">
+                          ${canAfford ? 'Redeem' : `Need ${rw.costPoints - active.availablePoints}`}
+                        </button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>`
+            }
             ${memRedemptions.length > 0 ? `
               <h4 style="margin:16px 0 8px;font-size:0.86rem;color:var(--text-secondary);">Recent Redemptions</h4>
               <div class="item-list">
@@ -2010,9 +1948,9 @@
                   leftLabel: 'Fulfillment',
                   leftDisplay: `${active.fulfillmentScore}%`,
                   rightLabel: 'Gap',
-                  rightDisplay: `${100 - active.fulfillmentScore}%`,
+                  rightDisplay: `${active.hasFulfillmentData ? 100 - active.fulfillmentScore : 0}%`,
                   leftValue: active.fulfillmentScore,
-                  rightValue: 100 - active.fulfillmentScore,
+                  rightValue: active.hasFulfillmentData ? 100 - active.fulfillmentScore : 0,
                   leftColor: '#2c6e63',
                   rightColor: '#d49a3a',
                 })}
@@ -2180,7 +2118,7 @@
 
     const doneCount = chores.filter((c) => c.status === 'Completed').length;
     const openCount = chores.length - doneCount;
-    const pct = chores.length > 0 ? Math.round((doneCount / chores.length) * 100) : 100;
+    const pct = chores.length > 0 ? Math.round((doneCount / chores.length) * 100) : 0;
 
     return `
       <div class="stack">
@@ -2217,7 +2155,7 @@
             <button class="btn btn-primary" data-action="add-chore">+ Assign Chore</button>
           </div>
           ${filtered.length === 0
-            ? `<div class="empty-state">No chores match this filter.</div>`
+            ? `<div class="empty-state">${chores.length === 0 ? 'No chores assigned yet.' : 'No chores match this filter.'}</div>`
             : `<div class="item-list">${filtered.map(renderChoreRow).join('')}</div>`
           }
         </section>
@@ -2426,7 +2364,7 @@
                 <button class="btn btn-sm btn-primary" data-action="add-goal">+ New Goal</button>
               </div>
               ${activeGoals.length === 0
-                ? `<div class="empty-state">All current goals completed! Add a new goal.</div>`
+                ? `<div class="empty-state">${goals.length === 0 ? 'No goals added yet.' : 'All current goals completed! Add a new goal.'}</div>`
                 : `<div class="item-list">${activeGoals.map(renderGoalRow).join('')}</div>`
               }
             </section>
@@ -2463,24 +2401,27 @@
                   </select>
                 </div>
               ` : ''}
-              <div class="item-list">
-                ${appState.data.rewards.map((rw) => `
-                  <div class="item-row">
-                    <div>
-                      <div class="row" style="gap:6px;">
-                        <span class="item-title">${esc(rw.title)}</span>
-                        <span class="badge badge-ochre tabular">★ ${rw.costPoints} pts</span>
-                        <span class="badge badge-neutral">${esc(rw.category)}</span>
+              ${appState.data.rewards.length === 0
+                ? `<div class="empty-state">No rewards in the catalog yet. Add rewards members can redeem with earned points.</div>`
+                : `<div class="item-list">
+                    ${appState.data.rewards.map((rw) => `
+                      <div class="item-row">
+                        <div>
+                          <div class="row" style="gap:6px;">
+                            <span class="item-title">${esc(rw.title)}</span>
+                            <span class="badge badge-ochre tabular">★ ${rw.costPoints} pts</span>
+                            <span class="badge badge-neutral">${esc(rw.category)}</span>
+                          </div>
+                          ${rw.description ? `<div class="item-meta">${esc(rw.description)}</div>` : ''}
+                        </div>
+                        <div class="row">
+                          <button class="btn btn-sm btn-primary" data-redeem-shop="${esc(rw.id)}">Claim</button>
+                          <button class="icon-btn" data-del-reward="${esc(rw.id)}" title="Delete reward">✕</button>
+                        </div>
                       </div>
-                      ${rw.description ? `<div class="item-meta">${esc(rw.description)}</div>` : ''}
-                    </div>
-                    <div class="row">
-                      <button class="btn btn-sm btn-primary" data-redeem-shop="${esc(rw.id)}">Claim</button>
-                      <button class="icon-btn" data-del-reward="${esc(rw.id)}" title="Delete reward">✕</button>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
+                    `).join('')}
+                  </div>`
+              }
             </section>
 
             <section class="card">
@@ -2563,9 +2504,9 @@
 
             <div class="stack" style="gap:12px;">
               ${metricsList.map((m) => {
-                const total = Math.max(1, m.effectiveValueIn + m.resourceTotal);
-                const inPct = Math.round((m.effectiveValueIn / total) * 100);
-                const outPct = 100 - inPct;
+                const rawTotal = m.effectiveValueIn + m.resourceTotal;
+                const inPct = rawTotal > 0 ? Math.round((m.effectiveValueIn / rawTotal) * 100) : 0;
+                const outPct = rawTotal > 0 ? 100 - inPct : 0;
                 return `
                   <div style="padding:12px;border:1px solid var(--border-light);border-radius:var(--radius-md);background:#fcfbf8;">
                     <div class="row-between" style="margin-bottom:6px;">
@@ -2736,8 +2677,8 @@
                 </label>
               </div>
               <div class="row">
-                <button class="btn btn-secondary" data-reset-sample>↺ Load Sample Family</button>
-                <button class="btn btn-danger" data-reset-blank>Start Blank Family</button>
+                <button class="btn btn-secondary" data-reset-sample>↺ Clear Entries (Keep Members)</button>
+                <button class="btn btn-danger" data-reset-blank>Start Completely Blank</button>
               </div>
             </div>
           </section>
@@ -3063,13 +3004,13 @@
         return;
       }
       if (target.hasAttribute('data-reset-sample')) {
-        if (!confirm('Replace current data with the default Anderson-Sorrell Household dataset?')) return;
-        appState.data = createSampleData();
+        if (!confirm('Clear all entries and reset to the Anderson-Sorrell Household members with empty logs?')) return;
+        appState.data = createDefaultHouseholdData();
         appState.focusMemberId = 'all';
         appState.selectedMemberId = appState.data.members[0]?.id || null;
         persistState();
         renderApp();
-        showToast('Loaded sample family');
+        showToast('Cleared all entries and kept household members');
         return;
       }
       if (target.hasAttribute('data-reset-blank')) {
