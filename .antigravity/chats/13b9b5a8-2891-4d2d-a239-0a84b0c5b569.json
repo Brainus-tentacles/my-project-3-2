@@ -88,6 +88,18 @@
       "created_at": "2026-12-12T05:20:07.419Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "dc46ffb4-e273-4a3c-83cd-ecac7c2e3a35",
+      "role": "agent",
+      "content": "All example data has been cleared in [app.js](file:///home/agent/workspace/app.js) while keeping your real household setup intact:\n\n**Kept:**\n- **Household:** Anderson-Sorrell Household\n- **Members & Roles:**\n  - **Kadee Anderson** — Mother/Queen of household/Main Boss\n  - **River Sorrell** — Daughter/Successor\n  - **Wayne** — Step-Wayne/Human in training/Final Boss\n\n**Cleared:**\n- Member bios, ongoing responsibilities, fixed obligations, and personal needs\n- Chores & assigned work\n- Need fulfillments & emotional given/taken logs\n- Goals, achievements, reward catalog items, and redemptions\n- Monthly income & resource entries\n\nI also updated the local storage key (`v3`) so your browser loads the clean slate immediately, adjusted the scales/meters so empty datasets sit cleanly at zero with proper empty states, and updated the reset button in **Local Network & Data** to **Clear Entries (Keep Members)**.\n\nYou can view the updated site here:\nhttps://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/\n\nYou can enter everything directly in the app, or share your real details here (responsibilities, obligations, needs, chores, goals, rewards, or monthly income/resources) and I'll load them in for you.",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "789f3843-f3a2-4fd2-9345-9251944a0f66",
+      "created_at": "2026-12-12T05:22:41.446Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
