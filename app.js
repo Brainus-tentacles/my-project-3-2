@@ -25,6 +25,19 @@
     ],
   };
 
+  const PARTNER_TOKEN_PRESETS = [
+    'Full-Body Massage (30 min)',
+    'Romantic Date Night (My Treat)',
+    'Uninterrupted Intimate Evening Together',
+    'Sensual Back & Shoulder Rub',
+    'Breakfast in Bed',
+    'Chore-Free Evening / Night Off',
+    'Movie & Cuddle Night (Your Pick)',
+    'Private Photo Shoot or Video Night Together',
+    'Spontaneous Weekend Getaway Plan',
+    'Custom Action…',
+  ];
+
   const appState = {
     data: null,
     session: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
@@ -36,6 +49,8 @@
     selectedMemberId: null,
     memberTab: 'profile',
     partnerTab: 'moments',
+    partnerVaultFilter: 'all', // 'all' | 'for-partner' | 'together-videos' | 'photo-shoots'
+    partnerNotesFilter: 'all', // 'all' | 'available-tokens' | 'redeemed-tokens' | 'notes-only'
     selectedPartnerPairKey: null,
     choresFilterStatus: 'all',
     networkMode: 'local', // 'local' | 'lan'
@@ -44,6 +59,13 @@
     syncTimer: null,
     broadcastChannel: typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hearthscale_sync') : null,
   };
+
+  function fmtBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
 
   function uid(prefix = 'id') {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
