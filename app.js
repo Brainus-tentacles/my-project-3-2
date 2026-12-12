@@ -848,8 +848,11 @@
     document.getElementById('modal-backdrop').classList.add('hidden');
   }
 
-  function memberOptionsHtml(selectedId = '', includeFamily = false) {
+  function memberOptionsHtml(selectedId = '', includeFamily = false, includeAdmin = false) {
     const opts = [];
+    if (includeAdmin) {
+      opts.push(`<option value="admin" ${selectedId === 'admin' ? 'selected' : ''}>${esc(getAdminName())} (Admin)</option>`);
+    }
     if (includeFamily) {
       opts.push(`<option value="family" ${selectedId === 'family' ? 'selected' : ''}>Whole Family</option>`);
     }
@@ -860,11 +863,274 @@
   }
 
   /* =========================
+     Sign-In Gate & PIN Modals
+     ========================= */
+
+  function renderAuthGate() {
+    const gate = document.getElementById('auth-gate');
+    if (!gate || !appState.data) return;
+
+    const adminName = getAdminName();
+    const adminHasPin = Boolean(appState.data.auth?.admin?.pinHash);
+    const target = appState.authTarget;
+
+    let bodyHtml = '';
+
+    if (!target) {
+      bodyHtml = `
+        <div>
+          <div class="auth-section-label">Household Administration</div>
+          <button type="button" class="profile-pick-card admin-card" data-auth-pick="admin">
+            <div class="row" style="flex-wrap:nowrap;">
+              <div class="avatar" style="background:#c68b2c;color:#1f2b2a;">🛡️</div>
+              <div style="min-width:0;flex:1;">
+                <div class="profile-pick-name">${esc(adminName)}</div>
+                <div class="profile-pick-role">Full control over all members, chores, rewards, finances &amp; access</div>
+              </div>
+            </div>
+            <div class="profile-pick-footer">
+              <span class="badge badge-ochre">Admin · Full Control</span>
+              <span style="color:#f2d08b;font-weight:600;">${adminHasPin ? '🔒 PIN Protected' : '✨ Set PIN to Activate'}</span>
+            </div>
+          </button>
+        </div>
+
+        <div>
+          <div class="auth-section-label">Personal Member Profiles (Edit Own Profile Only)</div>
+          ${appState.data.members.length === 0
+            ? `<div class="card empty-state">No member profiles yet. Sign in as <strong>${esc(adminName)}</strong> to add household members.</div>`
+            : `<div class="profile-pick-grid">
+                ${appState.data.members.map((m) => {
+                  const hasPin = Boolean(appState.data.auth?.memberPins?.[m.id]);
+                  return `
+                    <button type="button" class="profile-pick-card" data-auth-pick="member|${esc(m.id)}">
+                      <div class="row" style="flex-wrap:nowrap;">
+                        <div class="avatar" style="background:${esc(m.color)};">${esc(initials(m.name))}</div>
+                        <div style="min-width:0;flex:1;">
+                          <div class="profile-pick-name">${esc(m.name)}</div>
+                          <div class="profile-pick-role">${esc(m.role)}</div>
+                        </div>
+                      </div>
+                      <div class="profile-pick-footer">
+                        <span class="badge badge-pine">Personal Profile</span>
+                        <span style="color:var(--text-secondary);font-weight:600;">${hasPin ? '🔒 PIN Set' : '✨ First-Time Setup'}</span>
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </div>
+      `;
+    } else {
+      const isTargetAdmin = target.type === 'admin';
+      const mem = isTargetAdmin ? null : getMemberById(target.memberId);
+      const displayName = isTargetAdmin ? adminName : (mem?.name || 'Member');
+      const displayRole = isTargetAdmin ? 'Full Household Control' : (mem?.role || 'Personal Profile');
+      const existingHash = getProfilePinHash(target);
+      const needsSetup = !existingHash;
+
+      bodyHtml = `
+        <div class="auth-pin-card">
+          <div class="row" style="margin-bottom:16px;flex-wrap:nowrap;">
+            ${isTargetAdmin
+              ? `<div class="avatar avatar-lg" style="background:#1f2b2a;color:#f2d08b;">🛡️</div>`
+              : `<div class="avatar avatar-lg" style="background:${esc(mem?.color || '#2c6e63')};">${esc(initials(displayName))}</div>`
+            }
+            <div style="min-width:0;">
+              <div style="font-family:var(--font-serif);font-size:1.25rem;font-weight:700;">${esc(displayName)}</div>
+              <div style="font-size:0.84rem;color:var(--text-secondary);">${esc(displayRole)}</div>
+              <div style="margin-top:4px;">
+                <span class="badge ${isTargetAdmin ? 'badge-ochre' : 'badge-pine'}">
+                  ${isTargetAdmin ? 'Admin · All Household Data' : 'Personal · Own Profile Only'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          ${appState.authError ? `<div class="auth-error" style="margin-bottom:14px;">${esc(appState.authError)}</div>` : ''}
+
+          <form id="auth-pin-form" class="form-grid">
+            ${needsSetup ? `
+              <p style="margin:0;font-size:0.86rem;color:var(--text-secondary);">
+                ${isTargetAdmin
+                  ? 'Create an Admin PIN (at least 4 characters or digits) to protect full household controls.'
+                  : 'Create your personal PIN (at least 4 characters or digits) so only you and the Household Admin can update your profile.'
+                }
+              </p>
+              <div class="field">
+                <label for="auth-pin-1">${isTargetAdmin ? 'New Admin PIN' : 'Create Personal PIN'}</label>
+                <input id="auth-pin-1" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" placeholder="At least 4 digits or characters" />
+              </div>
+              <div class="field">
+                <label for="auth-pin-2">Confirm PIN</label>
+                <input id="auth-pin-2" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" placeholder="Re-enter PIN" />
+              </div>
+              <div class="form-actions" style="justify-content:space-between;">
+                <button type="button" class="btn btn-secondary" data-auth-back>← Profiles</button>
+                <button type="submit" class="btn btn-primary">Set PIN &amp; Sign In</button>
+              </div>
+            ` : `
+              <div class="field">
+                <label for="auth-pin-login">Enter PIN</label>
+                <input id="auth-pin-login" type="password" class="input" required autocomplete="current-password" placeholder="Enter your PIN" />
+              </div>
+              ${!isTargetAdmin
+                ? `<p style="margin:0;font-size:0.8rem;color:var(--text-muted);">Forgot your PIN? Ask <strong>${esc(adminName)}</strong> to reset it under Profiles &amp; Access.</p>`
+                : ''
+              }
+              <div class="form-actions" style="justify-content:space-between;">
+                <button type="button" class="btn btn-secondary" data-auth-back>← Profiles</button>
+                <button type="submit" class="btn btn-primary">Sign In</button>
+              </div>
+            `}
+          </form>
+        </div>
+      `;
+    }
+
+    gate.innerHTML = `
+      <div class="auth-container">
+        <div class="auth-header">
+          <div class="auth-brand-row">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect width="36" height="36" rx="10" fill="#2C6E63" />
+                <path d="M18 8V27" stroke="#F7F5F0" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M12 27H24" stroke="#F7F5F0" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M9 14L27 12" stroke="#F2D08B" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M9 14L6.5 20.5H11.5L9 14Z" stroke="#F7F5F0" stroke-width="1.5" stroke-linejoin="round" />
+                <path d="M27 12L24.5 18.5H29.5L27 12Z" stroke="#F7F5F0" stroke-width="1.5" stroke-linejoin="round" />
+                <circle cx="18" cy="13" r="2.2" fill="#F2D08B" />
+              </svg>
+            </div>
+            <h1 class="auth-title">${esc(appState.data.familyName)}</h1>
+          </div>
+          <p class="auth-subtitle">HearthScale · Choose your profile to sign in</p>
+        </div>
+        ${bodyHtml}
+      </div>
+    `;
+
+    const focusInput = gate.querySelector('#auth-pin-login, #auth-pin-1');
+    if (focusInput) setTimeout(() => focusInput.focus(), 10);
+  }
+
+  function openChangePinModal() {
+    if (!appState.session) return;
+    const target = appState.session;
+    const profileKey = target.type === 'admin' ? 'admin' : target.memberId;
+    const existingHash = getProfilePinHash(target);
+    const label = target.type === 'admin' ? getAdminName() : getMemberName(target.memberId);
+
+    openModal(
+      `Change PIN — ${label}`,
+      `
+        <form id="change-pin-form" class="form-grid">
+          ${existingHash ? `
+            <div class="field">
+              <label for="cp-current">Current PIN</label>
+              <input id="cp-current" type="password" class="input" required autocomplete="current-password" />
+            </div>
+          ` : ''}
+          <div class="field">
+            <label for="cp-new">New PIN (min 4 characters)</label>
+            <input id="cp-new" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" />
+          </div>
+          <div class="field">
+            <label for="cp-confirm">Confirm New PIN</label>
+            <input id="cp-confirm" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Update PIN</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#change-pin-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (existingHash) {
+            const cur = body.querySelector('#cp-current').value;
+            if (hashPin(profileKey, cur) !== existingHash) {
+              showToast('Current PIN is incorrect');
+              return;
+            }
+          }
+          const nextPin = body.querySelector('#cp-new').value;
+          const confirmPin = body.querySelector('#cp-confirm').value;
+          if (nextPin.length < 4) {
+            showToast('PIN must be at least 4 characters');
+            return;
+          }
+          if (nextPin !== confirmPin) {
+            showToast('New PIN entries do not match');
+            return;
+          }
+          setProfilePinHash(target, hashPin(profileKey, nextPin));
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('PIN updated successfully');
+        });
+      }
+    );
+  }
+
+  function openAdminSetPinModal(memberId) {
+    if (!guardAdmin('setting member PINs')) return;
+    const member = getMemberById(memberId);
+    if (!member) return;
+
+    openModal(
+      `Set Personal PIN — ${member.name}`,
+      `
+        <form id="admin-pin-form" class="form-grid">
+          <p style="margin:0;font-size:0.86rem;color:var(--text-secondary);">
+            Set a new personal sign-in PIN for <strong>${esc(member.name)}</strong>. They can change it later from their own profile.
+          </p>
+          <div class="field">
+            <label for="ap-new">New PIN (min 4 characters)</label>
+            <input id="ap-new" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" />
+          </div>
+          <div class="field">
+            <label for="ap-confirm">Confirm PIN</label>
+            <input id="ap-confirm" type="password" class="input" minlength="4" maxlength="24" required autocomplete="new-password" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Member PIN</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#admin-pin-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const nextPin = body.querySelector('#ap-new').value;
+          const confirmPin = body.querySelector('#ap-confirm').value;
+          if (nextPin.length < 4) return showToast('PIN must be at least 4 characters');
+          if (nextPin !== confirmPin) return showToast('PIN entries do not match');
+          setProfilePinHash({ type: 'member', memberId: member.id }, hashPin(member.id, nextPin));
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(`Updated personal PIN for ${member.name}`);
+        });
+      }
+    );
+  }
+
+  /* =========================
      Entity Creation / Edit Modals
      ========================= */
 
   function openMemberModal(existingMember = null) {
     const isEdit = Boolean(existingMember);
+    if (isEdit) {
+      if (!guardMemberEdit(existingMember.id)) return;
+    } else {
+      if (!guardAdmin('adding family members')) return;
+    }
     const defaultColor = existingMember?.color || MEMBER_COLORS[appState.data.members.length % MEMBER_COLORS.length];
 
     openModal(
@@ -899,6 +1165,12 @@
             <label for="mf-bio">Role Description & Context</label>
             <textarea id="mf-bio" class="textarea" placeholder="Key ways this person contributes, daily context, or notes...">${esc(existingMember?.bio || '')}</textarea>
           </div>
+          ${!isEdit ? `
+            <div class="field">
+              <label for="mf-pin">Initial Personal Sign-In PIN (Optional)</label>
+              <input id="mf-pin" type="password" class="input" minlength="4" maxlength="24" autocomplete="new-password" placeholder="Leave blank so they can create their own PIN on first sign-in" />
+            </div>
+          ` : ''}
           <div class="form-actions">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
             <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Add Member'}</button>
@@ -916,6 +1188,7 @@
           if (!name || !role) return;
 
           if (isEdit) {
+            if (!guardMemberEdit(existingMember.id)) return;
             existingMember.name = name;
             existingMember.role = role;
             existingMember.ageGroup = ageGroup;
@@ -923,6 +1196,12 @@
             existingMember.bio = bio;
             showToast(`Updated ${name}`);
           } else {
+            if (!guardAdmin('adding family members')) return;
+            const initialPin = body.querySelector('#mf-pin')?.value || '';
+            if (initialPin && initialPin.length < 4) {
+              showToast('Initial PIN must be at least 4 characters (or leave blank)');
+              return;
+            }
             const created = {
               id: uid('m'),
               name,
@@ -935,6 +1214,9 @@
               needs: [],
             };
             appState.data.members.push(created);
+            if (initialPin) {
+              setProfilePinHash({ type: 'member', memberId: created.id }, hashPin(created.id, initialPin));
+            }
             appState.selectedMemberId = created.id;
             showToast(`Added ${name} to the family`);
           }
@@ -947,6 +1229,7 @@
   }
 
   function openResponsibilityModal(memberId) {
+    if (!guardMemberEdit(memberId)) return;
     const member = getMemberById(memberId);
     if (!member) return;
     openModal(
@@ -992,6 +1275,7 @@
         range.addEventListener('input', () => { out.textContent = range.value; });
         body.querySelector('#resp-form').addEventListener('submit', (e) => {
           e.preventDefault();
+          if (!guardMemberEdit(member.id)) return;
           member.responsibilities.push({
             id: uid('r'),
             title: body.querySelector('#rf-title').value.trim(),
@@ -1010,6 +1294,7 @@
   }
 
   function openObligationModal(memberId) {
+    if (!guardMemberEdit(memberId)) return;
     const member = getMemberById(memberId);
     if (!member) return;
     openModal(
@@ -1050,6 +1335,7 @@
       (body) => {
         body.querySelector('#ob-form').addEventListener('submit', (e) => {
           e.preventDefault();
+          if (!guardMemberEdit(member.id)) return;
           member.obligations.push({
             id: uid('o'),
             title: body.querySelector('#of-title').value.trim(),
@@ -1068,15 +1354,22 @@
 
   function openNeedModal(defaultMemberId = null) {
     if (appState.data.members.length === 0) return showToast('Add a family member first');
-    const chosenId = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+    const me = currentMemberId();
+    const chosenId = isAdmin()
+      ? (defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id))
+      : me;
+    if (!guardMemberEdit(chosenId)) return;
 
     openModal(
-      'Add Member Need',
+      isAdmin() ? 'Add Member Need' : 'Add Personal Need',
       `
         <form id="need-form" class="form-grid">
           <div class="field">
             <label for="nf-member">Whose Need Is This?</label>
-            <select id="nf-member" class="select-input">${memberOptionsHtml(chosenId)}</select>
+            ${isAdmin()
+              ? `<select id="nf-member" class="select-input">${memberOptionsHtml(chosenId)}</select>`
+              : `<input class="input" value="${esc(getMemberName(me))} (Your Profile)" disabled /><input id="nf-member" type="hidden" value="${esc(me)}" />`
+            }
           </div>
           <div class="field">
             <label for="nf-title">Need Description</label>
@@ -1123,7 +1416,9 @@
       (body) => {
         body.querySelector('#need-form').addEventListener('submit', (e) => {
           e.preventDefault();
-          const member = getMemberById(body.querySelector('#nf-member').value);
+          const targetId = isAdmin() ? body.querySelector('#nf-member').value : currentMemberId();
+          if (!guardMemberEdit(targetId)) return;
+          const member = getMemberById(targetId);
           if (!member) return;
           member.needs.push({
             id: uid('n'),
@@ -1144,7 +1439,10 @@
 
   function openFulfillNeedModal({ helperId = null, recipientId = null, needId = null } = {}) {
     if (appState.data.members.length === 0) return showToast('Add a family member first');
-    const defaultHelper = helperId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+    const me = currentMemberId();
+    const defaultHelper = isAdmin()
+      ? (helperId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id))
+      : me;
     const otherMember = appState.data.members.find((m) => m.id !== defaultHelper) || appState.data.members[0];
     const defaultRecipient = recipientId || otherMember.id;
 
@@ -1155,7 +1453,10 @@
           <div class="form-row-2">
             <div class="field">
               <label for="ff-helper">Who Fulfilled the Need?</label>
-              <select id="ff-helper" class="select-input">${memberOptionsHtml(defaultHelper)}</select>
+              ${isAdmin()
+                ? `<select id="ff-helper" class="select-input">${memberOptionsHtml(defaultHelper)}</select>`
+                : `<input class="input" value="${esc(getMemberName(me))} (You)" disabled /><input id="ff-helper" type="hidden" value="${esc(me)}" />`
+              }
             </div>
             <div class="field">
               <label for="ff-recipient">Whose Need Was Fulfilled?</label>
@@ -1186,8 +1487,8 @@
             <label for="ff-desc">What Did They Do?</label>
             <textarea id="ff-desc" class="textarea" required placeholder="e.g., Covered dinner dishes so they could rest, drove to practice, listened through a tough day..."></textarea>
           </div>
-          <label class="toggle-label">
-            <input id="ff-mark-met" type="checkbox" checked />
+          <label id="ff-mark-met-wrap" class="toggle-label">
+            <input id="ff-mark-met" type="checkbox" ${isAdmin() ? 'checked' : ''} />
             <span>Mark the linked need as "Met"</span>
           </label>
           <label class="toggle-label">
@@ -1205,6 +1506,8 @@
         const needSel = body.querySelector('#ff-need');
         const catSel = body.querySelector('#ff-cat');
         const alsoEmot = body.querySelector('#ff-also-emotional');
+        const markMetWrap = body.querySelector('#ff-mark-met-wrap');
+        const markMetInput = body.querySelector('#ff-mark-met');
 
         function refreshNeeds() {
           const m = getMemberById(recipSel.value);
@@ -1215,6 +1518,9 @@
             }
           }
           needSel.innerHTML = opts.join('');
+          const allowMarkMet = canEditMember(recipSel.value);
+          markMetWrap.classList.toggle('hidden', !allowMarkMet);
+          if (!allowMarkMet) markMetInput.checked = false;
           if (needId && m) {
             const matched = m.needs.find((n) => n.id === needId);
             if (matched && matched.category === 'Emotional') {
@@ -1232,7 +1538,7 @@
 
         body.querySelector('#fulfill-form').addEventListener('submit', (e) => {
           e.preventDefault();
-          const helper = body.querySelector('#ff-helper').value;
+          const helper = isAdmin() ? body.querySelector('#ff-helper').value : currentMemberId();
           const recipient = recipSel.value;
           const linkedNeedId = needSel.value || null;
           const category = catSel.value;
@@ -1250,7 +1556,7 @@
             date: todayIso(),
           });
 
-          if (linkedNeedId && body.querySelector('#ff-mark-met').checked) {
+          if (linkedNeedId && markMetInput.checked && canEditMember(recipient)) {
             const rm = getMemberById(recipient);
             const targetNeed = rm?.needs.find((n) => n.id === linkedNeedId);
             if (targetNeed) targetNeed.status = 'Met';
@@ -1265,6 +1571,7 @@
               weight: impact,
               note: description,
               date: todayIso(),
+              createdBy: isAdmin() ? 'admin' : helper,
             });
           }
 
@@ -1279,23 +1586,45 @@
 
   function openEmotionalLogModal(defaultGiverId = null) {
     if (appState.data.members.length < 2) return showToast('Add at least 2 family members to log emotional exchanges');
-    const giver = defaultGiverId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
-    const receiver = (appState.data.members.find((m) => m.id !== giver) || appState.data.members[0]).id;
+    const me = currentMemberId();
+    const giver = isAdmin()
+      ? (defaultGiverId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id))
+      : me;
+    const otherMembers = appState.data.members.filter((m) => m.id !== giver);
+    const receiver = (otherMembers[0] || appState.data.members[0]).id;
 
     openModal(
       'Log Emotional Support (Given / Taken)',
       `
         <form id="emot-form" class="form-grid">
-          <div class="form-row-2">
-            <div class="field">
-              <label for="ef-giver">Emotional Support Given By</label>
-              <select id="ef-giver" class="select-input">${memberOptionsHtml(giver)}</select>
+          ${isAdmin() ? `
+            <div class="form-row-2">
+              <div class="field">
+                <label for="ef-giver">Emotional Support Given By</label>
+                <select id="ef-giver" class="select-input">${memberOptionsHtml(giver)}</select>
+              </div>
+              <div class="field">
+                <label for="ef-receiver">Received (Taken) By</label>
+                <select id="ef-receiver" class="select-input">${memberOptionsHtml(receiver)}</select>
+              </div>
             </div>
-            <div class="field">
-              <label for="ef-receiver">Received (Taken) By</label>
-              <select id="ef-receiver" class="select-input">${memberOptionsHtml(receiver)}</select>
+          ` : `
+            <div class="form-row-2">
+              <div class="field">
+                <label for="ef-direction">Your Role (${esc(getMemberName(me))})</label>
+                <select id="ef-direction" class="select-input">
+                  <option value="gave">I gave emotional support to...</option>
+                  <option value="received">I received emotional support from...</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ef-other">Family Member</label>
+                <select id="ef-other" class="select-input">
+                  ${otherMembers.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.role)})</option>`).join('')}
+                </select>
+              </div>
             </div>
-          </div>
+          `}
           <div class="form-row-2">
             <div class="field">
               <label for="ef-cat">Type of Emotional Support</label>
@@ -1326,8 +1655,17 @@
       (body) => {
         body.querySelector('#emot-form').addEventListener('submit', (e) => {
           e.preventDefault();
-          const giverId = body.querySelector('#ef-giver').value;
-          const receiverId = body.querySelector('#ef-receiver').value;
+          let giverId;
+          let receiverId;
+          if (isAdmin()) {
+            giverId = body.querySelector('#ef-giver').value;
+            receiverId = body.querySelector('#ef-receiver').value;
+          } else {
+            const dir = body.querySelector('#ef-direction').value;
+            const otherId = body.querySelector('#ef-other').value;
+            giverId = dir === 'gave' ? me : otherId;
+            receiverId = dir === 'gave' ? otherId : me;
+          }
           if (giverId === receiverId) {
             showToast('Giver and receiver should be two different members');
             return;
@@ -1340,6 +1678,7 @@
             weight: Number(body.querySelector('#ef-weight').value) || 3,
             note: body.querySelector('#ef-note').value.trim(),
             date: todayIso(),
+            createdBy: isAdmin() ? 'admin' : me,
           });
           persistState();
           closeModal();
@@ -1352,10 +1691,14 @@
 
   function openChoreModal(defaultMemberId = null) {
     if (appState.data.members.length === 0) return showToast('Add a family member first');
-    const assigned = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+    const me = currentMemberId();
+    const assigned = isAdmin()
+      ? (defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id))
+      : me;
+    if (!guardMemberEdit(assigned)) return;
 
     openModal(
-      'Assign Chore or Household Work',
+      isAdmin() ? 'Assign Chore or Household Work' : 'Add Personal Chore or Work Task',
       `
         <form id="chore-form" class="form-grid">
           <div class="field">
@@ -1365,11 +1708,17 @@
           <div class="form-row-2">
             <div class="field">
               <label for="cf-assigned">Assigned To</label>
-              <select id="cf-assigned" class="select-input">${memberOptionsHtml(assigned)}</select>
+              ${isAdmin()
+                ? `<select id="cf-assigned" class="select-input">${memberOptionsHtml(assigned)}</select>`
+                : `<input class="input" value="${esc(getMemberName(me))} (Your Profile)" disabled /><input id="cf-assigned" type="hidden" value="${esc(me)}" />`
+              }
             </div>
             <div class="field">
               <label for="cf-by">Assigned By</label>
-              <select id="cf-by" class="select-input">${memberOptionsHtml(appState.data.members[0].id)}</select>
+              ${isAdmin()
+                ? `<select id="cf-by" class="select-input">${memberOptionsHtml('admin', false, true)}</select>`
+                : `<input class="input" value="${esc(getMemberName(me))} (Self)" disabled /><input id="cf-by" type="hidden" value="${esc(me)}" />`
+              }
             </div>
           </div>
           <div class="form-row-2">
@@ -1403,18 +1752,21 @@
           </div>
           <div class="form-actions">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" class="btn btn-primary">Assign Chore</button>
+            <button type="submit" class="btn btn-primary">${isAdmin() ? 'Assign Chore' : 'Add Task'}</button>
           </div>
         </form>
       `,
       (body) => {
         body.querySelector('#chore-form').addEventListener('submit', (e) => {
           e.preventDefault();
+          const assignedTo = isAdmin() ? body.querySelector('#cf-assigned').value : currentMemberId();
+          const assignedBy = isAdmin() ? body.querySelector('#cf-by').value : currentMemberId();
+          if (!guardMemberEdit(assignedTo)) return;
           appState.data.chores.unshift({
             id: uid('c'),
             title: body.querySelector('#cf-title').value.trim(),
-            assignedTo: body.querySelector('#cf-assigned').value,
-            assignedBy: body.querySelector('#cf-by').value,
+            assignedTo,
+            assignedBy,
             frequency: body.querySelector('#cf-freq').value,
             dueDate: body.querySelector('#cf-due').value || todayIso(),
             effortWeight: Number(body.querySelector('#cf-effort').value) || 2,
@@ -1426,7 +1778,7 @@
           persistState();
           closeModal();
           renderApp();
-          showToast('Chore assigned');
+          showToast(isAdmin() ? 'Chore assigned' : 'Task added to your profile');
         });
       }
     );
@@ -1434,15 +1786,22 @@
 
   function openGoalModal(defaultMemberId = null) {
     if (appState.data.members.length === 0) return showToast('Add a family member first');
-    const chosenId = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+    const me = currentMemberId();
+    const chosenId = isAdmin()
+      ? (defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id))
+      : me;
+    if (!guardMemberEdit(chosenId)) return;
 
     openModal(
-      'Add Goal or Achievement',
+      isAdmin() ? 'Add Goal or Achievement' : 'Add Personal Goal',
       `
         <form id="goal-form" class="form-grid">
           <div class="field">
             <label for="gf-member">Family Member</label>
-            <select id="gf-member" class="select-input">${memberOptionsHtml(chosenId)}</select>
+            ${isAdmin()
+              ? `<select id="gf-member" class="select-input">${memberOptionsHtml(chosenId)}</select>`
+              : `<input class="input" value="${esc(getMemberName(me))} (Your Profile)" disabled /><input id="gf-member" type="hidden" value="${esc(me)}" />`
+            }
           </div>
           <div class="field">
             <label for="gf-title">Goal Title</label>
@@ -1487,10 +1846,12 @@
       (body) => {
         body.querySelector('#goal-form').addEventListener('submit', (e) => {
           e.preventDefault();
+          const targetId = isAdmin() ? body.querySelector('#gf-member').value : currentMemberId();
+          if (!guardMemberEdit(targetId)) return;
           const progress = Math.min(100, Math.max(0, Number(body.querySelector('#gf-progress').value) || 0));
           appState.data.goals.unshift({
             id: uid('g'),
-            memberId: body.querySelector('#gf-member').value,
+            memberId: targetId,
             title: body.querySelector('#gf-title').value.trim(),
             category: body.querySelector('#gf-cat').value,
             progress,
@@ -1510,6 +1871,7 @@
   }
 
   function openRewardModal() {
+    if (!guardAdmin('adding household rewards')) return;
     openModal(
       'Add Family Reward',
       `
@@ -1547,6 +1909,7 @@
       (body) => {
         body.querySelector('#reward-form').addEventListener('submit', (e) => {
           e.preventDefault();
+          if (!guardAdmin('adding household rewards')) return;
           appState.data.rewards.push({
             id: uid('rw'),
             title: body.querySelector('#rwf-title').value.trim(),
@@ -1565,16 +1928,23 @@
 
   function openFinanceModal(defaultMemberId = null, defaultType = 'income') {
     if (appState.data.members.length === 0) return showToast('Add a family member first');
-    const chosenId = defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id);
+    const me = currentMemberId();
+    const chosenId = isAdmin()
+      ? (defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id))
+      : me;
+    if (!guardMemberEdit(chosenId)) return;
 
     openModal(
-      'Add Income or Resource Entry (Monthly)',
+      isAdmin() ? 'Add Income or Resource Entry (Monthly)' : 'Add My Income or Resource Entry (Monthly)',
       `
         <form id="fin-form" class="form-grid">
           <div class="form-row-2">
             <div class="field">
               <label for="fif-member">Family Member</label>
-              <select id="fif-member" class="select-input">${memberOptionsHtml(chosenId)}</select>
+              ${isAdmin()
+                ? `<select id="fif-member" class="select-input">${memberOptionsHtml(chosenId)}</select>`
+                : `<input class="input" value="${esc(getMemberName(me))} (Your Profile)" disabled /><input id="fif-member" type="hidden" value="${esc(me)}" />`
+              }
             </div>
             <div class="field">
               <label for="fif-type">Entry Type</label>
@@ -1623,9 +1993,11 @@
 
         body.querySelector('#fin-form').addEventListener('submit', (e) => {
           e.preventDefault();
+          const targetId = isAdmin() ? body.querySelector('#fif-member').value : currentMemberId();
+          if (!guardMemberEdit(targetId)) return;
           appState.data.financialItems.push({
             id: uid('f'),
-            memberId: body.querySelector('#fif-member').value,
+            memberId: targetId,
             type: typeSel.value,
             category: catSel.value,
             title: body.querySelector('#fif-title').value.trim(),
@@ -1642,16 +2014,17 @@
   }
 
   function openQuickLogModal() {
+    const ownSuffix = isAdmin() ? '' : ' (My Profile)';
     openModal(
-      'Quick Log Action',
+      isAdmin() ? 'Quick Log Action' : `Quick Log — ${getMemberName(currentMemberId())}`,
       `
         <div class="grid grid-2">
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="emotional">❤️ Log Emotional Given / Taken</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="fulfill">🤝 Fulfill a Member’s Need</button>
-          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="chore">🧹 Assign Chore / Work</button>
-          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="need">🌱 Add Personal Need</button>
-          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="goal">🎯 Add Goal / Achievement</button>
-          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="finance">💰 Log Income / Resource</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="chore">🧹 ${isAdmin() ? 'Assign Chore / Work' : 'Add My Task / Chore'}</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="need">🌱 Add Personal Need${ownSuffix}</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="goal">🎯 Add Goal / Achievement${ownSuffix}</button>
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="finance">💰 Log Income / Resource${ownSuffix}</button>
         </div>
       `,
       (body) => {
