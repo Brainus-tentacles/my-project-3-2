@@ -148,6 +148,18 @@
       "created_at": "2026-12-12T08:09:01.529Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "b9bcb983-4b9b-486a-89aa-4c4f93ecfe35",
+      "role": "agent",
+      "content": "I've added **Adult / Child sign-up categories & subcategories**, **Parent / Guardian partner linking**, and the hidden **Partner Sanctuary** section to HearthScale.\n\n### What’s New\n- **Sign-Up with Adult / Child & Subcategories** ([app.js](file:///home/agent/workspace/app.js), [styles.css](file:///home/agent/workspace/styles.css)):\n  - Added a **+ Sign Up New Profile** flow directly on the sign-in screen (and updated the **Add / Edit Member** modal to match).\n  - Users choose **Adult** or **Child**, which dynamically updates the subcategory list:\n    - **Adult**: `Parent / Guardian`, `Grandma / Grandpa`, `Uncle`, `Aunt`, `Adult Sibling`, `Extended Family`, `Other Adult`\n    - **Child**: `Daughter`, `Son`, `Stepdaughter`, `Stepson`, `Grandchild`, `Other Child`\n  - Existing profiles automatically migrate to these categories (e.g., Kadee & Wayne as `Adult · Parent / Guardian`, River as `Child · Daughter`).\n- **Parent / Guardian Partner Selection** ([app.js](file:///home/agent/workspace/app.js)):\n  - Only when **Adult → Parent / Guardian** is selected does the **Partner Selection** option appear (during sign-up, in Edit Profile, and on their own Profile & Access cards).\n  - Eligible partners are strictly filtered to other `Adult · Parent / Guardian` profiles. When one partner selects another, the other partner sees a discreet prompt on their own profile to confirm the link.\n- **Hidden Partner Sanctuary (Partners & Admin Only)** ([index.html](file:///home/agent/workspace/index.html), [app.js](file:///home/agent/workspace/app.js)):\n  - Remains completely hidden from children and all non-linked members (omitted from navigation and blocked at the view/modal level).\n  - Unlocks automatically once both `Adult · Parent / Guardian` partners mutually select one another—accessible **only** to those two partners and the **Admin**.\n  - Tracks healthy intimate and romantic connection across four pillars (**Trust**, **Happiness**, **Love**, and **Intimate Vitality**) with:\n    - **Intimate & Romantic Moments** log (category, initiator, Trust/Happiness/Love/Satisfaction boosts, reflections)\n    - **Trust, Happiness & Love Pulse Check-Ins** (1–10 ratings + private thoughts)\n    - **Shared Wishes, Preferences & Comfort Boundaries** (check off when shared & enjoyed)\n    - **Private Love, Desire & Trust Notes**\n    - **Partner Initiation & Intimate Care Balance Scale** and a private **Trust / Happiness / Love** contribution summary on each partner's Personal Scales tab (visible only to the two partners and Admin).\n\nView the updated app here: https://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "2e4ee7e2-efc2-4bf1-b4aa-0f9fab532432",
+      "created_at": "2026-12-12T08:14:55.830Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
