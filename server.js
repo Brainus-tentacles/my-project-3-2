@@ -28,6 +28,9 @@ const MIME_TYPES = {
   '.m4v': 'video/mp4',
   '.ogg': 'video/ogg',
   '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.txt': 'text/plain; charset=utf-8',
   '.ico': 'image/x-icon',
 };
 

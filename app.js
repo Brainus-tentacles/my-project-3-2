@@ -1251,35 +1251,609 @@
       return finalQuestions;
     }
 
-    async function extractFromFile(file) {
-      const name = String(file?.name || 'questions.pdf');
-      const lower = name.toLowerCase();
-      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+    function decodeXmlEntities(str) {
+      return String(str || '')
+        .replace(/&#x([0-9A-Fa-f]+);/g, (_, hex) => {
+          try { return String.fromCodePoint(parseInt(hex, 16)); } catch { return ''; }
+        })
+        .replace(/&#(\d+);/g, (_, dec) => {
+          try { return String.fromCodePoint(parseInt(dec, 10)); } catch { return ''; }
+        })
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&quot;/gi, '"')
+        .replace(/&apos;|&#39;/gi, "'")
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&amp;/gi, '&');
+    }
 
-      if (!isPdf) {
-        const text = await file.text();
-        const questions = parseQuestionsFromText(text);
-        return { rawText: text, questions, isPdf: false, fileName: name };
+    function decodeTextBytes(bytes) {
+      if (!bytes || bytes.length === 0) return '';
+      if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+        return new TextDecoder('utf-16le', { fatal: false }).decode(bytes.subarray(2));
+      }
+      if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+        return decodeUtf16BeBytes(bytes, 2);
+      }
+      if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+        return new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(3));
+      }
+      return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    }
+
+    async function inflateRawBytes(bytes) {
+      if (typeof DecompressionStream === 'undefined') return null;
+      for (const fmt of ['deflate-raw', 'deflate']) {
+        try {
+          const ds = new DecompressionStream(fmt);
+          const writer = ds.writable.getWriter();
+          writer.write(bytes).catch(() => {});
+          writer.close().catch(() => {});
+          const reader = ds.readable.getReader();
+          const chunks = [];
+          let total = 0;
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              total += value.length;
+            }
+          }
+          if (total > 0) {
+            const merged = new Uint8Array(total);
+            let offset = 0;
+            for (const c of chunks) {
+              merged.set(c, offset);
+              offset += c.length;
+            }
+            return merged;
+          }
+        } catch {
+          // try next format
+        }
+      }
+      return null;
+    }
+
+    function extractTextFromWordXml(xml) {
+      if (!xml) return '';
+      const lines = [];
+      const paraMatches = xml.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/gi);
+      for (const pm of paraMatches) {
+        const inner = pm[1]
+          .replace(/<w:(?:br|cr)\b[^>]*\/>/gi, '\n')
+          .replace(/<w:tab\b[^>]*\/>/gi, ' ');
+        const textParts = [];
+        const tokenRe = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>|\n/gi;
+        let tm;
+        while ((tm = tokenRe.exec(inner)) !== null) {
+          if (tm[0] === '\n') textParts.push('\n');
+          else textParts.push(decodeXmlEntities(tm[1]));
+        }
+        const joined = textParts.join('');
+        if (joined.trim()) {
+          for (const sub of joined.split('\n')) {
+            if (sub.trim()) lines.push(sub.trim());
+          }
+        }
+      }
+      if (lines.length > 0) return lines.join('\n');
+      // Fallback for non-standard WordprocessingML
+      return decodeXmlEntities(
+        xml
+          .replace(/<w:(?:br|cr|p)\b[^>]*\/?>/gi, '\n')
+          .replace(/<[^>]+>/g, ' ')
+      );
+    }
+
+    async function extractRawTextFromDocxBytes(bytes) {
+      if (!bytes || bytes.length < 22) return '';
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+      // Locate ZIP End of Central Directory (0x06054b50)
+      const minEocd = Math.max(0, bytes.length - 65557);
+      let eocdPos = -1;
+      for (let i = bytes.length - 22; i >= minEocd; i--) {
+        if (dv.getUint32(i, true) === 0x06054b50) {
+          eocdPos = i;
+          break;
+        }
       }
 
+      const entries = [];
+      if (eocdPos !== -1) {
+        const cdCount = dv.getUint16(eocdPos + 10, true);
+        const cdOffset = dv.getUint32(eocdPos + 16, true);
+        let pos = cdOffset;
+        for (let idx = 0; idx < cdCount && pos + 46 <= bytes.length; idx++) {
+          if (dv.getUint32(pos, true) !== 0x02014b50) break;
+          const method = dv.getUint16(pos + 10, true);
+          const compSize = dv.getUint32(pos + 20, true);
+          const nameLen = dv.getUint16(pos + 28, true);
+          const extraLen = dv.getUint16(pos + 30, true);
+          const commentLen = dv.getUint16(pos + 32, true);
+          const localOffset = dv.getUint32(pos + 42, true);
+          const name = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+          entries.push({ name, method, compSize, localOffset });
+          pos += 46 + nameLen + extraLen + commentLen;
+        }
+      } else {
+        // Fallback: walk Local File Headers directly
+        let pos = 0;
+        while (pos + 30 <= bytes.length && dv.getUint32(pos, true) === 0x04034b50) {
+          const method = dv.getUint16(pos + 8, true);
+          const compSize = dv.getUint32(pos + 18, true);
+          const nameLen = dv.getUint16(pos + 26, true);
+          const extraLen = dv.getUint16(pos + 28, true);
+          const name = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(pos + 30, pos + 30 + nameLen));
+          entries.push({ name, method, compSize, localOffset: pos });
+          if (compSize === 0) break;
+          pos += 30 + nameLen + extraLen + compSize;
+        }
+      }
+
+      const targetEntries = entries.filter((e) => /^word\/document\d*\.xml$/i.test(e.name));
+      const extractedParts = [];
+      for (const entry of targetEntries) {
+        const lh = entry.localOffset;
+        if (lh + 30 > bytes.length || dv.getUint32(lh, true) !== 0x04034b50) continue;
+        const lNameLen = dv.getUint16(lh + 26, true);
+        const lExtraLen = dv.getUint16(lh + 28, true);
+        const dataStart = lh + 30 + lNameLen + lExtraLen;
+        const dataEnd = Math.min(bytes.length, dataStart + entry.compSize);
+        if (dataEnd <= dataStart) continue;
+        const compSlice = bytes.subarray(dataStart, dataEnd);
+        let xmlBytes = null;
+        if (entry.method === 0) {
+          xmlBytes = compSlice;
+        } else if (entry.method === 8) {
+          xmlBytes = await inflateRawBytes(compSlice);
+        }
+        if (xmlBytes) {
+          const xmlStr = new TextDecoder('utf-8', { fatal: false }).decode(xmlBytes);
+          const text = extractTextFromWordXml(xmlStr);
+          if (text.trim()) extractedParts.push(text.trim());
+        }
+      }
+      return extractedParts.join('\n\n');
+    }
+
+    function extractTextFromRtf(rtf) {
+      if (!rtf) return '';
+      const skipGroups = new Set([
+        'fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'object', 'header', 'footer',
+        'headerl', 'headerr', 'headerf', 'footerl', 'footerr', 'footerf', 'themedata',
+        'colorschememapping', 'latentstyles', 'datastore', 'xmlnstbl', 'listtable', 'listoverridetable',
+      ]);
+      const stack = [];
+      let skipDepth = 0;
+      let ucCount = 1;
+      let out = '';
+      let i = 0;
+
+      while (i < rtf.length) {
+        const ch = rtf[i];
+        if (ch === '{') {
+          stack.push({ ucCount, skip: skipDepth > 0 });
+          if (skipDepth > 0) skipDepth++;
+          i++;
+          // Check destination marker \* or known metadata group
+          if (rtf[i] === '\\' && rtf[i + 1] === '*') {
+            if (skipDepth === 0) skipDepth = 1;
+            i += 2;
+          }
+          continue;
+        }
+        if (ch === '}') {
+          const prev = stack.pop();
+          if (prev) ucCount = prev.ucCount;
+          if (skipDepth > 0) skipDepth--;
+          i++;
+          continue;
+        }
+        if (ch === '\r' || ch === '\n') {
+          i++;
+          continue;
+        }
+        if (ch === '\\') {
+          i++;
+          if (i >= rtf.length) break;
+          const next = rtf[i];
+          if (next === '\\' || next === '{' || next === '}') {
+            if (skipDepth === 0) out += next;
+            i++;
+            continue;
+          }
+          if (next === '~') {
+            if (skipDepth === 0) out += ' ';
+            i++;
+            continue;
+          }
+          if (next === '-' || next === '_') {
+            if (skipDepth === 0 && next === '_') out += '-';
+            i++;
+            continue;
+          }
+          if (next === "'") {
+            const hex = rtf.slice(i + 1, i + 3);
+            if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
+              if (skipDepth === 0) {
+                const b = parseInt(hex, 16);
+                out += WIN_ANSI_EXT[b] || String.fromCharCode(b);
+              }
+              i += 3;
+              continue;
+            }
+          }
+          // Control word
+          let word = '';
+          while (i < rtf.length && /[A-Za-z]/.test(rtf[i])) word += rtf[i++];
+          let param = '';
+          if (rtf[i] === '-' || (rtf[i] >= '0' && rtf[i] <= '9')) {
+            if (rtf[i] === '-') param += rtf[i++];
+            while (i < rtf.length && rtf[i] >= '0' && rtf[i] <= '9') param += rtf[i++];
+          }
+          if (rtf[i] === ' ') i++;
+
+          if (skipGroups.has(word) && skipDepth === 0) {
+            skipDepth = 1;
+            continue;
+          }
+          if (word === 'uc' && param !== '') {
+            ucCount = Math.max(0, parseInt(param, 10) || 1);
+            continue;
+          }
+          if (skipDepth > 0) continue;
+
+          if (word === 'par' || word === 'line') out += '\n';
+          else if (word === 'tab') out += ' ';
+          else if (word === 'lquote') out += '\u2018';
+          else if (word === 'rquote') out += '\u2019';
+          else if (word === 'ldblquote') out += '\u201C';
+          else if (word === 'rdblquote') out += '\u201D';
+          else if (word === 'bullet') out += '\u2022 ';
+          else if (word === 'endash') out += '\u2013';
+          else if (word === 'emdash') out += '\u2014';
+          else if (word === 'u' && param !== '') {
+            let code = parseInt(param, 10);
+            if (code < 0) code += 65536;
+            if (code > 0) out += String.fromCharCode(code);
+            // Skip ucCount replacement chars
+            let skipped = 0;
+            while (skipped < ucCount && i < rtf.length) {
+              if (rtf[i] === '\\' && rtf[i + 1] === "'") { i += 4; skipped++; }
+              else if (rtf[i] !== '{' && rtf[i] !== '}') { i++; skipped++; }
+              else break;
+            }
+          }
+          continue;
+        }
+        if (skipDepth === 0) out += ch;
+        i++;
+      }
+      return out;
+    }
+
+    function extractTextFromHtmlDoc(html) {
+      if (!html) return '';
+      if (/<w:p\b/i.test(html) && /<w:t\b/i.test(html)) {
+        return extractTextFromWordXml(html);
+      }
+      return decodeXmlEntities(
+        html
+          .replace(/<style\b[\s\S]*?<\/style>/gi, '')
+          .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+          .replace(/<head\b[\s\S]*?<\/head>/gi, '')
+          .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*\/?>/gi, '\n')
+          .replace(/<[^>]+>/g, ' ')
+      );
+    }
+
+    function cleanWordBinaryText(raw) {
+      if (!raw) return '';
+      // Remove Word field codes: \x13 ... \x14 (keep visible text between \x14 and \x15)
+      let out = '';
+      let fieldDepth = 0;
+      let inFieldInstruction = false;
+      for (let i = 0; i < raw.length; i++) {
+        const c = raw.charCodeAt(i);
+        if (c === 0x13) {
+          fieldDepth++;
+          inFieldInstruction = true;
+          continue;
+        }
+        if (c === 0x14) {
+          inFieldInstruction = false;
+          continue;
+        }
+        if (c === 0x15) {
+          if (fieldDepth > 0) fieldDepth--;
+          inFieldInstruction = false;
+          continue;
+        }
+        if (inFieldInstruction) continue;
+        if (c === 0x0D || c === 0x0B || c === 0x0C || c === 0x07) {
+          out += '\n';
+        } else if (c === 0x09) {
+          out += ' ';
+        } else if (c === 0x0A || c >= 0x20) {
+          out += raw[i];
+        }
+      }
+      return out;
+    }
+
+    function extractOle2DocText(bytes) {
+      if (!bytes || bytes.length < 512) return '';
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const sectorShift = dv.getUint16(30, true);
+      const miniSectorShift = dv.getUint16(32, true);
+      if (sectorShift < 7 || sectorShift > 16) return '';
+      const sectorSize = 1 << sectorShift;
+      const miniSectorSize = 1 << (miniSectorShift || 6);
+      const firstDirSector = dv.getUint32(48, true);
+      const miniStreamCutoff = dv.getUint32(56, true) || 4096;
+      const firstMiniFatSector = dv.getUint32(60, true);
+      const firstDifatSector = dv.getUint32(68, true);
+      const numDifatSectors = dv.getUint32(72, true);
+
+      const END_OF_CHAIN = 0xFFFFFFFE;
+      const FREE_SECT = 0xFFFFFFFF;
+      const maxSectors = Math.floor((bytes.length - 512) / sectorSize) + 2;
+
+      function sectorOffset(secId) {
+        return 512 + secId * sectorSize;
+      }
+
+      // Collect FAT sector IDs from header DIFAT (109 entries) + extra DIFAT sectors
+      const fatSectorIds = [];
+      for (let i = 0; i < 109; i++) {
+        const sid = dv.getUint32(76 + i * 4, true);
+        if (sid < 0xFFFFFFFC) fatSectorIds.push(sid);
+      }
+      let difatSec = firstDifatSector;
+      let difatGuard = 0;
+      while (difatSec < 0xFFFFFFFC && difatGuard < numDifatSectors && difatGuard < 128) {
+        const off = sectorOffset(difatSec);
+        if (off + sectorSize > bytes.length) break;
+        const perSec = sectorSize / 4 - 1;
+        for (let i = 0; i < perSec; i++) {
+          const sid = dv.getUint32(off + i * 4, true);
+          if (sid < 0xFFFFFFFC) fatSectorIds.push(sid);
+        }
+        difatSec = dv.getUint32(off + perSec * 4, true);
+        difatGuard++;
+      }
+
+      // Build FAT table
+      const entriesPerSector = sectorSize / 4;
+      const fat = new Uint32Array(fatSectorIds.length * entriesPerSector);
+      for (let i = 0; i < fatSectorIds.length; i++) {
+        const off = sectorOffset(fatSectorIds[i]);
+        if (off + sectorSize > bytes.length) continue;
+        for (let j = 0; j < entriesPerSector; j++) {
+          fat[i * entriesPerSector + j] = dv.getUint32(off + j * 4, true);
+        }
+      }
+
+      function readFatChain(startSec, expectedSize = Infinity) {
+        const chunks = [];
+        let total = 0;
+        let sec = startSec;
+        const visited = new Set();
+        while (sec < 0xFFFFFFFC && !visited.has(sec) && visited.size < maxSectors && total < expectedSize) {
+          visited.add(sec);
+          const off = sectorOffset(sec);
+          if (off >= bytes.length) break;
+          const sliceLen = Math.min(sectorSize, bytes.length - off, expectedSize - total);
+          chunks.push(bytes.subarray(off, off + sliceLen));
+          total += sliceLen;
+          sec = sec < fat.length ? fat[sec] : END_OF_CHAIN;
+        }
+        const out = new Uint8Array(total);
+        let pos = 0;
+        for (const c of chunks) {
+          out.set(c, pos);
+          pos += c.length;
+        }
+        return out;
+      }
+
+      // Parse Directory entries
+      const dirBytes = readFatChain(firstDirSector);
+      const dirView = new DataView(dirBytes.buffer, dirBytes.byteOffset, dirBytes.byteLength);
+      const dirEntries = [];
+      for (let off = 0; off + 128 <= dirBytes.length; off += 128) {
+        const objType = dirBytes[off + 66];
+        if (objType === 0) continue;
+        const nameLen = Math.min(64, dirView.getUint16(off + 64, true));
+        let name = '';
+        for (let k = 0; k + 1 < nameLen; k += 2) {
+          const ch = dirView.getUint16(off + k, true);
+          if (ch !== 0) name += String.fromCharCode(ch);
+        }
+        const startSec = dirView.getUint32(off + 116, true);
+        const size = dirView.getUint32(off + 120, true);
+        dirEntries.push({ name, objType, startSec, size });
+      }
+
+      const rootEntry = dirEntries.find((e) => e.objType === 5);
+      const miniStream = rootEntry && rootEntry.startSec < 0xFFFFFFFC
+        ? readFatChain(rootEntry.startSec, rootEntry.size)
+        : new Uint8Array(0);
+      const miniFatBytes = firstMiniFatSector < 0xFFFFFFFC && firstMiniFatSector !== FREE_SECT
+        ? readFatChain(firstMiniFatSector)
+        : new Uint8Array(0);
+      const miniFatView = new DataView(miniFatBytes.buffer, miniFatBytes.byteOffset, miniFatBytes.byteLength);
+      const miniFatCount = Math.floor(miniFatBytes.length / 4);
+
+      function readEntryStream(entry) {
+        if (!entry || entry.size === 0) return new Uint8Array(0);
+        if (entry.size < miniStreamCutoff && miniStream.length > 0 && miniFatCount > 0) {
+          const chunks = [];
+          let total = 0;
+          let sec = entry.startSec;
+          const visited = new Set();
+          while (sec < 0xFFFFFFFC && !visited.has(sec) && visited.size < 65536 && total < entry.size) {
+            visited.add(sec);
+            const off = sec * miniSectorSize;
+            if (off >= miniStream.length) break;
+            const len = Math.min(miniSectorSize, miniStream.length - off, entry.size - total);
+            chunks.push(miniStream.subarray(off, off + len));
+            total += len;
+            sec = sec < miniFatCount ? miniFatView.getUint32(sec * 4, true) : END_OF_CHAIN;
+          }
+          const out = new Uint8Array(total);
+          let pos = 0;
+          for (const c of chunks) {
+            out.set(c, pos);
+            pos += c.length;
+          }
+          return out;
+        }
+        return readFatChain(entry.startSec, entry.size);
+      }
+
+      const wdEntry = dirEntries.find((e) => e.name === 'WordDocument');
+      if (!wdEntry) return '';
+      const wdBytes = readEntryStream(wdEntry);
+      if (wdBytes.length < 0x01AA) return '';
+      const wdView = new DataView(wdBytes.buffer, wdBytes.byteOffset, wdBytes.byteLength);
+
+      const flags = wdView.getUint16(0x000A, true);
+      const isEncrypted = (flags & 0x0100) !== 0;
+      if (isEncrypted) return '';
+
+      const tableName = (flags & 0x0200) !== 0 ? '1Table' : '0Table';
+      const tblEntry = dirEntries.find((e) => e.name === tableName) || dirEntries.find((e) => e.name === '1Table' || e.name === '0Table');
+
+      if (tblEntry) {
+        const tblBytes = readEntryStream(tblEntry);
+        const fcClx = wdView.getUint32(0x01A2, true);
+        const lcbClx = wdView.getUint32(0x01A6, true);
+
+        if (lcbClx > 0 && fcClx + lcbClx <= tblBytes.length) {
+          const tblView = new DataView(tblBytes.buffer, tblBytes.byteOffset, tblBytes.byteLength);
+          let pos = fcClx;
+          const clxEnd = fcClx + lcbClx;
+          // Skip Grpprl (clxt === 1) records until Pcdt (clxt === 2)
+          while (pos < clxEnd && tblBytes[pos] === 1) {
+            if (pos + 3 > clxEnd) break;
+            const cbGrpprl = tblView.getUint16(pos + 1, true);
+            pos += 3 + cbGrpprl;
+          }
+          if (pos + 5 <= clxEnd && tblBytes[pos] === 2) {
+            const lcbPcdt = tblView.getUint32(pos + 1, true);
+            const pcdStart = pos + 5;
+            if (lcbPcdt >= 16 && pcdStart + lcbPcdt <= clxEnd) {
+              const pieceCount = Math.floor((lcbPcdt - 4) / 12);
+              const cpArrayOffset = pcdStart;
+              const pcdArrayOffset = pcdStart + (pieceCount + 1) * 4;
+              let textOut = '';
+
+              for (let i = 0; i < pieceCount; i++) {
+                const cpStart = tblView.getUint32(cpArrayOffset + i * 4, true);
+                const cpEnd = tblView.getUint32(cpArrayOffset + (i + 1) * 4, true);
+                const charCount = cpEnd - cpStart;
+                if (charCount <= 0 || charCount > 500000) continue;
+                const fcRaw = tblView.getUint32(pcdArrayOffset + i * 8 + 2, true);
+                const isCompressed = (fcRaw & 0x40000000) !== 0;
+                if (isCompressed) {
+                  const byteOff = (fcRaw & 0x3FFFFFFF) >>> 1;
+                  if (byteOff < wdBytes.length) {
+                    const slice = wdBytes.subarray(byteOff, Math.min(wdBytes.length, byteOff + charCount));
+                    textOut += decodeWinAnsiBytes(slice);
+                  }
+                } else {
+                  const byteOff = fcRaw & 0x3FFFFFFF;
+                  if (byteOff < wdBytes.length) {
+                    const slice = wdBytes.subarray(byteOff, Math.min(wdBytes.length, byteOff + charCount * 2));
+                    textOut += new TextDecoder('utf-16le', { fatal: false }).decode(slice);
+                  }
+                }
+              }
+
+              const cleaned = cleanWordBinaryText(textOut).trim();
+              if (cleaned.length > 0) return cleaned;
+            }
+          }
+        }
+      }
+
+      // Fallback for older Word 6.0/95 or non-standard .doc: scan printable runs in WordDocument
+      const fcMin = wdView.getUint32(0x0018, true);
+      const fcMac = wdView.getUint32(0x001C, true);
+      if (fcMin > 0 && fcMac > fcMin && fcMac <= wdBytes.length) {
+        const bodySlice = wdBytes.subarray(fcMin, fcMac);
+        const asAnsi = cleanWordBinaryText(decodeWinAnsiBytes(bodySlice));
+        if (asAnsi.trim().length > 10) return asAnsi;
+      }
+      return '';
+    }
+
+    async function extractFromFile(file) {
+      const name = String(file?.name || 'questions.txt');
+      const lower = name.toLowerCase();
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
-      const header = bytesToBinaryString(bytes.subarray(0, 16));
-      if (!header.includes('%PDF-')) {
-        // Might be a plain text file misnamed as .pdf
-        const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-        return { rawText: text, questions: parseQuestionsFromText(text), isPdf: false, fileName: name };
+
+      const isPdfMagic = bytes.length >= 5 && bytesToBinaryString(bytes.subarray(0, 16)).includes('%PDF-');
+      const isZipMagic = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
+      const isOle2Magic = bytes.length >= 8 &&
+        bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0 &&
+        bytes[4] === 0xA1 && bytes[5] === 0xB1 && bytes[6] === 0x1A && bytes[7] === 0xE1;
+
+      const isPdf = isPdfMagic || file.type === 'application/pdf' || lower.endsWith('.pdf');
+      const isDocx = lower.endsWith('.docx') ||
+        file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        (isZipMagic && (lower.endsWith('.doc') || lower.endsWith('.docx')));
+      const isDoc = !isDocx && (lower.endsWith('.doc') || file.type === 'application/msword' || isOle2Magic);
+
+      if (isDocx && isZipMagic) {
+        const rawText = await extractRawTextFromDocxBytes(bytes);
+        const questions = parseQuestionsFromText(rawText);
+        return { rawText, questions, fileType: 'docx', isPdf: false, fileName: name };
       }
 
-      const rawText = await extractRawTextFromPdfBytes(bytes);
-      const questions = parseQuestionsFromText(rawText);
-      return { rawText, questions, isPdf: true, fileName: name };
+      if (isDoc) {
+        let rawText = '';
+        if (isOle2Magic) {
+          rawText = extractOle2DocText(bytes);
+        } else {
+          const decoded = decodeTextBytes(bytes);
+          const trimmedStart = decoded.trimStart();
+          if (trimmedStart.startsWith('{\\rtf')) {
+            rawText = extractTextFromRtf(decoded);
+          } else if (/^<(?:!doctype|html|\?xml|w:worddocument)/i.test(trimmedStart)) {
+            rawText = extractTextFromHtmlDoc(decoded);
+          } else {
+            rawText = decoded;
+          }
+        }
+        const questions = parseQuestionsFromText(rawText);
+        return { rawText, questions, fileType: 'doc', isPdf: false, fileName: name };
+      }
+
+      if (isPdf && isPdfMagic) {
+        const rawText = await extractRawTextFromPdfBytes(bytes);
+        const questions = parseQuestionsFromText(rawText);
+        return { rawText, questions, fileType: 'pdf', isPdf: true, fileName: name };
+      }
+
+      // Plain text (.txt, .csv, .md, or fallback)
+      const text = decodeTextBytes(bytes);
+      const questions = parseQuestionsFromText(text);
+      return { rawText: text, questions, fileType: 'txt', isPdf: false, fileName: name };
     }
 
     return {
       extractFromFile,
       parseQuestionsFromText,
       extractRawTextFromPdfBytes,
+      extractRawTextFromDocxBytes,
+      extractOle2DocText,
+      extractTextFromRtf,
     };
   })();
 
@@ -5444,11 +6018,11 @@
       const defaultOnlyCustom = qa.questionBank.length === 0 ? readyCount >= 3 : !qa.includeBuiltIn;
 
       openModal(
-        '💬 Daily Q&A — Upload PDF & Question Bank',
+        '💬 Daily Q&A — Upload Question List & Bank',
         `
           <div class="stack" style="gap:14px;">
             <div class="tabs" style="margin-bottom:0;">
-              <button type="button" class="tab-btn ${activeTab === 'upload' ? 'active' : ''}" data-qa-modal-tab="upload">📄 Upload PDF / Add Questions</button>
+              <button type="button" class="tab-btn ${activeTab === 'upload' ? 'active' : ''}" data-qa-modal-tab="upload">📄 Upload File / Add Questions</button>
               <button type="button" class="tab-btn ${activeTab === 'bank' ? 'active' : ''}" data-qa-modal-tab="bank">📚 Question Bank &amp; Settings (${qa.questionBank.length} custom · ${activePool.length} active)</button>
             </div>
 
@@ -5456,11 +6030,11 @@
               <form id="qa-upload-import-form" class="form-grid">
                 <label class="upload-dropzone" id="qa-pdf-dropzone" for="qa-pdf-file-input">
                   <div style="font-size:1.7rem;line-height:1;">📄</div>
-                  <div style="font-weight:700;color:var(--rose);">Upload a PDF listing your questions</div>
+                  <div style="font-weight:700;color:var(--rose);">Upload a question list (.doc, .docx, .txt, or .pdf)</div>
                   <div style="font-size:0.8rem;color:var(--text-secondary);">
-                    Click to choose or drag &amp; drop a <strong>.pdf</strong> file (also supports .txt, .csv, .md) — parsed privately right in your browser.
+                    Click to choose or drag &amp; drop a <strong>.doc</strong>, <strong>.docx</strong>, <strong>.txt</strong>, or <strong>.pdf</strong> file — parsed privately right in your browser.
                   </div>
-                  <input id="qa-pdf-file-input" type="file" accept=".pdf,.txt,.csv,.md,application/pdf,text/plain" style="display:none;" />
+                  <input id="qa-pdf-file-input" type="file" accept=".doc,.docx,.txt,.pdf,.csv,.md,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/pdf" style="display:none;" />
                 </label>
 
                 <div id="qa-parse-status" class="qa-parse-status ${pendingStatus ? '' : 'hidden'} ${pendingStatusTone}">
@@ -5469,12 +6043,12 @@
 
                 <div class="form-row-2">
                   <div class="field">
-                    <label for="qa-import-source">Source Label / PDF Name</label>
-                    <input id="qa-import-source" class="input" placeholder="e.g. Couples Questions.pdf" value="${esc(pendingFileName)}" />
+                    <label for="qa-import-source">Source Label / File Name</label>
+                    <input id="qa-import-source" class="input" placeholder="e.g. Couples Questions.docx" value="${esc(pendingFileName)}" />
                   </div>
                   <div class="field">
                     <label for="qa-import-category">Category Tag (Optional)</label>
-                    <input id="qa-import-category" class="input" placeholder="e.g. PDF List, Deep Talk, Romance" value="${esc(pendingCategory)}" />
+                    <input id="qa-import-category" class="input" placeholder="e.g. Question List, Deep Talk, Romance" value="${esc(pendingCategory)}" />
                   </div>
                 </div>
 
@@ -5483,7 +6057,7 @@
                     <label for="qa-import-lines" style="margin-bottom:0;">Questions to Import (one per line — review or edit freely)</label>
                     <span id="qa-ready-count" class="badge ${readyCount > 0 ? 'badge-rose' : 'badge-neutral'} tabular">${readyCount} question${readyCount === 1 ? '' : 's'} ready</span>
                   </div>
-                  <textarea id="qa-import-lines" class="textarea" rows="8" placeholder="Upload a PDF above to extract questions automatically, or paste/type questions here (one per line)…">${esc(pendingLinesText)}</textarea>
+                  <textarea id="qa-import-lines" class="textarea" rows="8" placeholder="Upload a .doc, .docx, .txt, or .pdf file above to extract questions automatically, or paste/type questions here (one per line)…">${esc(pendingLinesText)}</textarea>
                 </div>
 
                 <div class="qa-import-options">
@@ -5529,7 +6103,7 @@
 
                 ${qa.uploadedSources.length > 0 ? `
                   <div>
-                    <div style="font-weight:700;font-size:0.86rem;color:var(--rose);margin-bottom:8px;">📄 Uploaded PDFs &amp; Question Lists (${qa.uploadedSources.length})</div>
+                    <div style="font-weight:700;font-size:0.86rem;color:var(--rose);margin-bottom:8px;">📄 Uploaded Question Lists (${qa.uploadedSources.length})</div>
                     <div class="item-list">
                       ${qa.uploadedSources.map((src) => {
                         const liveCount = qa.questionBank.filter((q) => q.sourceId === src.id).length;
@@ -5549,14 +6123,14 @@
 
                 <div>
                   <div class="row-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap;">
-                    <div style="font-weight:700;font-size:0.86rem;">Custom &amp; PDF Questions (${qa.questionBank.length})</div>
+                    <div style="font-weight:700;font-size:0.86rem;">Custom &amp; Uploaded Questions (${qa.questionBank.length})</div>
                     <div class="row" style="gap:6px;">
                       <input id="qa-bank-search" class="input" style="padding:6px 10px;font-size:0.82rem;width:200px;" placeholder="Filter questions…" value="${esc(searchQuery)}" />
                       ${qa.questionBank.length > 0 ? `<button type="button" class="btn btn-sm btn-ghost" id="qa-clear-custom-btn">Clear All Custom</button>` : ''}
                     </div>
                   </div>
                   ${qa.questionBank.length === 0
-                    ? `<div class="empty-state" style="padding:18px;">No uploaded PDF or custom questions yet. Switch to the <strong>Upload PDF / Add Questions</strong> tab to import a PDF list!</div>`
+                    ? `<div class="empty-state" style="padding:18px;">No uploaded or custom questions yet. Switch to the <strong>Upload File / Add Questions</strong> tab to import a .doc, .docx, .txt, or .pdf list!</div>`
                     : filteredCustom.length === 0
                       ? `<div class="empty-state" style="padding:16px;">No custom questions match “${esc(searchQuery)}”.</div>`
                       : `<div class="qa-bank-list">
@@ -5575,7 +6149,7 @@
                 </div>
 
                 <div class="form-actions">
-                  <button type="button" class="btn btn-secondary" data-qa-modal-tab="upload">+ Upload Another PDF</button>
+                  <button type="button" class="btn btn-secondary" data-qa-modal-tab="upload">+ Upload Another File</button>
                   <button type="button" class="btn btn-rose" data-close-modal>Done</button>
                 </div>
               </div>
@@ -5638,9 +6212,11 @@
                     onlyCustomChk.checked = true;
                   }
                 } else {
-                  pendingStatus = res.isPdf
+                  pendingStatus = res.fileType === 'pdf'
                     ? `⚠️ No selectable text was found in "${file.name}". If this PDF is a scanned image or uses custom font encoding, copy & paste the questions below (one per line).`
-                    : `⚠️ Could not find questions in "${file.name}". Paste or type questions below (one per line).`;
+                    : res.fileType === 'doc'
+                      ? `⚠️ Could not extract text from "${file.name}". If it’s password-protected or an older binary .doc format, save it as .docx/.txt or paste the questions below (one per line).`
+                      : `⚠️ Could not find questions in "${file.name}". Paste or type questions below (one per line).`;
                   pendingStatusTone = 'warn';
                   statusEl.classList.remove('neutral', 'success');
                   statusEl.classList.add('warn');
@@ -5694,12 +6270,12 @@
                 .filter((l) => l.length >= 4);
 
               if (rawLines.length === 0) {
-                showToast('Upload a PDF or enter at least one question to import');
+                showToast('Upload a .doc, .docx, .txt, or .pdf file or enter at least one question to import');
                 return;
               }
 
               const sourceName = sourceEl.value.trim() || 'Custom Question List';
-              const category = catEl.value.trim() || 'PDF Upload';
+              const category = catEl.value.trim() || 'Uploaded List';
               const sourceId = uid('qasrc');
               const existingSet = new Set(qa.questionBank.map((q) => q.text.trim().toLowerCase()));
               const added = [];
@@ -5945,7 +6521,7 @@
             </p>
           </div>
           <div class="row" style="gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-rose" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A PDF</button>
+            <button type="button" class="btn btn-sm btn-rose" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A List</button>
             <button type="button" class="btn btn-sm btn-secondary" data-qa-reroll="${esc(pair.pairKey)}|${esc(viewer.id)}" ${bothAnswered ? 'disabled title="Both partners already answered today"' : 'title="Draw a different random question for today"'}>🎲 New Question</button>
             <button type="button" class="btn btn-sm btn-ghost" data-qa-open-bank="${esc(pair.pairKey)}">📚 Bank (${activePool.length})</button>
             <button type="button" class="btn btn-sm btn-ghost" data-qa-open-history="${esc(pair.pairKey)}">📖 History (${historyCount})</button>
@@ -8089,7 +8665,7 @@
           </div>
           <div class="sanctuary-actions">
             <button type="button" class="btn btn-rose" data-partner-moment="${esc(pair.pairKey)}">💞 + Log Intimate Moment</button>
-            <button type="button" class="btn btn-sanctuary-ghost" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A PDF</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A List</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-avatars="${esc(pair.pairKey)}|${esc(currentMemberId() || mA.id)}">🖼️ Sanctuary Avatars</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
