@@ -2740,10 +2740,15 @@
 
   function renderChoreRow(c) {
     const done = c.status === 'Completed';
+    const allowToggle = canToggleChore(c);
+    const allowDelete = canDeleteChore(c);
     return `
       <div class="item-row ${done ? 'completed' : ''}">
         <div class="row" style="align-items:flex-start;flex:1;flex-wrap:nowrap;">
-          <button class="checkbox-btn ${done ? 'checked' : ''}" data-toggle-chore="${esc(c.id)}" aria-label="Toggle chore completion">${done ? '✓' : ''}</button>
+          ${allowToggle
+            ? `<button class="checkbox-btn ${done ? 'checked' : ''}" data-toggle-chore="${esc(c.id)}" aria-label="Toggle chore completion">${done ? '✓' : ''}</button>`
+            : `<span class="checkbox-btn readonly ${done ? 'checked' : ''}" title="Only ${esc(getMemberName(c.assignedTo))} or Admin can update">${done ? '✓' : ''}</span>`
+          }
           <div style="flex:1;min-width:0;">
             <div class="row" style="gap:6px;">
               <span class="item-title" style="${done ? 'text-decoration:line-through;' : ''}">${esc(c.title)}</span>
@@ -2760,7 +2765,7 @@
             </div>
           </div>
         </div>
-        <button class="icon-btn" title="Delete chore" data-del-chore="${esc(c.id)}">✕</button>
+        ${allowDelete ? `<button class="icon-btn" title="Delete chore" data-del-chore="${esc(c.id)}">✕</button>` : ''}
       </div>
     `;
   }
@@ -2810,7 +2815,7 @@
                 `).join('')}
               </div>
             </div>
-            <button class="btn btn-primary" data-action="add-chore">+ Assign Chore</button>
+            <button class="btn btn-primary" data-action="add-chore">${isAdmin() ? '+ Assign Chore' : '+ Add My Task'}</button>
           </div>
           ${filtered.length === 0
             ? `<div class="empty-state">${chores.length === 0 ? 'No chores assigned yet.' : 'No chores match this filter.'}</div>`
@@ -2849,7 +2854,7 @@
             </div>
             <div class="row">
               <button class="btn btn-secondary" data-action="log-fulfill">🤝 Fulfill a Need</button>
-              <button class="btn btn-primary" data-action="add-need">+ Add Need</button>
+              <button class="btn btn-primary" data-action="add-need">${isAdmin() ? '+ Add Need' : '+ Add My Need'}</button>
             </div>
           </div>
 
@@ -2862,11 +2867,11 @@
                       <div class="row">
                         <div class="avatar avatar-sm" style="background:${esc(m.color)};">${esc(initials(m.name))}</div>
                         <div>
-                          <strong>${esc(m.name)}</strong>
+                          <strong>${esc(m.name)}${currentMemberId() === m.id ? ' <span class="badge badge-pine" style="margin-left:4px;">You</span>' : ''}</strong>
                           <div style="font-size:0.76rem;color:var(--text-secondary);">${esc(m.role)}</div>
                         </div>
                       </div>
-                      <button class="btn btn-sm btn-ghost" data-add-need-for="${esc(m.id)}">+ Need</button>
+                      ${canEditMember(m.id) ? `<button class="btn btn-sm btn-ghost" data-add-need-for="${esc(m.id)}">+ Need</button>` : ''}
                     </div>
                     ${m.needs.length === 0
                       ? `<div style="font-size:0.84rem;color:var(--text-muted);">No needs listed.</div>`
@@ -2880,7 +2885,10 @@
                                 </div>
                                 <div class="item-meta">${esc(n.category)} · ${esc(n.priority)} Priority${n.notes ? ` · ${esc(n.notes)}` : ''}</div>
                               </div>
-                              <button class="btn btn-sm btn-secondary" data-fulfill-specific="${esc(m.id)}|${esc(n.id)}">Fulfill</button>
+                              ${(isAdmin() || currentMemberId() !== m.id)
+                                ? `<button class="btn btn-sm btn-secondary" data-fulfill-specific="${esc(m.id)}|${esc(n.id)}">Fulfill</button>`
+                                : ''
+                              }
                             </div>
                           `).join('')}
                         </div>`
@@ -2914,7 +2922,7 @@
                         </div>
                         <div class="item-meta">${esc(nf.description)} · ${esc(nf.date)}</div>
                       </div>
-                      <button class="icon-btn" data-del-fulfill="${esc(nf.id)}" title="Delete">✕</button>
+                      ${canDeleteFulfillment(nf) ? `<button class="icon-btn" data-del-fulfill="${esc(nf.id)}" title="Delete">✕</button>` : ''}
                     </div>
                   `).join('')}
                 </div>`
@@ -2942,7 +2950,7 @@
                         </div>
                         <div class="item-meta">${esc(el.note)} · ${esc(el.date)}</div>
                       </div>
-                      <button class="icon-btn" data-del-emo="${esc(el.id)}" title="Delete">✕</button>
+                      ${canDeleteEmotionalLog(el) ? `<button class="icon-btn" data-del-emo="${esc(el.id)}" title="Delete">✕</button>` : ''}
                     </div>
                   `).join('')}
                 </div>`
@@ -2959,6 +2967,7 @@
 
   function renderGoalRow(g) {
     const done = g.status === 'Completed';
+    const allowEdit = canEditMember(g.memberId);
     return `
       <div class="item-row ${done ? 'completed' : ''}">
         <div style="flex:1;">
@@ -2972,12 +2981,15 @@
             <strong>${esc(getMemberName(g.memberId))}</strong> · Target ${esc(g.targetDate)}${g.notes ? ` · ${esc(g.notes)}` : ''}
           </div>
           <div class="row" style="margin-top:8px;">
-            <input type="range" min="0" max="100" step="5" value="${g.progress}" data-goal-progress="${esc(g.id)}" style="width:150px;accent-color:var(--pine);" />
+            ${allowEdit
+              ? `<input type="range" min="0" max="100" step="5" value="${g.progress}" data-goal-progress="${esc(g.id)}" style="width:150px;accent-color:var(--pine);" />`
+              : `<div class="meter-track" style="width:150px;"><div class="meter-fill pine" style="width:${g.progress}%;"></div></div>`
+            }
             <strong class="tabular" style="font-size:0.84rem;">${g.progress}%</strong>
-            ${!done ? `<button class="btn btn-sm btn-primary" data-complete-goal="${esc(g.id)}">Mark Completed</button>` : ''}
+            ${allowEdit && !done ? `<button class="btn btn-sm btn-primary" data-complete-goal="${esc(g.id)}">Mark Completed</button>` : ''}
           </div>
         </div>
-        <button class="icon-btn" data-del-goal="${esc(g.id)}" title="Delete goal">✕</button>
+        ${allowEdit ? `<button class="icon-btn" data-del-goal="${esc(g.id)}" title="Delete goal">✕</button>` : ''}
       </div>
     `;
   }
@@ -2990,9 +3002,11 @@
 
     const activeGoals = goals.filter((g) => g.status !== 'Completed');
     const achievements = goals.filter((g) => g.status === 'Completed');
-    const redeemingMemberId = appState.focusMemberId !== 'all'
-      ? appState.focusMemberId
-      : (appState.data.members[0]?.id || '');
+    const meId = currentMemberId();
+    const meMetric = meId ? summary.metrics.find((m) => m.member.id === meId) : null;
+    const redeemingMemberId = isAdmin()
+      ? (appState.focusMemberId !== 'all' ? appState.focusMemberId : (appState.data.members[0]?.id || ''))
+      : (meId || '');
 
     return `
       <div class="stack">
@@ -3049,18 +3063,24 @@
                   <h2 class="card-title">Family Reward Catalog</h2>
                   <p class="card-subtitle">Redeem points earned from chores & completed goals.</p>
                 </div>
-                <button class="btn btn-sm btn-primary" data-action="add-reward">+ Add Reward</button>
+                ${isAdmin() ? `<button class="btn btn-sm btn-primary" data-action="add-reward">+ Add Reward</button>` : ''}
               </div>
-              ${appState.data.members.length > 0 ? `
+              ${isAdmin() && appState.data.members.length > 0 ? `
                 <div class="row" style="margin-bottom:12px;">
                   <label for="redeem-as-select" style="font-size:0.84rem;font-weight:600;color:var(--text-secondary);">Redeeming for:</label>
                   <select id="redeem-as-select" class="select-input compact" style="width:auto;">
                     ${summary.metrics.map((m) => `<option value="${esc(m.member.id)}" ${m.member.id === redeemingMemberId ? 'selected' : ''}>${esc(m.member.name)} (★ ${m.availablePoints} pts)</option>`).join('')}
                   </select>
                 </div>
+              ` : meMetric ? `
+                <div class="row" style="margin-bottom:12px;">
+                  <span style="font-size:0.84rem;color:var(--text-secondary);">Redeeming as <strong>${esc(meMetric.member.name)}</strong></span>
+                  <span class="badge badge-ochre tabular">★ ${meMetric.availablePoints} pts available</span>
+                  <input type="hidden" id="redeem-as-select" value="${esc(meId)}" />
+                </div>
               ` : ''}
               ${appState.data.rewards.length === 0
-                ? `<div class="empty-state">No rewards in the catalog yet. Add rewards members can redeem with earned points.</div>`
+                ? `<div class="empty-state">${isAdmin() ? 'No rewards in the catalog yet. Add rewards members can redeem with earned points.' : 'No rewards in the catalog yet. Ask the Household Admin to add rewards.'}</div>`
                 : `<div class="item-list">
                     ${appState.data.rewards.map((rw) => `
                       <div class="item-row">
@@ -3074,7 +3094,7 @@
                         </div>
                         <div class="row">
                           <button class="btn btn-sm btn-primary" data-redeem-shop="${esc(rw.id)}">Claim</button>
-                          <button class="icon-btn" data-del-reward="${esc(rw.id)}" title="Delete reward">✕</button>
+                          ${isAdmin() ? `<button class="icon-btn" data-del-reward="${esc(rw.id)}" title="Delete reward">✕</button>` : ''}
                         </div>
                       </div>
                     `).join('')}
@@ -3086,7 +3106,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Reward Redemptions Log</h2>
-                  <p class="card-subtitle">Mark claimed rewards as fulfilled once delivered.</p>
+                  <p class="card-subtitle">${isAdmin() ? 'Mark claimed rewards as fulfilled once delivered.' : 'Rewards claimed by family members.'}</p>
                 </div>
               </div>
               ${appState.data.redemptions.length === 0
@@ -3099,10 +3119,12 @@
                           <div class="item-meta">-${rd.costPoints} pts · ${esc(rd.date)}</div>
                         </div>
                         <div class="row">
-                          <button class="btn btn-sm ${rd.status === 'Fulfilled' ? 'btn-secondary' : 'btn-primary'}" data-toggle-redemption="${esc(rd.id)}">
-                            ${rd.status === 'Fulfilled' ? '✓ Fulfilled' : 'Mark Fulfilled'}
-                          </button>
-                          <button class="icon-btn" data-del-redemption="${esc(rd.id)}" title="Refund / Remove">✕</button>
+                          ${isAdmin() ? `
+                            <button class="btn btn-sm ${rd.status === 'Fulfilled' ? 'btn-secondary' : 'btn-primary'}" data-toggle-redemption="${esc(rd.id)}">
+                              ${rd.status === 'Fulfilled' ? '✓ Fulfilled' : 'Mark Fulfilled'}
+                            </button>
+                            <button class="icon-btn" data-del-redemption="${esc(rd.id)}" title="Refund / Remove">✕</button>
+                          ` : `<span class="badge ${rd.status === 'Fulfilled' ? 'badge-sage' : 'badge-ochre'}">${esc(rd.status)}</span>`}
                         </div>
                       </div>
                     `).join('')}
@@ -3138,11 +3160,11 @@
               <p class="card-subtitle">Compare each member’s financial intake against the monthly household resources they use.</p>
             </div>
             <div class="row">
-              <label class="toggle-label">
-                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} />
+              <label class="toggle-label" title="${isAdmin() ? '' : 'Managed by Household Admin'}">
+                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'} />
                 <span>Include est. unpaid care/chore labor (${esc(appState.data.currency)}${appState.data.hourlyHouseholdRate}/hr)</span>
               </label>
-              <button class="btn btn-primary" data-action="add-finance">+ Add Entry</button>
+              <button class="btn btn-primary" data-action="add-finance">${isAdmin() ? '+ Add Entry' : '+ Add My Entry'}</button>
             </div>
           </div>
 
@@ -3232,7 +3254,7 @@
                         <td class="tabular" style="font-weight:700;color:${f.type === 'income' ? 'var(--indigo)' : 'var(--terracotta)'};">
                           ${f.type === 'income' ? '+' : '-'}${fmtMoney(f.monthlyAmount)}
                         </td>
-                        <td><button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button></td>
+                        <td>${canEditMember(f.memberId) ? `<button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button>` : ''}</td>
                       </tr>
                     `).join('')}
                   </tbody>
@@ -3245,7 +3267,163 @@
   }
 
   /* =========================
-     VIEW 7: Local Network & Data Sync
+     VIEW 7: Profiles & Access Control
+     ========================= */
+
+  function renderAccessView() {
+    const adminName = getAdminName();
+    const adminHasPin = Boolean(appState.data.auth?.admin?.pinHash);
+
+    if (!isAdmin()) {
+      const me = currentMember();
+      if (!me) return '';
+      const hasPin = Boolean(appState.data.auth?.memberPins?.[me.id]);
+      return `
+        <div class="stack">
+          <div class="grid grid-2">
+            <section class="card">
+              <div class="card-header">
+                <div class="row" style="gap:12px;">
+                  <div class="avatar avatar-lg" style="background:${esc(me.color)};">${esc(initials(me.name))}</div>
+                  <div>
+                    <h2 class="card-title">${esc(me.name)}</h2>
+                    <p class="card-subtitle">${esc(me.role)}</p>
+                  </div>
+                </div>
+                <span class="badge badge-pine">Personal Profile</span>
+              </div>
+              <div class="stack" style="gap:12px;">
+                <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
+                  Your personal PIN is currently <strong>${hasPin ? 'active' : 'not set'}</strong>. Use it to sign into your profile on any family device.
+                </p>
+                <div class="row">
+                  <button class="btn btn-primary" data-open-change-pin>🔑 Change My PIN</button>
+                  <button class="btn btn-secondary" data-edit-member="${esc(me.id)}">✎ Edit My Profile</button>
+                  <button class="btn btn-secondary" data-sign-out>⇄ Switch Profile / Sign Out</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Your Personal Access Scope</h2>
+                  <p class="card-subtitle">Keeps everyone’s household data accurate and protected.</p>
+                </div>
+              </div>
+              <div class="item-list">
+                <div class="item-row">
+                  <div>
+                    <div class="item-title">✓ What You Can Update</div>
+                    <div class="item-meta">Your own profile details, responsibilities, obligations, personal needs, self-added tasks, checking off your assigned chores, your goals, your monthly income/resources, redeeming your own points, and logging your own care &amp; emotional exchanges.</div>
+                  </div>
+                </div>
+                <div class="item-row">
+                  <div>
+                    <div class="item-title">🔒 Protected by ${esc(adminName)}</div>
+                    <div class="item-meta">Editing other members’ profiles, assigning chores to others, managing the reward catalog, fulfilling/refunding redemptions, household settings, backups, and resetting member PINs.</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="stack">
+        <div class="grid grid-2">
+          <section class="card">
+            <div class="card-header">
+              <div class="row" style="gap:12px;">
+                <div class="avatar avatar-lg" style="background:#1f2b2a;color:#f2d08b;">🛡️</div>
+                <div>
+                  <h2 class="card-title">${esc(adminName)}</h2>
+                  <p class="card-subtitle">Full control over every member profile, chore, reward, financial entry &amp; setting.</p>
+                </div>
+              </div>
+              <span class="badge badge-ochre">Admin Profile</span>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="set-admin-name">Admin Profile Display Name</label>
+                <input id="set-admin-name" class="input" value="${esc(adminName)}" placeholder="e.g., Household Admin or Kadee (Admin)" />
+              </div>
+              <div class="row">
+                <button class="btn btn-primary" data-save-admin-name>Save Admin Name</button>
+                <button class="btn btn-secondary" data-open-change-pin>🔑 ${adminHasPin ? 'Change Admin PIN' : 'Set Admin PIN'}</button>
+                <button class="btn btn-secondary" data-sign-out>⇄ Switch Profile / Sign Out</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">How Profile Access Works</h2>
+                <p class="card-subtitle">Clear boundaries across every device on your local network.</p>
+              </div>
+            </div>
+            <div class="item-list">
+              <div class="item-row">
+                <div>
+                  <div class="item-title">🛡️ Admin Profile (${esc(adminName)})</div>
+                  <div class="item-meta">Controls all household info: add/edit/remove members, assign chores to anyone, manage rewards, approve redemptions, adjust any entry, manage backups, and set or reset any member’s PIN.</div>
+                </div>
+              </div>
+              <div class="item-row">
+                <div>
+                  <div class="item-title">👤 Personal Member Profiles</div>
+                  <div class="item-meta">Each member signs into their own profile with their personal PIN. They can view household scales, but can only add or edit info on their own profile — other members’ records stay read-only.</div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Personal Member Profiles &amp; PINs</h2>
+              <p class="card-subtitle">Manage sign-in access for each member of ${esc(appState.data.familyName)}.</p>
+            </div>
+            <button class="btn btn-sm btn-primary" data-action="add-member">+ Add Member</button>
+          </div>
+          ${appState.data.members.length === 0
+            ? `<div class="empty-state">No member profiles yet. Add your first family member above.</div>`
+            : `<div class="item-list">
+                ${appState.data.members.map((m) => {
+                  const hasPin = Boolean(appState.data.auth?.memberPins?.[m.id]);
+                  return `
+                    <div class="item-row">
+                      <div class="row" style="gap:12px;">
+                        <div class="avatar" style="background:${esc(m.color)};">${esc(initials(m.name))}</div>
+                        <div>
+                          <div class="row" style="gap:6px;">
+                            <span class="item-title">${esc(m.name)}</span>
+                            <span class="badge ${hasPin ? 'badge-sage' : 'badge-ochre'}">${hasPin ? '🔒 PIN Active' : '✨ Needs Setup'}</span>
+                          </div>
+                          <div class="item-meta">${esc(m.role)} · Can edit only their own profile</div>
+                        </div>
+                      </div>
+                      <div class="row">
+                        <button class="btn btn-sm btn-secondary" data-admin-set-pin="${esc(m.id)}">🔑 ${hasPin ? 'Reset PIN' : 'Set PIN'}</button>
+                        ${hasPin ? `<button class="btn btn-sm btn-ghost" data-admin-clear-pin="${esc(m.id)}">Clear PIN</button>` : ''}
+                        <button class="btn btn-sm btn-secondary" data-open-member="${esc(m.id)}">Open Profile</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </section>
+      </div>
+    `;
+  }
+
+  /* =========================
+     VIEW 8: Local Network & Data Sync
      ========================= */
 
   function renderNetworkView() {
@@ -3303,42 +3481,52 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Household Settings &amp; Backup</h2>
-                <p class="card-subtitle">Export/import your family JSON ledger, customize currency, or start fresh.</p>
+                <p class="card-subtitle">${isAdmin() ? 'Export/import your family JSON ledger, customize currency, or reset data.' : 'Managed by the Household Admin profile.'}</p>
               </div>
+              ${!isAdmin() ? `<span class="badge badge-neutral">Admin Only</span>` : ''}
             </div>
-            <div class="form-grid">
-              <div class="form-row-2">
-                <div class="field">
-                  <label for="set-family-name">Household Name</label>
-                  <input id="set-family-name" class="input" value="${esc(appState.data.familyName)}" />
+            ${isAdmin() ? `
+              <div class="form-grid">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="set-family-name">Household Name</label>
+                    <input id="set-family-name" class="input" value="${esc(appState.data.familyName)}" />
+                  </div>
+                  <div class="field">
+                    <label for="set-currency">Currency Symbol</label>
+                    <input id="set-currency" class="input" maxlength="4" value="${esc(appState.data.currency || '$')}" />
+                  </div>
                 </div>
                 <div class="field">
-                  <label for="set-currency">Currency Symbol</label>
-                  <input id="set-currency" class="input" maxlength="4" value="${esc(appState.data.currency || '$')}" />
+                  <label for="set-labor-rate">Estimated Household Care Rate (${esc(appState.data.currency)}/hr, optional toggle)</label>
+                  <input id="set-labor-rate" type="number" min="1" max="200" class="input" value="${appState.data.hourlyHouseholdRate || 20}" />
+                </div>
+                <div class="row">
+                  <button class="btn btn-primary" data-save-settings>Save Household Settings</button>
+                </div>
+
+                <div class="nav-divider" style="background:var(--border-light);margin:6px 0;"></div>
+
+                <div class="row">
+                  <button class="btn btn-secondary" data-export-json>⬇ Export Family JSON</button>
+                  <label class="btn btn-secondary" style="cursor:pointer;">
+                    ⬆ Import Family JSON
+                    <input type="file" id="import-json-input" accept="application/json" style="display:none;" />
+                  </label>
+                </div>
+                <div class="row">
+                  <button class="btn btn-secondary" data-reset-sample>↺ Clear Entries (Keep Members)</button>
+                  <button class="btn btn-danger" data-reset-blank>Start Completely Blank</button>
                 </div>
               </div>
-              <div class="field">
-                <label for="set-labor-rate">Estimated Household Care Rate (${esc(appState.data.currency)}/hr, optional toggle)</label>
-                <input id="set-labor-rate" type="number" min="1" max="200" class="input" value="${appState.data.hourlyHouseholdRate || 20}" />
+            ` : `
+              <div class="empty-state">
+                🔒 Household settings, JSON backups/imports, and reset tools are restricted to <strong>${esc(getAdminName())}</strong>.
+                <div style="margin-top:12px;">
+                  <button class="btn btn-sm btn-secondary" data-goto-view="access">Manage My Profile &amp; PIN</button>
+                </div>
               </div>
-              <div class="row">
-                <button class="btn btn-primary" data-save-settings>Save Household Settings</button>
-              </div>
-
-              <div class="nav-divider" style="background:var(--border-light);margin:6px 0;"></div>
-
-              <div class="row">
-                <button class="btn btn-secondary" data-export-json>⬇ Export Family JSON</button>
-                <label class="btn btn-secondary" style="cursor:pointer;">
-                  ⬆ Import Family JSON
-                  <input type="file" id="import-json-input" accept="application/json" style="display:none;" />
-                </label>
-              </div>
-              <div class="row">
-                <button class="btn btn-secondary" data-reset-sample>↺ Clear Entries (Keep Members)</button>
-                <button class="btn btn-danger" data-reset-blank>Start Completely Blank</button>
-              </div>
-            </div>
+            `}
           </section>
         </div>
       </div>
@@ -3356,14 +3544,80 @@
     needs: { title: 'Needs & Emotional Care', subtitle: 'Track personal needs, how members fulfill each other’s needs, and emotional given/taken' },
     rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
     finances: { title: 'Income & Resources Scale', subtitle: 'Compare monthly income brought in against resources used by each member' },
+    access: { title: 'Profiles & Access', subtitle: 'Admin controls, personal member profiles, and sign-in PIN security' },
     network: { title: 'Local Network & Data', subtitle: 'Connect family devices over home Wi-Fi, export backups, and configure household settings' },
   };
+
+  function renderActiveProfileBox() {
+    const box = document.getElementById('active-profile-box');
+    if (!box || !appState.session) return;
+
+    if (isAdmin()) {
+      box.classList.add('is-admin');
+      box.innerHTML = `
+        <div class="active-profile-top">
+          <div class="avatar avatar-sm" style="background:#c68b2c;color:#1f2b2a;">🛡️</div>
+          <div class="active-profile-meta">
+            <div class="active-profile-name">${esc(getAdminName())}</div>
+            <div class="active-profile-scope">Admin · Full Household Control</div>
+          </div>
+        </div>
+        <div class="active-profile-actions">
+          <button type="button" class="sidebar-mini-btn" data-sidebar-pin>🔑 PIN</button>
+          <button type="button" class="sidebar-mini-btn" data-sidebar-signout>⇄ Switch</button>
+        </div>
+      `;
+    } else {
+      const me = currentMember();
+      box.classList.remove('is-admin');
+      box.innerHTML = `
+        <div class="active-profile-top">
+          <div class="avatar avatar-sm" style="background:${esc(me?.color || '#2c6e63')};">${esc(initials(me?.name || '?'))}</div>
+          <div class="active-profile-meta">
+            <div class="active-profile-name">${esc(me?.name || 'Member')}</div>
+            <div class="active-profile-scope">Personal · Own Profile Only</div>
+          </div>
+        </div>
+        <div class="active-profile-actions">
+          <button type="button" class="sidebar-mini-btn" data-sidebar-pin>🔑 PIN</button>
+          <button type="button" class="sidebar-mini-btn" data-sidebar-signout>⇄ Switch</button>
+        </div>
+      `;
+    }
+  }
 
   function renderApp() {
     if (!appState.data) return;
 
-    // Sidebar household name
+    const gateEl = document.getElementById('auth-gate');
+    const shellEl = document.getElementById('app-shell');
+
+    if (!validateSession()) {
+      gateEl?.classList.remove('hidden');
+      shellEl?.classList.add('hidden');
+      renderAuthGate();
+      return;
+    }
+
+    gateEl?.classList.add('hidden');
+    shellEl?.classList.remove('hidden');
+
+    // Sidebar household name & edit affordance
     document.getElementById('sidebar-family-name').textContent = appState.data.familyName;
+    const famBtn = document.getElementById('family-name-btn');
+    if (famBtn) {
+      famBtn.classList.toggle('readonly', !isAdmin());
+      famBtn.title = isAdmin() ? 'Click to rename household' : appState.data.familyName;
+      const hint = famBtn.querySelector('.edit-hint');
+      if (hint) hint.classList.toggle('hidden', !isAdmin());
+    }
+
+    // Topbar Admin-only "+ Member" button
+    const addMemberTopBtn = document.getElementById('add-member-top-btn');
+    if (addMemberTopBtn) addMemberTopBtn.classList.toggle('hidden', !isAdmin());
+
+    // Signed-in profile card
+    renderActiveProfileBox();
 
     // Active Member Filter dropdown
     const focusSel = document.getElementById('member-focus-select');
@@ -3372,7 +3626,7 @@
       appState.focusMemberId = 'all';
     }
     focusSel.innerHTML = `<option value="all">All Family Members (${appState.data.members.length})</option>` +
-      appState.data.members.map((m) => `<option value="${esc(m.id)}" ${appState.focusMemberId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+      appState.data.members.map((m) => `<option value="${esc(m.id)}" ${appState.focusMemberId === m.id ? 'selected' : ''}>${esc(m.name)}${currentMemberId() === m.id ? ' (You)' : ''}</option>`).join('');
 
     // Active nav button
     document.querySelectorAll('.nav-item').forEach((btn) => {
@@ -3392,6 +3646,7 @@
     else if (appState.currentView === 'needs') content.innerHTML = renderNeedsView();
     else if (appState.currentView === 'rewards') content.innerHTML = renderRewardsView();
     else if (appState.currentView === 'finances') content.innerHTML = renderFinancesView();
+    else if (appState.currentView === 'access') content.innerHTML = renderAccessView();
     else if (appState.currentView === 'network') content.innerHTML = renderNetworkView();
   }
 
