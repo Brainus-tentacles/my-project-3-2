@@ -1051,7 +1051,7 @@
 
     async function extractRawTextFromPdfBytes(bytes) {
       const raw = bytesToBinaryString(bytes);
-      const streamRegex = /stream\r?\n/g;
+      const streamRegex = /stream(?:\r\n|\n|\r)/g;
       const decodedStreams = [];
       const cmap = new Map();
 
@@ -5659,6 +5659,7 @@
             fileInput?.addEventListener('change', () => {
               const f = fileInput.files?.[0];
               if (f) handleSelectedFile(f);
+              fileInput.value = '';
             });
 
             if (dropzone) {
