@@ -196,6 +196,18 @@
       "created_at": "2026-12-12T09:21:59.581Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "16d5cee2-c767-40cf-a17c-3b3573f8ae2a",
+      "role": "agent",
+      "content": "Added profile avatar uploads for every user, with a strictly separate private avatar system for the Partner Sanctuary.\n\n### What Changed\n- **Main Profile Avatars ([app.js](file:///home/agent/workspace/app.js), [styles.css](file:///home/agent/workspace/styles.css))**:\n  - Every family member and the Household Admin can now upload, change, or remove a main profile avatar image (automatically center-cropped and compressed client-side so it works in both Local Device Mode and LAN Sync, and exports with JSON backups).\n  - Main avatar upload controls are available during **Sign Up**, in **Add / Edit Member**, by clicking the avatar in the **Sidebar**, on the **Members & Roles** profile header (`📷 Avatar`), and in **Profiles & Access** (including for the Admin profile).\n  - Main avatars render across the Sign-In screen, Sidebar, Family Scales, Members & Roles, Needs & Care, Goals & Rewards, Income & Resources, and Profiles & Access.\n\n- **Separate Partner Sanctuary Avatars ([app.js](file:///home/agent/workspace/app.js), [styles.css](file:///home/agent/workspace/styles.css))**:\n  - Partner Sanctuary avatars are stored privately inside each pair's `partnerSpaces[pairKey].avatars` and are **never** shown outside the Partner Sanctuary.\n  - Inside the Partner Sanctuary, avatars never fall back to your main profile photo—if no Sanctuary Avatar is set yet, your initials badge is shown until you upload one.\n  - Added a **🖼️ Sanctuary Avatars** button in the Partner Sanctuary header (and made each partner's Sanctuary hero & meter avatars clickable when editable) to upload or remove private Sanctuary avatars.\n  - Uploading the exact same image to both your Main Profile Avatar and Partner Sanctuary Avatar is prevented with a prompt to choose a different photo.\n  - Sanctuary avatars are displayed across the Sanctuary hero lockup, partner meters, token wallets, love notes, and pulse check-ins.\n\n- **LAN Server Payload Headroom ([server.js](file:///home/agent/workspace/server.js#L117))**:\n  - Increased `/api/state` body size limit from 5 MB to 15 MB to comfortably accommodate households with many uploaded avatars.\n\n### Preview\nYou can view the updated app here (saved a few seconds after completion):\nhttps://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "495003b7-c217-43df-ae36-925fa5b209d5",
+      "created_at": "2026-12-12T09:28:58.214Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
