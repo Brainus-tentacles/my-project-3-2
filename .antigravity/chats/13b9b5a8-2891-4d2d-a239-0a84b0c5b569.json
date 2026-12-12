@@ -244,6 +244,18 @@
       "created_at": "2026-12-12T10:19:48.103Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "afba0d15-7ccc-4579-be36-2b4bd489c24c",
+      "role": "agent",
+      "content": "I’ve added the **Daily Random Q&A** directly onto the **Partner Sanctuary** mainpage—and **yes, you can upload a PDF listing your questions!**\n\n### What Was Added\n- **Daily Random Q&A on the Partner Sanctuary Mainpage** ([app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js), [styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css)):\n  - Placed right below the Partner Sanctuary header banner so it’s immediately visible when opening the sanctuary.\n  - Draws a fresh non-repeating random question each calendar day (with a **🎲 New Question** button to reroll today’s unanswered prompt and a **📖 History** archive of past days).\n- **Instant Reveal Above Your Q&A**:\n  - As soon as your partner submits their answer, their **Question and Answer** card appears **directly above your Q&A box** (synced across LAN devices and browser tabs, while preserving any draft you’re currently typing).\n  - Before they submit, a slim waiting notice sits above your Q&A; once you submit yours, your question & answer immediately appear above theirs.\n  - When signed in as Admin, a compact **Acting as** toggle lets you preview or answer from either partner’s perspective.\n- **PDF Question List Upload & Question Bank**:\n  - Click **📄 Upload Q&A PDF** (in the hero bar or on the Daily Q&A card) to drop or select a `.pdf` (or `.txt`/`.csv`/`.md`) file.\n  - Extracts numbered, bulleted, wrapped, compressed (`FlateDecode`), and `ToUnicode` CMap PDFs privately right in the browser, then displays the extracted questions in an editable review list before importing.\n  - From the **📚 Question Bank & Settings** tab you can switch between a **shared daily question** or **individual random questions**, toggle the 24 built-in starter prompts on/off, or remove individual questions/uploaded PDFs.\n\n### View Your Updated Site\nOpen the live project here (updates a few seconds after saving):  \nhttps://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "b0540352-9e16-431f-b828-ecc217592d3f",
+      "created_at": "2026-12-12T10:27:51.753Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
