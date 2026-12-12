@@ -100,6 +100,18 @@
       "created_at": "2026-12-12T05:22:41.446Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "80fa28d9-abc8-4c8e-b62b-9406f172e91e",
+      "role": "user",
+      "content": "create an admin profile that controls all of the info aswell as personal profiles for each member to sign into and use for them to update and add to only their profile as to not alter any other members.",
+      "status": "pending",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-12T05:24:43.870Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
