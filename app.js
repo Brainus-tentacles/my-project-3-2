@@ -2059,7 +2059,7 @@
         <div class="card empty-state">
           <h3>Welcome to HearthScale</h3>
           <p>Start by adding your family members to see your Emotional, Household Fulfillment, and Income vs. Resources scales come to life.</p>
-          <button class="btn btn-primary" data-action="add-member">+ Add First Family Member</button>
+          ${isAdmin() ? `<button class="btn btn-primary" data-action="add-member">+ Add First Family Member</button>` : ''}
         </div>
       `;
     }
@@ -2198,8 +2198,8 @@
               })}
             </div>
             <div class="row-between" style="margin-top:12px;">
-              <label class="toggle-label">
-                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} />
+              <label class="toggle-label" title="${isAdmin() ? '' : 'Managed by Household Admin'}">
+                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'} />
                 <span>Include est. care labor</span>
               </label>
               <button class="btn btn-sm btn-ghost" data-goto-view="finances">Ledger →</button>
@@ -2214,7 +2214,7 @@
               <h2 class="card-title">Member-by-Member Family Scale Breakdown</h2>
               <p class="card-subtitle">Compare every member’s role, obligations, emotional give/take, household fulfillment share, rewards, and income vs. resources.</p>
             </div>
-            <button class="btn btn-sm btn-primary" data-action="add-member">+ Add Member</button>
+            ${isAdmin() ? `<button class="btn btn-sm btn-primary" data-action="add-member">+ Add Member</button>` : ''}
           </div>
           <div class="table-wrap">
             <table class="data-table">
@@ -2240,7 +2240,7 @@
                         <div class="row" style="flex-wrap:nowrap;">
                           <div class="avatar avatar-sm" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
                           <div>
-                            <div style="font-weight:700;">${esc(m.member.name)}</div>
+                            <div style="font-weight:700;">${esc(m.member.name)}${currentMemberId() === m.member.id ? ' <span class="badge badge-pine" style="margin-left:4px;">You</span>' : ''}</div>
                             <div style="font-size:0.78rem;color:var(--text-secondary);">${esc(m.member.role)}</div>
                           </div>
                         </div>
@@ -2309,16 +2309,18 @@
         <div class="card empty-state">
           <h3>No family members yet</h3>
           <p>Add everyone in your household to define roles, obligations, responsibilities, needs, chores, goals, and scales.</p>
-          <button class="btn btn-primary" data-action="add-member">+ Add Family Member</button>
+          ${isAdmin() ? `<button class="btn btn-primary" data-action="add-member">+ Add Family Member</button>` : ''}
         </div>
       `;
     }
 
     if (!appState.selectedMemberId || !getMemberById(appState.selectedMemberId)) {
-      appState.selectedMemberId = summary.metrics[0].member.id;
+      appState.selectedMemberId = currentMemberId() || summary.metrics[0].member.id;
     }
     const active = summary.metrics.find((m) => m.member.id === appState.selectedMemberId) || summary.metrics[0];
     const mem = active.member;
+    const canEdit = canEditMember(mem.id);
+    const me = currentMember();
 
     const tabs = [
       { id: 'profile', label: 'Role, Responsibilities & Obligations' },
@@ -2339,7 +2341,7 @@
                 <h3 class="card-title">Ongoing Responsibilities</h3>
                 <p class="card-subtitle">Core household duties owned by ${esc(mem.name)} (Avg consistency: ${active.respConsistency}%)</p>
               </div>
-              <button class="btn btn-sm btn-primary" data-add-resp="${esc(mem.id)}">+ Add</button>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-resp="${esc(mem.id)}">+ Add</button>` : ''}
             </div>
             ${mem.responsibilities.length === 0
               ? `<div class="empty-state">No responsibilities defined yet.</div>`
@@ -2355,11 +2357,14 @@
                         ${r.notes ? `<div class="item-meta">${esc(r.notes)}</div>` : ''}
                         <div class="row" style="margin-top:8px;">
                           <span style="font-size:0.78rem;color:var(--text-secondary);">Consistency:</span>
-                          <input type="range" min="0" max="100" step="5" value="${r.consistency}" data-resp-slider="${esc(mem.id)}|${esc(r.id)}" style="width:130px;accent-color:var(--pine);" />
+                          ${canEdit
+                            ? `<input type="range" min="0" max="100" step="5" value="${r.consistency}" data-resp-slider="${esc(mem.id)}|${esc(r.id)}" style="width:130px;accent-color:var(--pine);" />`
+                            : `<div class="meter-track" style="width:130px;"><div class="meter-fill pine" style="width:${r.consistency}%;"></div></div>`
+                          }
                           <strong class="tabular" style="font-size:0.82rem;">${r.consistency}%</strong>
                         </div>
                       </div>
-                      <button class="icon-btn" title="Remove responsibility" data-del-resp="${esc(mem.id)}|${esc(r.id)}">✕</button>
+                      ${canEdit ? `<button class="icon-btn" title="Remove responsibility" data-del-resp="${esc(mem.id)}|${esc(r.id)}">✕</button>` : ''}
                     </div>
                   `).join('')}
                 </div>`
@@ -2372,7 +2377,7 @@
                 <h3 class="card-title">Fixed Obligations</h3>
                 <p class="card-subtitle">Work, school, care & external commitments (${active.obligationHours} hrs/week)</p>
               </div>
-              <button class="btn btn-sm btn-primary" data-add-ob="${esc(mem.id)}">+ Add</button>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-ob="${esc(mem.id)}">+ Add</button>` : ''}
             </div>
             ${mem.obligations.length === 0
               ? `<div class="empty-state">No obligations listed yet.</div>`
@@ -2387,7 +2392,7 @@
                         </div>
                         ${o.notes ? `<div class="item-meta">${esc(o.notes)}</div>` : ''}
                       </div>
-                      <button class="icon-btn" title="Remove obligation" data-del-ob="${esc(mem.id)}|${esc(o.id)}">✕</button>
+                      ${canEdit ? `<button class="icon-btn" title="Remove obligation" data-del-ob="${esc(mem.id)}|${esc(o.id)}">✕</button>` : ''}
                     </div>
                   `).join('')}
                 </div>`
@@ -2405,7 +2410,7 @@
                 <h3 class="card-title">${esc(mem.name)}’s Personal Needs</h3>
                 <p class="card-subtitle">${active.needsMet} Met · ${active.needsPartial} Partially Met · ${active.needsUnmet} Unmet</p>
               </div>
-              <button class="btn btn-sm btn-primary" data-add-need-for="${esc(mem.id)}">+ Add Need</button>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-need-for="${esc(mem.id)}">+ Add Need</button>` : ''}
             </div>
             ${mem.needs.length === 0
               ? `<div class="empty-state">No needs listed yet.</div>`
@@ -2420,13 +2425,19 @@
                         </div>
                         ${n.notes ? `<div class="item-meta">${esc(n.notes)}</div>` : ''}
                         <div class="row" style="margin-top:8px;">
-                          <select class="select-input compact" style="width:auto;" data-need-status="${esc(mem.id)}|${esc(n.id)}">
-                            ${['Unmet', 'Partially Met', 'Met'].map((st) => `<option value="${st}" ${n.status === st ? 'selected' : ''}>${st}</option>`).join('')}
-                          </select>
-                          <button class="btn btn-sm btn-secondary" data-fulfill-specific="${esc(mem.id)}|${esc(n.id)}">Log Someone Fulfilling This</button>
+                          ${canEdit
+                            ? `<select class="select-input compact" style="width:auto;" data-need-status="${esc(mem.id)}|${esc(n.id)}">
+                                ${['Unmet', 'Partially Met', 'Met'].map((st) => `<option value="${st}" ${n.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                              </select>`
+                            : `<span class="badge ${n.status === 'Met' ? 'badge-sage' : n.status === 'Partially Met' ? 'badge-ochre' : 'badge-terracotta'}">${esc(n.status)}</span>`
+                          }
+                          ${(isAdmin() || currentMemberId() !== mem.id)
+                            ? `<button class="btn btn-sm btn-secondary" data-fulfill-specific="${esc(mem.id)}|${esc(n.id)}">${isAdmin() ? 'Log Someone Fulfilling This' : 'Log That I Fulfilled This'}</button>`
+                            : ''
+                          }
                         </div>
                       </div>
-                      <button class="icon-btn" title="Delete need" data-del-need="${esc(mem.id)}|${esc(n.id)}">✕</button>
+                      ${canEdit ? `<button class="icon-btn" title="Delete need" data-del-need="${esc(mem.id)}|${esc(n.id)}">✕</button>` : ''}
                     </div>
                   `).join('')}
                 </div>`
@@ -2439,7 +2450,7 @@
                 <h3 class="card-title">Fulfilling Other Members’ Needs</h3>
                 <p class="card-subtitle">Ways ${esc(mem.name)} has shown up for others (${fulfilledByMem.length} recorded)</p>
               </div>
-              <button class="btn btn-sm btn-primary" data-log-fulfill-as="${esc(mem.id)}">+ Record Care</button>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" data-log-fulfill-as="${esc(mem.id)}">+ Record Care</button>` : ''}
             </div>
             ${fulfilledByMem.length === 0
               ? `<div class="empty-state">No acts of fulfilling others’ needs recorded yet.</div>`
@@ -2454,7 +2465,7 @@
                         </div>
                         <div class="item-meta">${esc(nf.description)} · ${esc(nf.date)}</div>
                       </div>
-                      <button class="icon-btn" title="Delete entry" data-del-fulfill="${esc(nf.id)}">✕</button>
+                      ${canDeleteFulfillment(nf) ? `<button class="icon-btn" title="Delete entry" data-del-fulfill="${esc(nf.id)}">✕</button>` : ''}
                     </div>
                   `).join('')}
                 </div>`
@@ -2471,7 +2482,7 @@
               <h3 class="card-title">Chores &amp; Work Assigned to ${esc(mem.name)}</h3>
               <p class="card-subtitle">${active.choresDone} of ${active.choresTotal} completed (${active.choreRate}% weighted effort)</p>
             </div>
-            <button class="btn btn-sm btn-primary" data-add-chore-for="${esc(mem.id)}">+ Assign Work</button>
+            ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-chore-for="${esc(mem.id)}">${isAdmin() ? '+ Assign Work' : '+ Add My Task'}</button>` : ''}
           </div>
           ${memChores.length === 0
             ? `<div class="empty-state">No chores assigned yet.</div>`
@@ -2490,7 +2501,7 @@
                 <h3 class="card-title">Goals &amp; Achievements</h3>
                 <p class="card-subtitle">${active.goalsDone} achievements unlocked · ${active.goalsTotal - active.goalsDone} active</p>
               </div>
-              <button class="btn btn-sm btn-primary" data-add-goal-for="${esc(mem.id)}">+ Add Goal</button>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-goal-for="${esc(mem.id)}">+ Add Goal</button>` : ''}
             </div>
             ${memGoals.length === 0
               ? `<div class="empty-state">No goals set yet.</div>`
@@ -2517,9 +2528,11 @@
                           <div class="item-title">${esc(rw.title)}</div>
                           <div class="item-meta">${esc(rw.description || rw.category)} · <strong>${rw.costPoints} pts</strong></div>
                         </div>
-                        <button class="btn btn-sm ${canAfford ? 'btn-primary' : 'btn-secondary'}" ${canAfford ? '' : 'disabled'} data-redeem="${esc(mem.id)}|${esc(rw.id)}">
-                          ${canAfford ? 'Redeem' : `Need ${rw.costPoints - active.availablePoints}`}
-                        </button>
+                        ${canEdit ? `
+                          <button class="btn btn-sm ${canAfford ? 'btn-primary' : 'btn-secondary'}" ${canAfford ? '' : 'disabled'} data-redeem="${esc(mem.id)}|${esc(rw.id)}">
+                            ${canAfford ? 'Redeem' : `Need ${rw.costPoints - active.availablePoints}`}
+                          </button>
+                        ` : `<span class="badge badge-neutral">★ ${rw.costPoints} pts</span>`}
                       </div>
                     `;
                   }).join('')}
@@ -2553,7 +2566,7 @@
                   <h3 class="card-title">Emotional Given / Taken</h3>
                   <p class="card-subtitle">${esc(active.emotionalStatus)}</p>
                 </div>
-                <button class="btn btn-sm btn-secondary" data-log-emotional-as="${esc(mem.id)}">+ Log</button>
+                ${canEdit ? `<button class="btn btn-sm btn-secondary" data-log-emotional-as="${esc(mem.id)}">+ Log</button>` : ''}
               </div>
               <div class="scale-svg-wrap">
                 ${renderBalanceScaleSvg({
@@ -2596,7 +2609,7 @@
                   <h3 class="card-title">Income vs. Resources</h3>
                   <p class="card-subtitle">Net ${fmtSignedMoney(active.netValue)}/mo (${active.coverageRatio}%)</p>
                 </div>
-                <button class="btn btn-sm btn-secondary" data-add-fin-for="${esc(mem.id)}">+ Entry</button>
+                ${canEdit ? `<button class="btn btn-sm btn-secondary" data-add-fin-for="${esc(mem.id)}">+ Entry</button>` : ''}
               </div>
               <div class="scale-svg-wrap">
                 ${renderBalanceScaleSvg({
@@ -2619,7 +2632,7 @@
                 <h3 class="card-title">${esc(mem.name)}’s Monthly Income &amp; Resource Entries</h3>
                 <p class="card-subtitle">Income ${fmtMoney(active.incomeTotal)} vs. Resources Used ${fmtMoney(active.resourceTotal)} (Est. household labor: ${active.estLaborHoursMonthly}h ≈ ${fmtMoney(active.estLaborValue)})</p>
               </div>
-              <button class="btn btn-sm btn-primary" data-add-fin-for="${esc(mem.id)}">+ Add Line Item</button>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-fin-for="${esc(mem.id)}">+ Add Line Item</button>` : ''}
             </div>
             ${memFin.length === 0
               ? `<div class="empty-state">No financial entries recorded for ${esc(mem.name)}.</div>`
@@ -2636,7 +2649,7 @@
                       </div>
                       <div class="row">
                         <strong class="tabular" style="color:${f.type === 'income' ? 'var(--indigo)' : 'var(--terracotta)'};">${f.type === 'income' ? '+' : '-'}${fmtMoney(f.monthlyAmount)}/mo</strong>
-                        <button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button>
+                        ${canEdit ? `<button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button>` : ''}
                       </div>
                     </div>
                   `).join('')}
@@ -2655,8 +2668,11 @@
             <div class="card member-card ${m.member.id === mem.id ? 'selected' : ''}" data-select-member="${esc(m.member.id)}">
               <div class="row" style="flex-wrap:nowrap;">
                 <div class="avatar" style="background:${esc(m.member.color)};">${esc(initials(m.member.name))}</div>
-                <div style="min-width:0;">
-                  <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.member.name)}</div>
+                <div style="min-width:0;flex:1;">
+                  <div class="row" style="gap:6px;flex-wrap:nowrap;">
+                    <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.member.name)}</div>
+                    ${currentMemberId() === m.member.id ? `<span class="badge badge-pine">You</span>` : ''}
+                  </div>
                   <div style="font-size:0.78rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(m.member.role)}</div>
                 </div>
               </div>
@@ -2678,6 +2694,15 @@
           `).join('')}
         </div>
 
+        ${!canEdit && me ? `
+          <div class="readonly-banner">
+            <div>
+              🔒 <strong>Read-Only View of ${esc(mem.name)}</strong> — You are signed in as <strong>${esc(me.name)}</strong> and can only update or add information on your own profile.
+            </div>
+            <button class="btn btn-sm btn-primary" data-open-member="${esc(me.id)}">Go to My Profile</button>
+          </div>
+        ` : ''}
+
         <!-- Selected Member Header -->
         <section class="card">
           <div class="row-between">
@@ -2694,8 +2719,8 @@
               </div>
             </div>
             <div class="row">
-              <button class="btn btn-sm btn-secondary" data-edit-member="${esc(mem.id)}">Edit Member</button>
-              <button class="btn btn-sm btn-danger" data-delete-member="${esc(mem.id)}">Remove</button>
+              ${canEdit ? `<button class="btn btn-sm btn-secondary" data-edit-member="${esc(mem.id)}">${isAdmin() ? 'Edit Member' : 'Edit My Profile'}</button>` : ''}
+              ${isAdmin() ? `<button class="btn btn-sm btn-danger" data-delete-member="${esc(mem.id)}">Remove</button>` : ''}
             </div>
           </div>
 
