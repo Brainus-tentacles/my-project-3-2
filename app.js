@@ -5086,13 +5086,21 @@
       renderApp();
     });
 
-    // Auth gate events (Profile pick, back, PIN setup & login)
+    // Auth gate events (Profile pick, Sign Up, back, PIN setup & login)
     const authGate = document.getElementById('auth-gate');
     if (authGate) {
       authGate.addEventListener('click', (e) => {
+        if (e.target.closest('[data-auth-signup]')) {
+          appState.authMode = 'signup';
+          appState.authTarget = null;
+          appState.authError = '';
+          renderAuthGate();
+          return;
+        }
         const pick = e.target.closest('[data-auth-pick]');
         if (pick) {
           const val = pick.dataset.authPick;
+          appState.authMode = 'pin';
           appState.authError = '';
           if (val === 'admin') {
             appState.authTarget = { type: 'admin' };
@@ -5103,6 +5111,7 @@
           return;
         }
         if (e.target.closest('[data-auth-back]')) {
+          appState.authMode = 'pick';
           appState.authTarget = null;
           appState.authError = '';
           renderAuthGate();
@@ -5110,6 +5119,64 @@
       });
 
       authGate.addEventListener('submit', (e) => {
+        if (e.target.id === 'auth-signup-form') {
+          e.preventDefault();
+          const name = authGate.querySelector('#su-name')?.value.trim() || '';
+          const memberCategory = authGate.querySelector('#su-category')?.value === 'Child' ? 'Child' : 'Adult';
+          const memberSubcategory = authGate.querySelector('#su-subcategory')?.value || getSubcategoriesFor(memberCategory)[0];
+          const roleRaw = authGate.querySelector('#su-role')?.value.trim() || '';
+          const role = roleRaw || memberSubcategory;
+          const color = authGate.querySelector('#su-color')?.value || MEMBER_COLORS[appState.data.members.length % MEMBER_COLORS.length];
+          const partnerSelectionId = (memberCategory === 'Adult' && memberSubcategory === 'Parent / Guardian')
+            ? (authGate.querySelector('#su-partner')?.value || null)
+            : null;
+          const pin1 = authGate.querySelector('#su-pin-1')?.value || '';
+          const pin2 = authGate.querySelector('#su-pin-2')?.value || '';
+
+          if (!name) {
+            appState.authError = 'Please enter your full name.';
+            return renderAuthGate();
+          }
+          if (pin1.length < 4) {
+            appState.authError = 'PIN must be at least 4 digits or characters.';
+            return renderAuthGate();
+          }
+          if (pin1 !== pin2) {
+            appState.authError = 'PIN entries do not match. Please try again.';
+            return renderAuthGate();
+          }
+
+          const created = {
+            id: uid('m'),
+            name,
+            role,
+            memberCategory,
+            memberSubcategory,
+            ageGroup: memberCategory,
+            partnerSelectionId: null,
+            color,
+            bio: '',
+            responsibilities: [],
+            obligations: [],
+            needs: [],
+          };
+          appState.data.members.push(created);
+          setProfilePinHash({ type: 'member', memberId: created.id }, hashPin(created.id, pin1));
+
+          let mutualPartnerName = null;
+          if (isParentGuardian(created) && partnerSelectionId) {
+            const res = setMemberPartnerSelection(created, partnerSelectionId);
+            if (res.mutualUnlocked && res.partner) mutualPartnerName = res.partner.name;
+          }
+
+          persistState();
+          signInAs({ type: 'member', memberId: created.id });
+          if (mutualPartnerName) {
+            showToast(`💞 Mutual partner link confirmed with ${mutualPartnerName}! Partner Sanctuary unlocked.`);
+          }
+          return;
+        }
+
         if (e.target.id !== 'auth-pin-form') return;
         e.preventDefault();
         const target = appState.authTarget;
@@ -5194,6 +5261,116 @@
         return renderApp();
       }
 
+      if (target.dataset.partnerTab) {
+        appState.partnerTab = target.dataset.partnerTab;
+        return renderApp();
+      }
+
+      // Partner Connection controls (Adult · Parent / Guardian only)
+      if (target.dataset.savePartner) {
+        const mid = target.dataset.savePartner;
+        if (!guardMemberEdit(mid)) return;
+        const m = getMemberById(mid);
+        if (!isParentGuardian(m)) return showToast('Partner selection is only available for Adult · Parent / Guardian profiles');
+        const selVal = document.getElementById(`partner-select-${mid}`)?.value || null;
+        const res = setMemberPartnerSelection(m, selVal);
+        persistState();
+        renderApp();
+        if (res.mutualUnlocked && res.partner) {
+          showToast(`💞 Partner link confirmed with ${res.partner.name}! Private Partner Sanctuary unlocked.`);
+        } else if (res.partner) {
+          showToast(`Selected ${res.partner.name} — waiting for them to select you back`);
+        } else {
+          showToast('Partner selection cleared');
+        }
+        return;
+      }
+
+      if (target.dataset.clearPartner) {
+        const mid = target.dataset.clearPartner;
+        if (!guardMemberEdit(mid)) return;
+        const m = getMemberById(mid);
+        if (m) {
+          m.partnerSelectionId = null;
+          persistState();
+          renderApp();
+          showToast('Partner link removed');
+        }
+        return;
+      }
+
+      if (target.dataset.acceptPartner) {
+        const [mid, otherId] = target.dataset.acceptPartner.split('|');
+        if (!guardMemberEdit(mid)) return;
+        const m = getMemberById(mid);
+        const res = setMemberPartnerSelection(m, otherId);
+        persistState();
+        renderApp();
+        if (res.isMutual && res.partner) {
+          showToast(`💞 Partner link confirmed with ${res.partner.name}! Partner Sanctuary is now unlocked.`);
+        }
+        return;
+      }
+
+      // Partner Sanctuary actions (Strictly gated to mutually linked partners & Admin)
+      if (target.dataset.partnerMoment) return openPartnerMomentModal(target.dataset.partnerMoment);
+      if (target.dataset.partnerCheckin) return openPartnerCheckInModal(target.dataset.partnerCheckin);
+      if (target.dataset.partnerWish) return openPartnerWishModal(target.dataset.partnerWish);
+      if (target.dataset.partnerNote) return openPartnerNoteModal(target.dataset.partnerNote);
+
+      if (target.dataset.togglePartnerWish) {
+        const [pairKey, wid] = target.dataset.togglePartnerWish.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        const sp = ensurePartnerSpace(pairKey);
+        const w = sp.wishes.find((x) => x.id === wid);
+        if (w) {
+          if (w.status === 'Enjoyed') {
+            w.status = 'Open';
+            w.enjoyedAt = null;
+          } else {
+            w.status = 'Enjoyed';
+            w.enjoyedAt = todayIso();
+            showToast('Marked shared & enjoyed — Happiness & Love boosted!');
+          }
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+
+      if (target.dataset.delPartnerMoment) {
+        const [pairKey, id] = target.dataset.delPartnerMoment.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        const sp = ensurePartnerSpace(pairKey);
+        sp.logs = sp.logs.filter((x) => x.id !== id);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delPartnerCheckin) {
+        const [pairKey, id] = target.dataset.delPartnerCheckin.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        const sp = ensurePartnerSpace(pairKey);
+        sp.checkIns = sp.checkIns.filter((x) => x.id !== id);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delPartnerWish) {
+        const [pairKey, id] = target.dataset.delPartnerWish.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        const sp = ensurePartnerSpace(pairKey);
+        sp.wishes = sp.wishes.filter((x) => x.id !== id);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.delPartnerNote) {
+        const [pairKey, id] = target.dataset.delPartnerNote.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        const sp = ensurePartnerSpace(pairKey);
+        sp.notes = sp.notes.filter((x) => x.id !== id);
+        persistState();
+        return renderApp();
+      }
+
       // Generic actions
       const action = target.dataset.action;
       if (action === 'add-member') return openMemberModal();
@@ -5212,6 +5389,7 @@
         if (!guardAdmin('removing family members')) return;
         const m = getMemberById(target.dataset.deleteMember);
         if (!m || !confirm(`Remove ${m.name} and their associated entries?`)) return;
+        clearStalePartnerReferences(m.id);
         appState.data.members = appState.data.members.filter((x) => x.id !== m.id);
         appState.data.chores = appState.data.chores.filter((c) => c.assignedTo !== m.id);
         appState.data.goals = appState.data.goals.filter((g) => g.memberId !== m.id);
@@ -5466,6 +5644,14 @@
     // Delegated changes (sliders, selects, checkboxes, file import)
     content.addEventListener('change', (e) => {
       const t = e.target;
+
+      if (t.id === 'partner-pair-select') {
+        if (canAccessPairKey(t.value)) {
+          appState.selectedPartnerPairKey = t.value;
+          renderApp();
+        }
+        return;
+      }
 
       if (t.hasAttribute('data-toggle-labor')) {
         if (!guardAdmin('changing household value settings')) {
