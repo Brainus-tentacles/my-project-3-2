@@ -1636,27 +1636,31 @@
       if (!guardAdmin('adding family members')) return;
     }
     const defaultColor = existingMember?.color || MEMBER_COLORS[appState.data.members.length % MEMBER_COLORS.length];
+    const initCat = existingMember?.memberCategory || 'Adult';
+    const initSub = existingMember?.memberSubcategory || getSubcategoriesFor(initCat)[0];
+    const initPartnerId = existingMember?.partnerSelectionId || '';
 
     openModal(
       isEdit ? `Edit ${existingMember.name}` : 'Add Family Member',
       `
         <form id="member-form" class="form-grid">
-          <div class="form-row-2">
-            <div class="field">
-              <label for="mf-name">Full Name</label>
-              <input id="mf-name" class="input" required value="${esc(existingMember?.name || '')}" placeholder="e.g., Alex Anderson" />
-            </div>
-            <div class="field">
-              <label for="mf-age">Age Group</label>
-              <select id="mf-age" class="select-input">
-                ${['Adult', 'Teen', 'Child', 'Elder'].map((g) => `<option value="${g}" ${(existingMember?.ageGroup || 'Adult') === g ? 'selected' : ''}>${g}</option>`).join('')}
-              </select>
-            </div>
+          <div class="field">
+            <label for="mf-name">Full Name</label>
+            <input id="mf-name" class="input" required value="${esc(existingMember?.name || '')}" placeholder="e.g., Alex Anderson" />
           </div>
+
+          ${renderCategoryPickerHtml({
+            prefix: 'mf',
+            selectedCategory: initCat,
+            selectedSubcategory: initSub,
+            selectedPartnerId: initPartnerId,
+            excludeMemberId: existingMember?.id || null,
+          })}
+
           <div class="form-row-2">
             <div class="field">
-              <label for="mf-role">Family Role</label>
-              <input id="mf-role" class="input" required value="${esc(existingMember?.role || '')}" placeholder="e.g., Parent, Older Sibling, Caregiver" />
+              <label for="mf-role">Family Role / Title</label>
+              <input id="mf-role" class="input" value="${esc(existingMember?.role || '')}" placeholder="Defaults to subcategory if left blank" />
             </div>
             <div class="field">
               <label for="mf-color">Badge Color</label>
@@ -1666,7 +1670,7 @@
             </div>
           </div>
           <div class="field">
-            <label for="mf-bio">Role Description & Context</label>
+            <label for="mf-bio">Role Description &amp; Context</label>
             <textarea id="mf-bio" class="textarea" placeholder="Key ways this person contributes, daily context, or notes...">${esc(existingMember?.bio || '')}</textarea>
           </div>
           ${!isEdit ? `
@@ -1682,23 +1686,45 @@
         </form>
       `,
       (body) => {
+        wireCategoryPicker(body, 'mf');
+
         body.querySelector('#member-form').addEventListener('submit', (e) => {
           e.preventDefault();
           const name = body.querySelector('#mf-name').value.trim();
-          const role = body.querySelector('#mf-role').value.trim();
-          const ageGroup = body.querySelector('#mf-age').value;
+          const memberCategory = body.querySelector('#mf-category').value === 'Child' ? 'Child' : 'Adult';
+          const memberSubcategory = body.querySelector('#mf-subcategory').value || getSubcategoriesFor(memberCategory)[0];
+          const roleRaw = body.querySelector('#mf-role').value.trim();
+          const role = roleRaw || memberSubcategory;
           const color = body.querySelector('#mf-color').value;
           const bio = body.querySelector('#mf-bio').value.trim();
-          if (!name || !role) return;
+          const partnerSelectionId = (memberCategory === 'Adult' && memberSubcategory === 'Parent / Guardian')
+            ? (body.querySelector('#mf-partner')?.value || null)
+            : null;
+          if (!name) return;
+
+          let unlockedPartnerName = null;
 
           if (isEdit) {
             if (!guardMemberEdit(existingMember.id)) return;
             existingMember.name = name;
             existingMember.role = role;
-            existingMember.ageGroup = ageGroup;
+            existingMember.memberCategory = memberCategory;
+            existingMember.memberSubcategory = memberSubcategory;
+            existingMember.ageGroup = memberCategory;
             existingMember.color = color;
             existingMember.bio = bio;
-            showToast(`Updated ${name}`);
+            if (!isParentGuardian(existingMember)) {
+              existingMember.partnerSelectionId = null;
+              clearStalePartnerReferences(existingMember.id);
+            } else {
+              const res = setMemberPartnerSelection(existingMember, partnerSelectionId);
+              if (res.mutualUnlocked && res.partner) unlockedPartnerName = res.partner.name;
+            }
+            if (unlockedPartnerName) {
+              showToast(`💞 Partner link confirmed with ${unlockedPartnerName}! Partner Sanctuary unlocked.`);
+            } else {
+              showToast(`Updated ${name}`);
+            }
           } else {
             if (!guardAdmin('adding family members')) return;
             const initialPin = body.querySelector('#mf-pin')?.value || '';
@@ -1710,7 +1736,10 @@
               id: uid('m'),
               name,
               role,
-              ageGroup,
+              memberCategory,
+              memberSubcategory,
+              ageGroup: memberCategory,
+              partnerSelectionId: null,
               color,
               bio,
               responsibilities: [],
@@ -1718,11 +1747,19 @@
               needs: [],
             };
             appState.data.members.push(created);
+            if (isParentGuardian(created) && partnerSelectionId) {
+              const res = setMemberPartnerSelection(created, partnerSelectionId);
+              if (res.mutualUnlocked && res.partner) unlockedPartnerName = res.partner.name;
+            }
             if (initialPin) {
               setProfilePinHash({ type: 'member', memberId: created.id }, hashPin(created.id, initialPin));
             }
             appState.selectedMemberId = created.id;
-            showToast(`Added ${name} to the family`);
+            if (unlockedPartnerName) {
+              showToast(`Added ${name} & unlocked Partner Sanctuary with ${unlockedPartnerName}!`);
+            } else {
+              showToast(`Added ${name} to the family`);
+            }
           }
           persistState();
           closeModal();
