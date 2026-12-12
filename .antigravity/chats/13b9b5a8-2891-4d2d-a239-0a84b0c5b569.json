@@ -256,6 +256,18 @@
       "created_at": "2026-12-12T10:27:51.753Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "7973b2b9-5e70-498a-a01a-6e2e58ac0a95",
+      "role": "user",
+      "content": "change the q&a list uploader to allow for .doc,.docx,and .txt",
+      "status": "pending",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-12T10:35:23.596Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
