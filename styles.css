@@ -2537,6 +2537,100 @@ table.data-table tbody tr:hover {
   }
 }
 
+/* Cloud Sync, APK Download & Family Invite */
+#sync-status-card {
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+#sync-status-card:hover {
+  opacity: 0.92;
+}
+
+.auth-cloud-strip {
+  margin-top: 18px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.apk-share-card {
+  position: relative;
+  overflow: hidden;
+  border-color: #c8ded9;
+  background: linear-gradient(180deg, #ffffff 0%, #f5faf8 100%);
+}
+
+.apk-share-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--pine), var(--indigo), var(--ochre));
+}
+
+.apk-box {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+}
+
+.cloud-invite-strip {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--pine-soft);
+  border: 1px solid #bfded7;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cloud-connected-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: #edf7f3;
+  border: 1px solid #b9dfd2;
+}
+
+.cloud-guide-details {
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  background: #faf8f3;
+  border: 1px solid var(--border-light);
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+}
+
+.cloud-guide-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--pine);
+}
+
+.cloud-guide-steps {
+  margin: 10px 0 2px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.45;
+}
+
 /* Mobile Responsive */
 .mobile-only {
   display: none;

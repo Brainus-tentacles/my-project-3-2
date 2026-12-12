@@ -9404,54 +9404,148 @@
      ========================= */
 
   function renderNetworkView() {
+    const isCloud = appState.networkMode === 'cloud' && Boolean(appState.cloudConfig);
     const isLan = appState.networkMode === 'lan';
     const lanUrls = appState.networkInfo?.lanUrls || [];
+    const cfg = appState.cloudConfig || loadCloudConfig();
+    const syncCode = cfg ? encodeCloudSyncCode(cfg) : '';
+    const inviteUrl = cfg ? buildCloudInviteUrl(cfg) : LIVE_WEB_APP_URL;
 
     return `
       <div class="stack">
+        <!-- Download Android APK & Share with Family -->
+        <section class="card apk-share-card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">📲 Android APK &amp; Family App Install</h2>
+              <p class="card-subtitle">Share HearthScale with every family member so everyone can install it on their phone and sync live anywhere.</p>
+            </div>
+            <span class="badge ${isCloud ? 'badge-sage' : 'badge-ochre'}">${isCloud ? '● Cloud Live Sync Ready' : '● Setup Cloud Sync Below'}</span>
+          </div>
+
+          <div class="grid grid-2" style="gap:14px;">
+            <div class="apk-box">
+              <div style="font-weight:700;font-size:0.95rem;color:var(--pine);">🤖 Android App (.apk Direct Download)</div>
+              <p style="margin:6px 0 12px;font-size:0.83rem;color:var(--text-secondary);">
+                Automatically compiled via GitHub Actions on every update. Send this link to any Android phone to download &amp; install <strong>HearthScale.apk</strong>:
+              </p>
+              <div class="lan-url-row" style="margin-bottom:10px;">
+                <div class="lan-url-text" style="font-size:0.78rem;">${esc(APK_DOWNLOAD_URL)}</div>
+                <button type="button" class="btn btn-sm btn-secondary" data-copy-text="${esc(APK_DOWNLOAD_URL)}">Copy</button>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <a href="${esc(APK_DOWNLOAD_URL)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary advice-cta-btn">⬇ Download HearthScale.apk</a>
+                <a href="${esc(GITHUB_RELEASES_URL)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary advice-cta-btn">View Releases ↗</a>
+              </div>
+            </div>
+
+            <div class="apk-box">
+              <div style="font-weight:700;font-size:0.95rem;color:var(--indigo);">📱 Instant Install App (Android &amp; iPhone PWA)</div>
+              <p style="margin:6px 0 12px;font-size:0.83rem;color:var(--text-secondary);">
+                Works immediately with no sideloading — installs onto any Android or iPhone home screen as a full-screen app.
+              </p>
+              <div class="lan-url-row" style="margin-bottom:10px;">
+                <div class="lan-url-text" style="font-size:0.78rem;">${esc(inviteUrl)}</div>
+                <button type="button" class="btn btn-sm btn-secondary" data-copy-text="${esc(inviteUrl)}">${isCloud ? 'Copy Invite Link' : 'Copy Link'}</button>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" data-pwa-install>📲 ${appState.deferredInstallPrompt ? 'Install HearthScale Now' : 'How to Install on Phone'}</button>
+                ${isCloud ? `<button type="button" class="btn btn-secondary" data-copy-text="${esc(syncCode)}">📋 Copy Family Sync Code</button>` : ''}
+              </div>
+            </div>
+          </div>
+
+          ${isCloud ? `
+            <div class="cloud-invite-strip">
+              <div style="flex:1;min-width:220px;">
+                <div style="font-weight:700;font-size:0.86rem;color:var(--pine);">🔑 Family Sync Code (for Android APK users)</div>
+                <div style="font-size:0.79rem;color:var(--text-secondary);margin-top:2px;">
+                  After installing the APK, family members tap <strong>☁️ Join Family Cloud Sync</strong> on the Sign-In screen and paste this code:
+                </div>
+                <div class="code-box" style="margin-top:8px;font-size:0.76rem;word-break:break-all;">${esc(syncCode)}</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" data-copy-text="${esc(syncCode)}">Copy Sync Code</button>
+            </div>
+          ` : ''}
+        </section>
+
         <div class="grid grid-2">
+          <!-- Cloud Sync Configuration (Firebase Realtime Database) -->
           <section class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Local Network (LAN) Status</h2>
-                <p class="card-subtitle">Share HearthScale across phones, tablets & laptops on your home Wi-Fi with zero cloud accounts.</p>
+                <h2 class="card-title">☁️ Family Cloud Sync (Wi-Fi &amp; Cellular)</h2>
+                <p class="card-subtitle">Sync chores, scales, profiles, Daily Q&amp;As, and Partner Sanctuary photos live across all family phones anywhere.</p>
               </div>
-              <span class="badge ${isLan ? 'badge-sage' : 'badge-ochre'}">${isLan ? '● LAN Server Active' : '● Browser Standalone'}</span>
+              <span class="badge ${isCloud ? (appState.cloudStatus === 'error' ? 'badge-terracotta' : 'badge-sage') : 'badge-neutral'}">
+                ${isCloud ? (appState.cloudStatus === 'error' ? '⚠ Reconnecting' : '● Cloud Live Sync') : 'Not Connected'}
+              </span>
             </div>
 
-            ${isLan ? `
-              <div class="stack" style="gap:10px;">
-                <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
-                  Connected to your local network server on <strong>${esc(appState.networkInfo?.hostname || 'localhost')}</strong>.
-                  All changes sync in real time to <strong>${Math.max(1, appState.networkInfo?.connectedDevices || 1)}</strong> connected device(s) and save to <code>data/family-state.json</code>.
-                </p>
-                ${lanUrls.length > 0 ? lanUrls.map((u) => `
-                  <div class="lan-url-row">
-                    <div>
-                      <div style="font-size:0.74rem;color:var(--text-secondary);">Open on any device on your Wi-Fi (${esc(u.interface)})</div>
-                      <div class="lan-url-text">${esc(u.url)}</div>
-                    </div>
-                    <button class="btn btn-sm btn-primary" data-copy-text="${esc(u.url)}">Copy URL</button>
+            ${appState.cloudError ? `<div class="qa-parse-status warn" style="margin-bottom:12px;">⚠️ ${esc(appState.cloudError)}</div>` : ''}
+
+            ${isCloud ? `
+              <div class="cloud-connected-box">
+                <div style="font-size:0.86rem;">
+                  <div><strong>Database:</strong> <code>${esc(cfg.dbUrl)}</code></div>
+                  <div style="margin-top:4px;"><strong>Household Room:</strong> <code>${esc(cfg.roomKey)}</code></div>
+                  <div style="margin-top:4px;font-size:0.78rem;color:var(--text-secondary);">
+                    ${appState.cloudLastSyncedAt ? `Last synced at ${esc(fmtShortTime(appState.cloudLastSyncedAt))}` : 'Live stream active'}
                   </div>
-                `).join('') : `
-                  <div class="lan-url-row">
-                    <div class="lan-url-text">${esc(appState.networkInfo?.localUrl || 'http://localhost:3000')}</div>
-                    <button class="btn btn-sm btn-primary" data-copy-text="${esc(appState.networkInfo?.localUrl || 'http://localhost:3000')}">Copy URL</button>
+                </div>
+                <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-primary" data-cloud-sync-now>↻ Sync Now</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-copy-text="${esc(syncCode)}">📋 Copy Sync Code</button>
+                  <button type="button" class="btn btn-sm btn-ghost" data-cloud-disconnect>Disconnect</button>
+                </div>
+              </div>
+            ` : ''}
+
+            <form id="cloud-sync-form" class="form-grid" style="margin-top:${isCloud ? '14px' : '0'};">
+              <div class="field">
+                <label for="cloud-quick-code">Quick Join — Paste Family Sync Code (HS-SYNC:…)</label>
+                <div class="row" style="gap:8px;flex-wrap:nowrap;">
+                  <input id="cloud-quick-code" class="input" placeholder="Paste code from family member to join instantly…" />
+                  <button type="button" class="btn btn-secondary" data-cloud-join-code style="white-space:nowrap;">Join</button>
+                </div>
+              </div>
+
+              <div class="nav-divider" style="background:var(--border-light);margin:2px 0;"></div>
+
+              <div class="field">
+                <label for="cloud-db-url">Firebase Realtime Database URL</label>
+                <input id="cloud-db-url" class="input" placeholder="https://your-project-default-rtdb.firebaseio.com" value="${esc(cfg?.dbUrl || '')}" />
+              </div>
+
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="cloud-room-key">Private Household Room Code</label>
+                  <div class="row" style="gap:6px;flex-wrap:nowrap;">
+                    <input id="cloud-room-key" class="input" placeholder="e.g. anderson-sorrell-8f2k" value="${esc(cfg?.roomKey || generateRoomKey())}" />
+                    <button type="button" class="btn btn-sm btn-secondary" data-cloud-gen-room title="Generate random room code">🎲</button>
                   </div>
-                `}
+                </div>
+                <div class="field">
+                  <label for="cloud-auth-token">Auth Token (Optional)</label>
+                  <input id="cloud-auth-token" class="input" placeholder="Leave blank if using rules" value="${esc(cfg?.authToken || '')}" />
+                </div>
               </div>
-            ` : `
-              <div class="stack" style="gap:12px;">
-                <p style="margin:0;font-size:0.9rem;color:var(--text-secondary);">
-                  You are currently viewing HearthScale in <strong>Local Device Mode</strong> (changes save automatically in your browser).
-                  To sync live across all family phones, tablets, and laptops on your home Wi-Fi, run the built-in zero-dependency LAN server on any computer at home:
-                </p>
-                <div class="code-box">npm start</div>
-                <p style="margin:0;font-size:0.84rem;color:var(--text-muted);">
-                  The server prints your household’s local Wi-Fi address (e.g., <code>http://192.168.1.42:3000</code>). Every family member opens that link in their browser — no accounts, no cloud, 100% private on your local network.
-                </p>
+
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <button type="submit" class="btn btn-primary" id="cloud-connect-btn">☁️ ${isCloud ? 'Update & Reconnect Cloud Sync' : 'Connect Family Cloud Sync'}</button>
               </div>
-            `}
+            </form>
+
+            <details class="cloud-guide-details">
+              <summary>📖 60-Second Free Firebase Setup Guide</summary>
+              <ol class="cloud-guide-steps">
+                <li>Go to <a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer" class="advice-inline-link">console.firebase.google.com</a> and click <strong>Create a project</strong> (free Spark plan — no credit card required).</li>
+                <li>In the left sidebar, open <strong>Build → Realtime Database</strong> and click <strong>Create Database</strong>.</li>
+                <li>Choose your region and start in <strong>Test mode</strong> (or set rules to allow read/write under <code>/hearthscale/YOUR_ROOM_CODE</code>).</li>
+                <li>Copy your database URL (looks like <code>https://your-app-default-rtdb.firebaseio.com</code>), paste it above, and click <strong>Connect Family Cloud Sync</strong>.</li>
+                <li>Send your family the <strong>APK Download Link</strong> + your <strong>Family Sync Code</strong> (or 1-Tap Invite Link) above — everyone syncs live on Wi-Fi and cellular!</li>
+              </ol>
+            </details>
           </section>
 
           <section class="card">
@@ -9504,6 +9598,28 @@
                 </div>
               </div>
             `}
+
+            <div class="nav-divider" style="background:var(--border-light);margin:18px 0 12px;"></div>
+            <div>
+              <div class="row-between" style="margin-bottom:6px;">
+                <strong style="font-size:0.88rem;">📡 Optional Home Wi-Fi LAN Server</strong>
+                <span class="badge ${isLan ? 'badge-sage' : 'badge-neutral'}">${isLan ? '● LAN Active' : 'Standby'}</span>
+              </div>
+              ${isLan ? `
+                <div class="stack" style="gap:8px;">
+                  ${lanUrls.map((u) => `
+                    <div class="lan-url-row">
+                      <div class="lan-url-text">${esc(u.url)}</div>
+                      <button class="btn btn-sm btn-primary" data-copy-text="${esc(u.url)}">Copy</button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <p style="margin:0;font-size:0.8rem;color:var(--text-muted);">
+                  Prefer zero-cloud home Wi-Fi sync? Run <code>npm start</code> on a home computer and open its printed Wi-Fi URL.
+                </p>
+              `}
+            </div>
           </section>
         </div>
       </div>
@@ -9523,7 +9639,7 @@
     finances: { title: 'Income & Resources Scale', subtitle: 'Compare monthly income brought in against resources used by each member' },
     partners: { title: 'Partner Sanctuary', subtitle: 'Private space for mutually linked partners & Admin — nurturing intimacy, trust, happiness, and love' },
     access: { title: 'Profiles & Access', subtitle: 'Admin controls, personal member profiles, and sign-in PIN security' },
-    network: { title: 'Local Network & Data', subtitle: 'Connect family devices over home Wi-Fi, export backups, and configure household settings' },
+    network: { title: 'Cloud Sync, APK & App', subtitle: 'Download the Android APK, install on phones, connect live Cloud Sync, and manage household backups' },
   };
 
   function renderActiveProfileBox() {
@@ -9717,6 +9833,10 @@
     const authGate = document.getElementById('auth-gate');
     if (authGate) {
       authGate.addEventListener('click', (e) => {
+        if (e.target.closest('[data-auth-join-cloud]')) {
+          openJoinCloudSyncModal();
+          return;
+        }
         if (e.target.closest('[data-auth-signup]')) {
           appState.authMode = 'signup';
           appState.authTarget = null;
@@ -9853,6 +9973,11 @@
         if (e.target.closest('[data-sidebar-signout]')) return signOut();
       });
     }
+
+    // Sidebar sync pill shortcut -> Cloud Sync & App
+    document.getElementById('sync-status-card')?.addEventListener('click', () => {
+      switchView('network');
+    });
 
     // Topbar buttons
     document.getElementById('add-member-top-btn').addEventListener('click', () => openMemberModal());
@@ -10386,10 +10511,70 @@
         return;
       }
 
-      // Network / Settings actions
+      // Network / Cloud Sync / APK / Settings actions
+      if (target.hasAttribute('data-pwa-install')) {
+        if (appState.deferredInstallPrompt) {
+          appState.deferredInstallPrompt.prompt();
+          appState.deferredInstallPrompt.userChoice.then(() => {
+            appState.deferredInstallPrompt = null;
+            renderApp();
+          }).catch(() => {});
+        } else {
+          openModal(
+            '📲 Install HearthScale on Your Phone',
+            `
+              <div class="stack" style="gap:12px;font-size:0.9rem;">
+                <div><strong>Android (Chrome):</strong> Tap the <strong>⋮</strong> menu in the top-right corner → tap <strong>Add to Home screen</strong> or <strong>Install app</strong> — or download the native <strong>HearthScale.apk</strong> directly from the button on this page.</div>
+                <div><strong>iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> icon (square with arrow) → scroll down and tap <strong>Add to Home Screen</strong> → tap <strong>Add</strong>.</div>
+                <div class="form-actions">
+                  <button type="button" class="btn btn-primary" data-close-modal>Got It</button>
+                </div>
+              </div>
+            `
+          );
+        }
+        return;
+      }
+      if (target.hasAttribute('data-cloud-gen-room')) {
+        const roomInput = document.getElementById('cloud-room-key');
+        if (roomInput) roomInput.value = generateRoomKey();
+        return;
+      }
+      if (target.hasAttribute('data-cloud-join-code')) {
+        const codeInput = document.getElementById('cloud-quick-code');
+        const parsed = decodeCloudSyncCode(codeInput?.value || '');
+        if (!parsed) {
+          showToast('⚠️ Invalid Family Sync Code — paste the full HS-SYNC:… code or invite link');
+          return;
+        }
+        connectToCloudSync(parsed, { pushIfEmpty: true }).catch((err) => {
+          showToast(`⚠️ ${err?.message || 'Could not connect to Cloud Sync'}`);
+        });
+        return;
+      }
+      if (target.hasAttribute('data-cloud-sync-now')) {
+        if (!appState.cloudConfig) return;
+        cloudFetchSnapshot(appState.cloudConfig)
+          .then(async (snap) => {
+            if (snap && snap.state && snap.updatedAt && (!appState.data.updatedAt || snap.updatedAt > appState.data.updatedAt)) {
+              applyRemoteCloudPayload(snap, false);
+            } else {
+              await cloudPushSnapshot(appState.cloudConfig, appState.data);
+              showToast('☁️ Cloud Sync is up to date');
+            }
+            renderApp();
+          })
+          .catch((err) => showToast(`⚠️ ${err?.message || 'Sync check failed'}`));
+        return;
+      }
+      if (target.hasAttribute('data-cloud-disconnect')) {
+        if (!confirm('Disconnect this device from Family Cloud Sync? Your local data will stay on this device.')) return;
+        disconnectFromCloudSync();
+        return;
+      }
       if (target.dataset.copyText) {
         navigator.clipboard?.writeText(target.dataset.copyText);
-        showToast('Copied LAN URL to clipboard');
+        showToast('Copied to clipboard!');
         return;
       }
       if (target.hasAttribute('data-save-settings')) {
@@ -10543,8 +10728,27 @@
       }
     });
 
-    // Delegated form submissions (Daily Random Q&A)
+    // Delegated form submissions (Daily Random Q&A + Cloud Sync)
     content.addEventListener('submit', (e) => {
+      if (e.target.id === 'cloud-sync-form') {
+        e.preventDefault();
+        const dbUrl = document.getElementById('cloud-db-url')?.value.trim() || '';
+        const roomKey = document.getElementById('cloud-room-key')?.value.trim() || '';
+        const authToken = document.getElementById('cloud-auth-token')?.value.trim() || '';
+        const btn = document.getElementById('cloud-connect-btn');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Connecting…';
+        }
+        connectToCloudSync({ dbUrl, roomKey, authToken }, { pushIfEmpty: true }).catch((err) => {
+          appState.cloudStatus = 'error';
+          appState.cloudError = err?.message || 'Could not connect to Firebase Realtime Database';
+          renderApp();
+          showToast(`⚠️ ${appState.cloudError}`);
+        });
+        return;
+      }
+
       const form = e.target.closest('[data-qa-submit-form]');
       if (!form) return;
       e.preventDefault();
@@ -10589,6 +10793,16 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      appState.deferredInstallPrompt = e;
+      if (appState.currentView === 'network') renderApp();
+    });
+
+    if ('serviceWorker' in navigator && /^https?:$/i.test(window.location.protocol) && !window.Capacitor) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
     bindGlobalEvents();
     initSyncAndData();
   });
