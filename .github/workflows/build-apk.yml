@@ -1,0 +1,119 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '.antigravity/**'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Compile & Release HearthScale.apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web bundle (www/)
+        run: npm run build:web
+
+      - name: Install Capacitor Android toolchain
+        run: npm install --no-save @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0
+
+      - name: Generate & configure Android project
+        run: |
+          rm -rf android
+          npx cap add android
+          node scripts/configure-android.js
+          npx cap sync android
+
+      - name: Compile Android Release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Align & Sign HearthScale.apk
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS_DIR"
+
+          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="HearthScale-aligned.apk"
+          SIGNED_APK="HearthScale.apk"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
+            KS_PASS="${ANDROID_KEYSTORE_PASS:-hearthscale123}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-hearthscale}"
+            KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+          else
+            KS_PASS="hearthscale-release-key"
+            KEY_ALIAS="hearthscale"
+            KEY_PASS="$KS_PASS"
+            keytool -genkeypair -v \
+              -keystore release.keystore \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=HearthScale Family, OU=Family, O=HearthScale, L=Home, S=Home, C=US"
+          fi
+
+          "$BUILD_TOOLS_DIR/zipalign" -p -f -v 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$SIGNED_APK"
+          ls -lh "$SIGNED_APK"
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HearthScale-APK
+          path: HearthScale.apk
+          retention-days: 30
+
+      - name: Publish HearthScale.apk to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: HearthScale Android App (Latest)
+          make_latest: true
+          body: |
+            ## HearthScale Android APK
+
+            Download **HearthScale.apk** below to install HearthScale on Android phones.
+
+            ### How to Connect Your Family Live Across Phones
+            1. Install **HearthScale.apk** (allow *Install unknown apps* when prompted by Android).
+            2. On the Sign-In screen, tap **☁️ Join Family Cloud Sync** and paste the **Family Sync Code** (`HS-SYNC:...`) shared from **Cloud Sync & App**.
+            3. Everyone’s profiles, scales, chores, Partner Sanctuary, and Daily Random Q&A will stay synced live over Wi-Fi and cellular!
+          files: |
+            HearthScale.apk

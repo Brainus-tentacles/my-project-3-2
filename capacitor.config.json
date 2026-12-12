@@ -1,0 +1,13 @@
+{
+  "appId": "com.hearthscale.family",
+  "appName": "HearthScale",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#F7F5F0"
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}
