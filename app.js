@@ -2556,6 +2556,7 @@
 
   function openQuickLogModal() {
     const ownSuffix = isAdmin() ? '' : ' (My Profile)';
+    const hasPartnerAccess = canAccessPartnerSpace();
     openModal(
       isAdmin() ? 'Quick Log Action' : `Quick Log — ${getMemberName(currentMemberId())}`,
       `
@@ -2566,6 +2567,9 @@
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="need">🌱 Add Personal Need${ownSuffix}</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="goal">🎯 Add Goal / Achievement${ownSuffix}</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="finance">💰 Log Income / Resource${ownSuffix}</button>
+          ${hasPartnerAccess ? `
+            <button class="btn btn-rose" style="justify-content:flex-start;padding:14px;grid-column:1 / -1;" data-quick="partner-moment">💞 Log Private Partner Intimacy &amp; Connection (Sanctuary)</button>
+          ` : ''}
         </div>
       `,
       (body) => {
@@ -2580,6 +2584,376 @@
           else if (act === 'need') openNeedModal();
           else if (act === 'goal') openGoalModal();
           else if (act === 'finance') openFinanceModal();
+          else if (act === 'partner-moment') {
+            const pairs = getAccessiblePartnerPairs();
+            const targetKey = (appState.selectedPartnerPairKey && canAccessPairKey(appState.selectedPartnerPairKey))
+              ? appState.selectedPartnerPairKey
+              : pairs[0]?.pairKey;
+            if (targetKey) openPartnerMomentModal(targetKey);
+          }
+        });
+      }
+    );
+  }
+
+  /* =========================
+     Partner Sanctuary Modals (Mutually Linked Partners & Admin Only)
+     ========================= */
+
+  function getPairObjByKey(pairKey) {
+    return getAccessiblePartnerPairs().find((p) => p.pairKey === pairKey) || null;
+  }
+
+  function openPartnerCheckInModal(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const [mA, mB] = pair.members;
+    const meId = currentMemberId();
+    const defaultMemberId = (!isAdmin() && meId) ? meId : mA.id;
+
+    openModal(
+      'Private Trust, Happiness & Love Check-In',
+      `
+        <form id="partner-checkin-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pci-member">Partner Checking In</label>
+              ${isAdmin()
+                ? `<select id="pci-member" class="select-input">
+                    <option value="${esc(mA.id)}" ${defaultMemberId === mA.id ? 'selected' : ''}>${esc(mA.name)}</option>
+                    <option value="${esc(mB.id)}" ${defaultMemberId === mB.id ? 'selected' : ''}>${esc(mB.name)}</option>
+                  </select>`
+                : `<input type="hidden" id="pci-member" value="${esc(defaultMemberId)}" />
+                   <div class="input" style="background:var(--bg-subtle);font-weight:600;">${esc(getMemberName(defaultMemberId))}</div>`
+              }
+            </div>
+            <div class="field">
+              <label for="pci-date">Date</label>
+              <input id="pci-date" type="date" class="input" value="${todayIso()}" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="pci-trust">Trust &amp; Emotional Safety: <strong id="pci-trust-val">8</strong>/10</label>
+            <input id="pci-trust" type="range" min="1" max="10" value="8" style="width:100%;accent-color:var(--indigo);" />
+          </div>
+          <div class="field">
+            <label for="pci-happiness">Overall Happiness Together: <strong id="pci-happiness-val">8</strong>/10</label>
+            <input id="pci-happiness" type="range" min="1" max="10" value="8" style="width:100%;accent-color:var(--ochre);" />
+          </div>
+          <div class="field">
+            <label for="pci-love">Love &amp; Closeness: <strong id="pci-love-val">9</strong>/10</label>
+            <input id="pci-love" type="range" min="1" max="10" value="9" style="width:100%;accent-color:var(--rose);" />
+          </div>
+          <div class="field">
+            <label for="pci-intimacy">Intimate &amp; Sexual Fulfillment: <strong id="pci-intimacy-val">8</strong>/10</label>
+            <input id="pci-intimacy" type="range" min="1" max="10" value="8" style="width:100%;accent-color:var(--plum);" />
+          </div>
+
+          <div class="field">
+            <label for="pci-note">What would help you feel most loved, desired, or connected this week?</label>
+            <textarea id="pci-note" class="textarea" placeholder="Share a desire, boundary, appreciation, or romantic idea privately with your partner..."></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose">Save Private Check-In</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        for (const key of ['trust', 'happiness', 'love', 'intimacy']) {
+          const inp = body.querySelector(`#pci-${key}`);
+          const out = body.querySelector(`#pci-${key}-val`);
+          if (inp && out) inp.addEventListener('input', () => { out.textContent = inp.value; });
+        }
+        body.querySelector('#partner-checkin-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          const memberId = isAdmin() ? body.querySelector('#pci-member').value : currentMemberId();
+          const space = ensurePartnerSpace(pairKey);
+          space.checkIns.unshift({
+            id: uid('pci'),
+            memberId,
+            date: body.querySelector('#pci-date').value || todayIso(),
+            trust: Number(body.querySelector('#pci-trust').value) || 8,
+            happiness: Number(body.querySelector('#pci-happiness').value) || 8,
+            love: Number(body.querySelector('#pci-love').value) || 8,
+            intimacy: Number(body.querySelector('#pci-intimacy').value) || 8,
+            note: body.querySelector('#pci-note').value.trim(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Saved private check-in — Trust, Happiness & Love updated');
+        });
+      }
+    );
+  }
+
+  function openPartnerMomentModal(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const [mA, mB] = pair.members;
+
+    openModal(
+      'Log Intimate & Romantic Moment',
+      `
+        <form id="partner-moment-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pm-cat">Connection Type</label>
+              <select id="pm-cat" class="select-input">
+                <option value="Physical Intimacy">Physical Intimacy</option>
+                <option value="Romantic Date Night">Romantic Date Night</option>
+                <option value="Affection & Touch">Affection &amp; Touch</option>
+                <option value="Sensual Care & Relaxation">Sensual Care &amp; Relaxation</option>
+                <option value="Deep Trust Conversation">Deep Trust Conversation</option>
+                <option value="Playful Adventure">Playful Adventure</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pm-init">Initiated By</label>
+              <select id="pm-init" class="select-input">
+                <option value="mutual">Mutual / Both Partners</option>
+                <option value="${esc(mA.id)}">${esc(mA.name)}</option>
+                <option value="${esc(mB.id)}">${esc(mB.name)}</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pm-title">Title / Highlight</label>
+              <input id="pm-title" class="input" required placeholder="e.g., Unhurried evening together, Candlelit date night" />
+            </div>
+            <div class="field">
+              <label for="pm-date">Date</label>
+              <input id="pm-date" type="date" class="input" value="${todayIso()}" />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pm-trust">Trust Boost (1–5)</label>
+              <select id="pm-trust" class="select-input">
+                <option value="5">5 — Deeply Strengthening</option>
+                <option value="4" selected>4 — Strong</option>
+                <option value="3">3 — Steady</option>
+                <option value="2">2 — Mild</option>
+                <option value="1">1 — Gentle</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pm-happiness">Happiness Boost (1–5)</label>
+              <select id="pm-happiness" class="select-input">
+                <option value="5" selected>5 — Radiant</option>
+                <option value="4">4 — High</option>
+                <option value="3">3 — Good</option>
+                <option value="2">2 — Mild</option>
+                <option value="1">1 — Gentle</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pm-love">Love &amp; Romance Boost (1–5)</label>
+              <select id="pm-love" class="select-input">
+                <option value="5" selected>5 — Overflowing</option>
+                <option value="4">4 — Strong</option>
+                <option value="3">3 — Warm</option>
+                <option value="2">2 — Mild</option>
+                <option value="1">1 — Gentle</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pm-sat">Intimate Satisfaction (1–5)</label>
+              <select id="pm-sat" class="select-input">
+                <option value="5" selected>5 — Amazing</option>
+                <option value="4">4 — Great</option>
+                <option value="3">3 — Good</option>
+                <option value="2">2 — Needs More Time</option>
+                <option value="1">1 — Check-In Needed</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="pm-notes">Private Reflection (Optional)</label>
+            <textarea id="pm-notes" class="textarea" placeholder="What felt especially meaningful, exciting, or connecting?"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose">Log Moment</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#partner-moment-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          const title = body.querySelector('#pm-title').value.trim();
+          if (!title) return;
+          const space = ensurePartnerSpace(pairKey);
+          space.logs.unshift({
+            id: uid('pm'),
+            date: body.querySelector('#pm-date').value || todayIso(),
+            category: body.querySelector('#pm-cat').value,
+            initiator: body.querySelector('#pm-init').value,
+            title,
+            trustImpact: Number(body.querySelector('#pm-trust').value) || 4,
+            happinessImpact: Number(body.querySelector('#pm-happiness').value) || 4,
+            loveImpact: Number(body.querySelector('#pm-love').value) || 4,
+            satisfaction: Number(body.querySelector('#pm-sat').value) || 4,
+            notes: body.querySelector('#pm-notes').value.trim(),
+            createdBy: currentMemberId() || 'admin',
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Logged intimate moment in Partner Sanctuary');
+        });
+      }
+    );
+  }
+
+  function openPartnerWishModal(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const [mA, mB] = pair.members;
+    const meId = currentMemberId();
+    const defaultAuthor = (!isAdmin() && meId) ? meId : mA.id;
+
+    openModal(
+      'Add Private Wish, Preference or Boundary',
+      `
+        <form id="partner-wish-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pw-author">Shared By</label>
+              ${isAdmin()
+                ? `<select id="pw-author" class="select-input">
+                    <option value="${esc(mA.id)}" ${defaultAuthor === mA.id ? 'selected' : ''}>${esc(mA.name)}</option>
+                    <option value="${esc(mB.id)}" ${defaultAuthor === mB.id ? 'selected' : ''}>${esc(mB.name)}</option>
+                  </select>`
+                : `<input type="hidden" id="pw-author" value="${esc(defaultAuthor)}" />
+                   <div class="input" style="background:var(--bg-subtle);font-weight:600;">${esc(getMemberName(defaultAuthor))}</div>`
+              }
+            </div>
+            <div class="field">
+              <label for="pw-cat">Category</label>
+              <select id="pw-cat" class="select-input">
+                <option value="Intimacy Wish">Intimacy Wish</option>
+                <option value="Romantic Date Idea">Romantic Date Idea</option>
+                <option value="Preference / Turn-On">Preference / Turn-On</option>
+                <option value="Boundary / Comfort Note">Boundary / Comfort Note</option>
+                <option value="Playful Idea">Playful Idea</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="pw-title">Title</label>
+            <input id="pw-title" class="input" required placeholder="e.g., Weekend getaway, Evening massage, More spontaneous affection" />
+          </div>
+          <div class="field">
+            <label for="pw-notes">Details &amp; Context</label>
+            <textarea id="pw-notes" class="textarea" placeholder="Share openly so your partner knows how to make it special and comfortable..."></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose">Add to Shared List</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#partner-wish-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          const title = body.querySelector('#pw-title').value.trim();
+          if (!title) return;
+          const authorId = isAdmin() ? body.querySelector('#pw-author').value : currentMemberId();
+          const space = ensurePartnerSpace(pairKey);
+          space.wishes.unshift({
+            id: uid('pw'),
+            authorId,
+            category: body.querySelector('#pw-cat').value,
+            title,
+            notes: body.querySelector('#pw-notes').value.trim(),
+            status: 'Open',
+            createdAt: todayIso(),
+            enjoyedAt: null,
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Added to your private shared list');
+        });
+      }
+    );
+  }
+
+  function openPartnerNoteModal(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const [mA, mB] = pair.members;
+    const meId = currentMemberId();
+    const defaultAuthor = (!isAdmin() && meId) ? meId : mA.id;
+
+    openModal(
+      'Write Private Love & Appreciation Note',
+      `
+        <form id="partner-note-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pn-author">From</label>
+              ${isAdmin()
+                ? `<select id="pn-author" class="select-input">
+                    <option value="${esc(mA.id)}" ${defaultAuthor === mA.id ? 'selected' : ''}>${esc(mA.name)}</option>
+                    <option value="${esc(mB.id)}" ${defaultAuthor === mB.id ? 'selected' : ''}>${esc(mB.name)}</option>
+                  </select>`
+                : `<input type="hidden" id="pn-author" value="${esc(defaultAuthor)}" />
+                   <div class="input" style="background:var(--bg-subtle);font-weight:600;">${esc(getMemberName(defaultAuthor))}</div>`
+              }
+            </div>
+            <div class="field">
+              <label for="pn-tag">Note Theme</label>
+              <select id="pn-tag" class="select-input">
+                <option value="Love">Love &amp; Romance</option>
+                <option value="Trust">Trust &amp; Safety</option>
+                <option value="Desire">Desire &amp; Attraction</option>
+                <option value="Gratitude">Gratitude &amp; Joy</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="pn-message">Message</label>
+            <textarea id="pn-message" class="textarea" required placeholder="Tell your partner something you love, appreciate, or look forward to together..."></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose">Send Private Note</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#partner-note-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          const message = body.querySelector('#pn-message').value.trim();
+          if (!message) return;
+          const authorId = isAdmin() ? body.querySelector('#pn-author').value : currentMemberId();
+          const space = ensurePartnerSpace(pairKey);
+          space.notes.unshift({
+            id: uid('pn'),
+            authorId,
+            date: todayIso(),
+            tag: body.querySelector('#pn-tag').value,
+            message,
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Private note shared in Partner Sanctuary');
         });
       }
     );
@@ -2842,6 +3216,78 @@
   /* =========================
      VIEW 2: Members & Deep Profile Workspace
      ========================= */
+
+  function renderPartnerLinkCard(member) {
+    if (!isParentGuardian(member) || !canEditMember(member.id)) return '';
+    const eligible = getEligiblePartnersFor(member.id);
+    const mutualPartner = getMutualPartnerFor(member.id);
+    const selectedPartner = member.partnerSelectionId ? getMemberById(member.partnerSelectionId) : null;
+    const incomingRequests = getIncomingPartnerRequestsFor(member.id);
+
+    return `
+      <section class="card partner-link-card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">💞 Partner Connection</h3>
+            <p class="card-subtitle">Available only for Adult · Parent / Guardian profiles. Mutual selection unlocks your private Partner Sanctuary.</p>
+          </div>
+          ${mutualPartner
+            ? `<span class="badge badge-rose">💞 Mutually Linked</span>`
+            : selectedPartner
+              ? `<span class="badge badge-ochre">⏳ Pending Mutual Selection</span>`
+              : `<span class="badge badge-neutral">Not Linked</span>`
+          }
+        </div>
+
+        ${mutualPartner ? `
+          <div class="row-between" style="padding:12px 14px;border-radius:var(--radius-md);background:var(--rose-soft);border:1px solid #e7cfd5;margin-bottom:12px;">
+            <div class="row" style="gap:10px;">
+              <div class="avatar avatar-sm" style="background:${esc(mutualPartner.color)};">${esc(initials(mutualPartner.name))}</div>
+              <div>
+                <div style="font-weight:700;color:var(--rose);">Linked with ${esc(mutualPartner.name)}</div>
+                <div style="font-size:0.8rem;color:var(--text-secondary);">Both partners have selected one another. Private Partner Sanctuary is unlocked for you, ${esc(mutualPartner.name)}, and Admin.</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-rose" data-goto-view="partners">Open Partner Sanctuary →</button>
+          </div>
+        ` : selectedPartner ? `
+          <div style="padding:11px 14px;border-radius:var(--radius-md);background:var(--ochre-soft);border:1px solid #eed9ad;margin-bottom:12px;font-size:0.85rem;color:#7a510c;">
+            You selected <strong>${esc(selectedPartner.name)}</strong> as your partner. Once ${esc(selectedPartner.name)} also selects you from their profile, your hidden Partner Sanctuary will automatically unlock.
+          </div>
+        ` : ''}
+
+        ${incomingRequests.length > 0 ? `
+          <div class="item-list" style="margin-bottom:12px;">
+            ${incomingRequests.map((req) => `
+              <div class="item-row" style="background:var(--rose-soft);border-color:#e7cfd5;">
+                <div class="row" style="gap:10px;">
+                  <div class="avatar avatar-sm" style="background:${esc(req.color)};">${esc(initials(req.name))}</div>
+                  <div>
+                    <div class="item-title" style="color:var(--rose);">${esc(req.name)} selected you as their partner</div>
+                    <div class="item-meta">Select them back to mutually unlock your private Partner Sanctuary.</div>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-rose" data-accept-partner="${esc(member.id)}|${esc(req.id)}">💞 Confirm Partner</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="row" style="align-items:flex-end;">
+          <div class="field" style="flex:1;min-width:210px;">
+            <label for="partner-select-${esc(member.id)}">Selected Partner (Adult · Parent / Guardian)</label>
+            <select id="partner-select-${esc(member.id)}" class="select-input">
+              <option value="">None</option>
+              ${eligible.map((p) => `<option value="${esc(p.id)}" ${member.partnerSelectionId === p.id ? 'selected' : ''}>${esc(p.name)} (${esc(p.role)})</option>`).join('')}
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary" data-save-partner="${esc(member.id)}">Save Partner</button>
+          ${member.partnerSelectionId ? `<button type="button" class="btn btn-ghost" data-clear-partner="${esc(member.id)}">Unlink</button>` : ''}
+        </div>
+        ${eligible.length === 0 ? `<p style="margin:8px 0 0;font-size:0.8rem;color:var(--text-muted);">No other Adult · Parent / Guardian profiles exist yet. Add or sign up another Parent / Guardian profile to link partners.</p>` : ''}
+      </section>
+    `;
+  }
 
   function renderMembersView() {
     const summary = computeFamilySummary();
