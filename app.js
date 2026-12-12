@@ -93,6 +93,163 @@
       .join('') || '?';
   }
 
+  function isValidAvatarDataUrl(val) {
+    return typeof val === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(val);
+  }
+
+  function processAvatarImageFile(file, maxDim = 256) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('No image file selected'));
+      if (!file.type || !file.type.startsWith('image/')) {
+        return reject(new Error('Please choose an image file (PNG, JPG, WebP, or GIF)'));
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        return reject(new Error('Image file is too large (max 15 MB)'));
+      }
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) throw new Error('Could not read image dimensions');
+          const side = Math.min(w, h);
+          const sx = Math.floor((w - side) / 2);
+          const sy = Math.floor((h - side) / 2);
+          const targetSize = Math.max(1, Math.min(maxDim, side));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = targetSize;
+          canvas.height = targetSize;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+
+          let dataUrl = '';
+          try {
+            const webpUrl = canvas.toDataURL('image/webp', 0.84);
+            if (webpUrl && webpUrl.startsWith('data:image/webp')) {
+              dataUrl = webpUrl;
+            }
+          } catch {}
+
+          if (!dataUrl) {
+            const jpgCanvas = document.createElement('canvas');
+            jpgCanvas.width = targetSize;
+            jpgCanvas.height = targetSize;
+            const jctx = jpgCanvas.getContext('2d');
+            jctx.fillStyle = '#f7f5f0';
+            jctx.fillRect(0, 0, targetSize, targetSize);
+            jctx.drawImage(canvas, 0, 0);
+            dataUrl = jpgCanvas.toDataURL('image/jpeg', 0.85);
+          }
+
+          URL.revokeObjectURL(objectUrl);
+          if (!isValidAvatarDataUrl(dataUrl)) {
+            return reject(new Error('Could not encode avatar image'));
+          }
+          resolve(dataUrl);
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Could not load that image file'));
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  function renderAvatarHtml({
+    src = null,
+    fallbackText = '?',
+    bgColor = '#2c6e63',
+    textColor = '',
+    size = '',
+    extraClass = '',
+    alt = 'Avatar',
+    editable = false,
+    editAttrs = '',
+    editTitle = 'Change avatar image',
+    sanctuary = false,
+  } = {}) {
+    const sizeClass = size ? `avatar-${size}` : '';
+    const validSrc = isValidAvatarDataUrl(src) ? src : null;
+    const classes = ['avatar', sizeClass, sanctuary ? 'avatar-sanctuary' : '', extraClass].filter(Boolean).join(' ');
+    const style = `background:${esc(bgColor)};${!validSrc && textColor ? `color:${esc(textColor)};` : ''}`;
+    const inner = validSrc
+      ? `<img class="avatar-img" src="${validSrc}" alt="${esc(alt)}" />`
+      : esc(fallbackText);
+    const core = `<div class="${classes}" style="${style}">${inner}</div>`;
+    if (!editable) return core;
+    const wrapClasses = ['avatar-btn-wrap', size === 'sm' ? 'is-sm' : '', sanctuary ? 'is-sanctuary' : ''].filter(Boolean).join(' ');
+    return `
+      <button type="button" class="${wrapClasses}" title="${esc(editTitle)}" aria-label="${esc(editTitle)}" ${editAttrs}>
+        ${core}
+        <span class="avatar-edit-pip" aria-hidden="true">📷</span>
+      </button>
+    `;
+  }
+
+  function renderMemberAvatar(member, opts = {}) {
+    const name = member?.name || opts.fallbackName || '?';
+    return renderAvatarHtml({
+      src: member?.avatar || null,
+      fallbackText: initials(name),
+      bgColor: member?.color || '#2c6e63',
+      alt: `${name} avatar`,
+      ...opts,
+      sanctuary: false,
+    });
+  }
+
+  function renderAdminAvatar(opts = {}) {
+    const admin = appState.data?.auth?.admin;
+    const dark = Boolean(opts.dark);
+    return renderAvatarHtml({
+      src: admin?.avatar || null,
+      fallbackText: '🛡️',
+      bgColor: dark ? '#1f2b2a' : '#c68b2c',
+      textColor: dark ? '#f2d08b' : '#1f2b2a',
+      alt: `${getAdminName()} avatar`,
+      ...opts,
+      sanctuary: false,
+    });
+  }
+
+  function getMemberSanctuaryAvatar(pairKey, memberId) {
+    if (!pairKey || !memberId) return null;
+    const raw = appState.data?.partnerSpaces?.[pairKey]?.avatars?.[memberId];
+    return isValidAvatarDataUrl(raw) ? raw : null;
+  }
+
+  function setMemberSanctuaryAvatar(pairKey, memberId, dataUrl) {
+    if (!pairKey || !memberId) return;
+    const sp = ensurePartnerSpace(pairKey);
+    if (isValidAvatarDataUrl(dataUrl)) {
+      sp.avatars[memberId] = dataUrl;
+    } else {
+      delete sp.avatars[memberId];
+    }
+  }
+
+  function renderSanctuaryAvatar(pairKey, member, opts = {}) {
+    const name = member?.name || '?';
+    const sanctuarySrc = getMemberSanctuaryAvatar(pairKey, member?.id);
+    // Intentionally never falls back to member.avatar so Partner Sanctuary avatar stays distinct from Main Profile avatar
+    return renderAvatarHtml({
+      src: sanctuarySrc,
+      fallbackText: initials(name),
+      bgColor: member?.color || '#9c4a5b',
+      alt: `${name} sanctuary avatar`,
+      ...opts,
+      sanctuary: true,
+    });
+  }
+
   function fmtMoney(amount, currency = appState.data?.currency || '$') {
     const num = Number(amount) || 0;
     const sign = num < 0 ? '-' : '';
@@ -237,6 +394,9 @@
     } else if (typeof member.partnerSelectionId === 'undefined') {
       member.partnerSelectionId = null;
     }
+    if (!isValidAvatarDataUrl(member.avatar)) {
+      member.avatar = null;
+    }
     return member;
   }
 
@@ -325,6 +485,7 @@
         notes: [],
         media: [],
         photoShoots: [],
+        avatars: {},
       };
     }
     const sp = appState.data.partnerSpaces[pairKey];
@@ -334,6 +495,7 @@
     if (!Array.isArray(sp.notes)) sp.notes = [];
     if (!Array.isArray(sp.media)) sp.media = [];
     if (!Array.isArray(sp.photoShoots)) sp.photoShoots = [];
+    if (!sp.avatars || typeof sp.avatars !== 'object') sp.avatars = {};
     return sp;
   }
 
@@ -537,13 +699,14 @@
   function ensureAuthSchema(data) {
     if (!data || typeof data !== 'object') return data;
     if (!data.auth || typeof data.auth !== 'object') {
-      data.auth = { admin: { name: 'Household Admin', pinHash: null }, memberPins: {} };
+      data.auth = { admin: { name: 'Household Admin', pinHash: null, avatar: null }, memberPins: {} };
     }
     if (!data.auth.admin || typeof data.auth.admin !== 'object') {
-      data.auth.admin = { name: 'Household Admin', pinHash: null };
+      data.auth.admin = { name: 'Household Admin', pinHash: null, avatar: null };
     }
     if (!data.auth.admin.name) data.auth.admin.name = 'Household Admin';
     if (typeof data.auth.admin.pinHash === 'undefined') data.auth.admin.pinHash = null;
+    if (!isValidAvatarDataUrl(data.auth.admin.avatar)) data.auth.admin.avatar = null;
     if (!data.auth.memberPins || typeof data.auth.memberPins !== 'object') {
       data.auth.memberPins = {};
     }
@@ -560,6 +723,17 @@
     }
     if (!data.partnerSpaces || typeof data.partnerSpaces !== 'object') {
       data.partnerSpaces = {};
+    } else {
+      for (const sp of Object.values(data.partnerSpaces)) {
+        if (!sp || typeof sp !== 'object') continue;
+        if (!sp.avatars || typeof sp.avatars !== 'object') {
+          sp.avatars = {};
+        } else {
+          for (const [mid, val] of Object.entries(sp.avatars)) {
+            if (!isValidAvatarDataUrl(val)) delete sp.avatars[mid];
+          }
+        }
+      }
     }
     return data;
   }
@@ -719,6 +893,7 @@
         admin: {
           name: 'Household Admin',
           pinHash: null,
+          avatar: null,
         },
         memberPins: {},
       },
@@ -732,6 +907,7 @@
           ageGroup: 'Adult',
           partnerSelectionId: null,
           color: '#2c6e63',
+          avatar: null,
           bio: '',
           responsibilities: [],
           obligations: [],
@@ -746,6 +922,7 @@
           ageGroup: 'Child',
           partnerSelectionId: null,
           color: '#c46247',
+          avatar: null,
           bio: '',
           responsibilities: [],
           obligations: [],
@@ -760,6 +937,7 @@
           ageGroup: 'Adult',
           partnerSelectionId: null,
           color: '#3b5b8a',
+          avatar: null,
           bio: '',
           responsibilities: [],
           obligations: [],
@@ -787,8 +965,8 @@
       updatedAt: new Date().toISOString(),
       auth: {
         admin: preserveAdminAuth
-          ? { name: preserveAdminAuth.name || 'Household Admin', pinHash: preserveAdminAuth.pinHash || null }
-          : { name: 'Household Admin', pinHash: null },
+          ? { name: preserveAdminAuth.name || 'Household Admin', pinHash: preserveAdminAuth.pinHash || null, avatar: preserveAdminAuth.avatar || null }
+          : { name: 'Household Admin', pinHash: null, avatar: null },
         memberPins: {},
       },
       members: [],
