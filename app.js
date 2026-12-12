@@ -989,6 +989,128 @@
     };
   }
 
+  function computePartnerSpaceMetrics(pairKey, memberA, memberB) {
+    const space = ensurePartnerSpace(pairKey);
+    const logs = space.logs || [];
+    const checkIns = space.checkIns || [];
+    const wishes = space.wishes || [];
+    const notes = space.notes || [];
+
+    const enjoyedWishes = wishes.filter((w) => w.status === 'Enjoyed');
+
+    function avg(arr) {
+      if (!arr.length) return null;
+      return arr.reduce((s, v) => s + v, 0) / arr.length;
+    }
+
+    function computeForMember(mem) {
+      const memCheckIns = checkIns.filter((c) => c.memberId === mem.id);
+      const latestCheckIn = memCheckIns[0] || null;
+      const notesReceived = notes.filter((n) => n.authorId !== mem.id);
+      const wishesEnjoyedForMem = enjoyedWishes.filter((w) => w.authorId === mem.id);
+
+      const trustSamples = [];
+      const happinessSamples = [];
+      const loveSamples = [];
+      const intimacySamples = [];
+
+      // Pulse check-ins (1-10 -> 10-100) weighted strongly (x2) for personal perception
+      for (const ci of memCheckIns.slice(0, 6)) {
+        trustSamples.push((Number(ci.trust) || 0) * 10, (Number(ci.trust) || 0) * 10);
+        happinessSamples.push((Number(ci.happiness) || 0) * 10, (Number(ci.happiness) || 0) * 10);
+        loveSamples.push((Number(ci.love) || 0) * 10, (Number(ci.love) || 0) * 10);
+        intimacySamples.push((Number(ci.intimacy) || 0) * 10, (Number(ci.intimacy) || 0) * 10);
+      }
+
+      // Shared intimate/romantic moments (1-5 -> 20-100)
+      for (const lg of logs.slice(0, 12)) {
+        trustSamples.push((Number(lg.trustImpact) || 3) * 20);
+        happinessSamples.push((Number(lg.happinessImpact) || 3) * 20);
+        loveSamples.push((Number(lg.loveImpact) || 3) * 20);
+        intimacySamples.push((Number(lg.satisfaction) || 3) * 20);
+      }
+
+      // Enjoyed wishes lift happiness & love
+      for (let i = 0; i < Math.min(4, wishesEnjoyedForMem.length); i++) {
+        happinessSamples.push(95);
+        loveSamples.push(95);
+      }
+
+      // Received private notes lift love & trust
+      for (const nt of notesReceived.slice(0, 4)) {
+        loveSamples.push(92);
+        if (nt.tag === 'Trust') trustSamples.push(95);
+        if (nt.tag === 'Desire') intimacySamples.push(92);
+      }
+
+      const trust = trustSamples.length ? Math.min(100, Math.round(avg(trustSamples))) : null;
+      const happiness = happinessSamples.length ? Math.min(100, Math.round(avg(happinessSamples))) : null;
+      const love = loveSamples.length ? Math.min(100, Math.round(avg(loveSamples))) : null;
+      const intimacy = intimacySamples.length ? Math.min(100, Math.round(avg(intimacySamples))) : null;
+
+      const present = [trust, happiness, love, intimacy].filter((v) => v !== null);
+      const overall = present.length ? Math.round(avg(present)) : null;
+
+      return {
+        member: mem,
+        trust,
+        happiness,
+        love,
+        intimacy,
+        overall,
+        checkInCount: memCheckIns.length,
+        latestCheckIn,
+      };
+    }
+
+    const a = computeForMember(memberA);
+    const b = computeForMember(memberB);
+
+    function combine(vA, vB) {
+      const vals = [vA, vB].filter((v) => v !== null);
+      return vals.length ? Math.round(avg(vals)) : null;
+    }
+
+    // Initiation & Care Balance between Partner A and Partner B
+    let aCarePoints = 0;
+    let bCarePoints = 0;
+    for (const lg of logs) {
+      if (lg.initiator === memberA.id) aCarePoints += 2;
+      else if (lg.initiator === memberB.id) bCarePoints += 2;
+      else {
+        aCarePoints += 1;
+        bCarePoints += 1;
+      }
+    }
+    for (const nt of notes) {
+      if (nt.authorId === memberA.id) aCarePoints += 1;
+      else if (nt.authorId === memberB.id) bCarePoints += 1;
+    }
+    for (const w of enjoyedWishes) {
+      if (w.authorId === memberB.id) aCarePoints += 1.5;
+      else if (w.authorId === memberA.id) bCarePoints += 1.5;
+    }
+
+    return {
+      space,
+      memberA: a,
+      memberB: b,
+      trust: combine(a.trust, b.trust),
+      happiness: combine(a.happiness, b.happiness),
+      love: combine(a.love, b.love),
+      intimacy: combine(a.intimacy, b.intimacy),
+      overall: combine(a.overall, b.overall),
+      hasData: logs.length > 0 || checkIns.length > 0 || wishes.length > 0 || notes.length > 0,
+      logsCount: logs.length,
+      checkInsCount: checkIns.length,
+      wishesOpen: wishes.filter((w) => w.status !== 'Enjoyed').length,
+      wishesEnjoyed: enjoyedWishes.length,
+      notesCount: notes.length,
+      aCarePoints: Math.round(aCarePoints * 10) / 10,
+      bCarePoints: Math.round(bCarePoints * 10) / 10,
+    };
+  }
+
   /* =========================
      SVG Balance Scale Renderer
      ========================= */
