@@ -5394,6 +5394,655 @@
     }
   }
 
+  function openPartnerQaBankModal(pairKey, initialTab = 'upload') {
+    if (!canAccessPairKey(pairKey)) return;
+    const members = getQaPairMembers(pairKey);
+    if (!members) return;
+    const [mA, mB] = members;
+    const space = ensurePartnerSpace(pairKey);
+    const qa = normalizeDailyQaSchema(space);
+
+    let activeTab = initialTab === 'bank' ? 'bank' : 'upload';
+    let searchQuery = '';
+    let pendingFileName = '';
+    let pendingStatus = '';
+    let pendingStatusTone = 'neutral'; // 'neutral' | 'success' | 'warn'
+    let pendingLinesText = '';
+    let pendingCategory = '';
+
+    function countReadyLines(txt) {
+      return String(txt || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length >= 4).length;
+    }
+
+    function renderModal() {
+      const today = localTodayIso();
+      const todayEntry = qa.days[today];
+      const todayHasAnyAnswer = Boolean(todayEntry && Object.keys(todayEntry.answers || {}).length > 0);
+      const activePool = getActiveQaPool(space);
+      const filteredCustom = qa.questionBank.filter((q) => {
+        if (!searchQuery.trim()) return true;
+        const term = searchQuery.trim().toLowerCase();
+        return q.text.toLowerCase().includes(term) || (q.sourceName || '').toLowerCase().includes(term) || (q.category || '').toLowerCase().includes(term);
+      });
+      const readyCount = countReadyLines(pendingLinesText);
+      const defaultOnlyCustom = qa.questionBank.length === 0 ? readyCount >= 3 : !qa.includeBuiltIn;
+
+      openModal(
+        '💬 Daily Q&A — Upload PDF & Question Bank',
+        `
+          <div class="stack" style="gap:14px;">
+            <div class="tabs" style="margin-bottom:0;">
+              <button type="button" class="tab-btn ${activeTab === 'upload' ? 'active' : ''}" data-qa-modal-tab="upload">📄 Upload PDF / Add Questions</button>
+              <button type="button" class="tab-btn ${activeTab === 'bank' ? 'active' : ''}" data-qa-modal-tab="bank">📚 Question Bank &amp; Settings (${qa.questionBank.length} custom · ${activePool.length} active)</button>
+            </div>
+
+            ${activeTab === 'upload' ? `
+              <form id="qa-upload-import-form" class="form-grid">
+                <label class="upload-dropzone" id="qa-pdf-dropzone" for="qa-pdf-file-input">
+                  <div style="font-size:1.7rem;line-height:1;">📄</div>
+                  <div style="font-weight:700;color:var(--rose);">Upload a PDF listing your questions</div>
+                  <div style="font-size:0.8rem;color:var(--text-secondary);">
+                    Click to choose or drag &amp; drop a <strong>.pdf</strong> file (also supports .txt, .csv, .md) — parsed privately right in your browser.
+                  </div>
+                  <input id="qa-pdf-file-input" type="file" accept=".pdf,.txt,.csv,.md,application/pdf,text/plain" style="display:none;" />
+                </label>
+
+                <div id="qa-parse-status" class="qa-parse-status ${pendingStatus ? '' : 'hidden'} ${pendingStatusTone}">
+                  ${esc(pendingStatus)}
+                </div>
+
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="qa-import-source">Source Label / PDF Name</label>
+                    <input id="qa-import-source" class="input" placeholder="e.g. Couples Questions.pdf" value="${esc(pendingFileName)}" />
+                  </div>
+                  <div class="field">
+                    <label for="qa-import-category">Category Tag (Optional)</label>
+                    <input id="qa-import-category" class="input" placeholder="e.g. PDF List, Deep Talk, Romance" value="${esc(pendingCategory)}" />
+                  </div>
+                </div>
+
+                <div class="field">
+                  <div class="row-between" style="margin-bottom:5px;">
+                    <label for="qa-import-lines" style="margin-bottom:0;">Questions to Import (one per line — review or edit freely)</label>
+                    <span id="qa-ready-count" class="badge ${readyCount > 0 ? 'badge-rose' : 'badge-neutral'} tabular">${readyCount} question${readyCount === 1 ? '' : 's'} ready</span>
+                  </div>
+                  <textarea id="qa-import-lines" class="textarea" rows="8" placeholder="Upload a PDF above to extract questions automatically, or paste/type questions here (one per line)…">${esc(pendingLinesText)}</textarea>
+                </div>
+
+                <div class="qa-import-options">
+                  <label class="toggle-label">
+                    <input type="checkbox" id="qa-opt-replace-today" ${!todayHasAnyAnswer ? 'checked' : ''} />
+                    <span>${todayHasAnyAnswer ? 'Also swap today’s unanswered partner prompt to a question from this upload' : 'Draw today’s Daily Q&A from this upload right away'}</span>
+                  </label>
+                  <label class="toggle-label">
+                    <input type="checkbox" id="qa-opt-only-custom" ${defaultOnlyCustom ? 'checked' : ''} />
+                    <span>Use only my uploaded/custom questions for daily draws (turn off 24 built-in prompts)</span>
+                  </label>
+                </div>
+
+                <div class="form-actions">
+                  <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+                  <button type="submit" class="btn btn-rose" id="qa-import-submit-btn">⬆ Import Questions to Bank</button>
+                </div>
+              </form>
+            ` : `
+              <div class="stack" style="gap:14px;">
+                <div class="qa-settings-box">
+                  <div class="form-row-2">
+                    <div class="field">
+                      <label for="qa-mode-select">Daily Question Pairing Mode</label>
+                      <select id="qa-mode-select" class="select-input">
+                        <option value="shared" ${qa.questionMode === 'shared' ? 'selected' : ''}>Shared daily question (both answer the same prompt)</option>
+                        <option value="individual" ${qa.questionMode === 'individual' ? 'selected' : ''}>Individual random questions (each partner gets their own)</option>
+                      </select>
+                    </div>
+                    <div class="field" style="display:flex;flex-direction:column;justify-content:flex-end;">
+                      <label class="toggle-label" style="padding:10px 12px;border:1px solid var(--border-light);border-radius:var(--radius-sm);background:#fff;">
+                        <input type="checkbox" id="qa-include-builtin" ${qa.includeBuiltIn ? 'checked' : ''} />
+                        <span>Include 24 built-in starter prompts</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div style="font-size:0.79rem;color:var(--text-secondary);">
+                    Active rotation pool: <strong>${activePool.length}</strong> question${activePool.length === 1 ? '' : 's'}
+                    (${qa.questionBank.length} uploaded/custom${qa.includeBuiltIn || qa.questionBank.length === 0 ? ` + ${PARTNER_QA_DEFAULT_QUESTIONS.length} built-in` : ''}).
+                    Questions won’t repeat until you’ve cycled through the whole pool.
+                  </div>
+                </div>
+
+                ${qa.uploadedSources.length > 0 ? `
+                  <div>
+                    <div style="font-weight:700;font-size:0.86rem;color:var(--rose);margin-bottom:8px;">📄 Uploaded PDFs &amp; Question Lists (${qa.uploadedSources.length})</div>
+                    <div class="item-list">
+                      ${qa.uploadedSources.map((src) => {
+                        const liveCount = qa.questionBank.filter((q) => q.sourceId === src.id).length;
+                        return `
+                          <div class="item-row">
+                            <div>
+                              <div class="item-title">📄 ${esc(src.fileName)}</div>
+                              <div class="item-meta">${liveCount} active question${liveCount === 1 ? '' : 's'} · Imported ${esc(src.uploadedAt)}</div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-ghost" data-qa-del-source="${esc(src.id)}">Remove List</button>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+
+                <div>
+                  <div class="row-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+                    <div style="font-weight:700;font-size:0.86rem;">Custom &amp; PDF Questions (${qa.questionBank.length})</div>
+                    <div class="row" style="gap:6px;">
+                      <input id="qa-bank-search" class="input" style="padding:6px 10px;font-size:0.82rem;width:200px;" placeholder="Filter questions…" value="${esc(searchQuery)}" />
+                      ${qa.questionBank.length > 0 ? `<button type="button" class="btn btn-sm btn-ghost" id="qa-clear-custom-btn">Clear All Custom</button>` : ''}
+                    </div>
+                  </div>
+                  ${qa.questionBank.length === 0
+                    ? `<div class="empty-state" style="padding:18px;">No uploaded PDF or custom questions yet. Switch to the <strong>Upload PDF / Add Questions</strong> tab to import a PDF list!</div>`
+                    : filteredCustom.length === 0
+                      ? `<div class="empty-state" style="padding:16px;">No custom questions match “${esc(searchQuery)}”.</div>`
+                      : `<div class="qa-bank-list">
+                          ${filteredCustom.map((q, idx) => `
+                            <div class="qa-bank-row">
+                              <span class="qa-bank-idx">${idx + 1}.</span>
+                              <div style="flex:1;min-width:0;">
+                                <div class="qa-bank-text">${esc(q.text)}</div>
+                                <div class="qa-bank-meta">${esc(q.sourceName || 'Custom')}${q.category ? ` · ${esc(q.category)}` : ''}</div>
+                              </div>
+                              <button type="button" class="icon-btn" style="width:28px;height:28px;font-size:0.75rem;" title="Remove question" data-qa-del-q="${esc(q.id)}">✕</button>
+                            </div>
+                          `).join('')}
+                        </div>`
+                  }
+                </div>
+
+                <div class="form-actions">
+                  <button type="button" class="btn btn-secondary" data-qa-modal-tab="upload">+ Upload Another PDF</button>
+                  <button type="button" class="btn btn-rose" data-close-modal>Done</button>
+                </div>
+              </div>
+            `}
+          </div>
+        `,
+        (body) => {
+          body.querySelectorAll('[data-qa-modal-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const linesEl = body.querySelector('#qa-import-lines');
+              if (linesEl) pendingLinesText = linesEl.value;
+              const srcEl = body.querySelector('#qa-import-source');
+              if (srcEl) pendingFileName = srcEl.value;
+              const catEl = body.querySelector('#qa-import-category');
+              if (catEl) pendingCategory = catEl.value;
+              activeTab = btn.dataset.qaModalTab;
+              renderModal();
+            });
+          });
+
+          if (activeTab === 'upload') {
+            const fileInput = body.querySelector('#qa-pdf-file-input');
+            const dropzone = body.querySelector('#qa-pdf-dropzone');
+            const statusEl = body.querySelector('#qa-parse-status');
+            const linesEl = body.querySelector('#qa-import-lines');
+            const sourceEl = body.querySelector('#qa-import-source');
+            const catEl = body.querySelector('#qa-import-category');
+            const countBadge = body.querySelector('#qa-ready-count');
+            const onlyCustomChk = body.querySelector('#qa-opt-only-custom');
+
+            function updateReadyBadge() {
+              const n = countReadyLines(linesEl.value);
+              countBadge.textContent = `${n} question${n === 1 ? '' : 's'} ready`;
+              countBadge.className = `badge ${n > 0 ? 'badge-rose' : 'badge-neutral'} tabular`;
+            }
+
+            async function handleSelectedFile(file) {
+              if (!file) return;
+              pendingFileName = file.name;
+              if (sourceEl) sourceEl.value = file.name;
+              if (catEl && !catEl.value.trim()) {
+                catEl.value = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 32);
+                pendingCategory = catEl.value;
+              }
+              statusEl.classList.remove('hidden', 'success', 'warn', 'neutral');
+              statusEl.classList.add('neutral');
+              statusEl.textContent = `Parsing "${file.name}"…`;
+
+              try {
+                const res = await PdfQuestionExtractor.extractFromFile(file);
+                if (res.questions.length > 0) {
+                  pendingLinesText = res.questions.join('\n');
+                  linesEl.value = pendingLinesText;
+                  pendingStatus = `✓ Extracted ${res.questions.length} question${res.questions.length === 1 ? '' : 's'} from "${file.name}". Review or edit below, then click Import.`;
+                  pendingStatusTone = 'success';
+                  statusEl.classList.remove('neutral', 'warn');
+                  statusEl.classList.add('success');
+                  statusEl.textContent = pendingStatus;
+                  if (onlyCustomChk && res.questions.length >= 3 && qa.questionBank.length === 0) {
+                    onlyCustomChk.checked = true;
+                  }
+                } else {
+                  pendingStatus = res.isPdf
+                    ? `⚠️ No selectable text was found in "${file.name}". If this PDF is a scanned image or uses custom font encoding, copy & paste the questions below (one per line).`
+                    : `⚠️ Could not find questions in "${file.name}". Paste or type questions below (one per line).`;
+                  pendingStatusTone = 'warn';
+                  statusEl.classList.remove('neutral', 'success');
+                  statusEl.classList.add('warn');
+                  statusEl.textContent = pendingStatus;
+                }
+                updateReadyBadge();
+              } catch (err) {
+                pendingStatus = `⚠️ Could not read "${file.name}" (${err?.message || 'parse error'}). You can paste the questions below instead.`;
+                pendingStatusTone = 'warn';
+                statusEl.classList.remove('neutral', 'success');
+                statusEl.classList.add('warn');
+                statusEl.textContent = pendingStatus;
+              }
+            }
+
+            fileInput?.addEventListener('change', () => {
+              const f = fileInput.files?.[0];
+              if (f) handleSelectedFile(f);
+            });
+
+            if (dropzone) {
+              ['dragenter', 'dragover'].forEach((evt) => {
+                dropzone.addEventListener(evt, (e) => {
+                  e.preventDefault();
+                  dropzone.classList.add('dragover');
+                });
+              });
+              ['dragleave', 'drop'].forEach((evt) => {
+                dropzone.addEventListener(evt, (e) => {
+                  e.preventDefault();
+                  dropzone.classList.remove('dragover');
+                });
+              });
+              dropzone.addEventListener('drop', (e) => {
+                const f = e.dataTransfer?.files?.[0];
+                if (f) handleSelectedFile(f);
+              });
+            }
+
+            linesEl?.addEventListener('input', () => {
+              pendingLinesText = linesEl.value;
+              updateReadyBadge();
+            });
+
+            body.querySelector('#qa-upload-import-form')?.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const rawLines = linesEl.value
+                .split(/\r?\n/)
+                .map((l) => l.replace(/^(?:(?:Q|Question)\s*\d+\s*[\.\)\:\-]\s*|#?\d{1,4}\s*[\.\)\:\-]\s+|[•●◦▪▫▸►‣⁃\-\*–—]\s+)/i, '').replace(/\s+/g, ' ').trim())
+                .filter((l) => l.length >= 4);
+
+              if (rawLines.length === 0) {
+                showToast('Upload a PDF or enter at least one question to import');
+                return;
+              }
+
+              const sourceName = sourceEl.value.trim() || 'Custom Question List';
+              const category = catEl.value.trim() || 'PDF Upload';
+              const sourceId = uid('qasrc');
+              const existingSet = new Set(qa.questionBank.map((q) => q.text.trim().toLowerCase()));
+              const added = [];
+
+              for (const text of rawLines) {
+                const norm = text.toLowerCase();
+                if (existingSet.has(norm)) continue;
+                existingSet.add(norm);
+                const item = {
+                  id: uid('qaq'),
+                  text,
+                  category,
+                  sourceId,
+                  sourceName,
+                  createdAt: localTodayIso(),
+                };
+                qa.questionBank.push(item);
+                added.push(item);
+              }
+
+              if (added.length > 0) {
+                qa.uploadedSources.unshift({
+                  id: sourceId,
+                  fileName: sourceName,
+                  uploadedAt: localTodayIso(),
+                  questionCount: added.length,
+                });
+              }
+
+              if (onlyCustomChk) {
+                qa.includeBuiltIn = !onlyCustomChk.checked;
+              }
+
+              const replaceToday = body.querySelector('#qa-opt-replace-today')?.checked;
+              if (replaceToday && added.length > 0) {
+                rerollTodayQa(pairKey, null, true);
+              } else {
+                persistState();
+              }
+
+              closeModal();
+              renderApp();
+              showToast(
+                added.length > 0
+                  ? `📄 Imported ${added.length} question${added.length === 1 ? '' : 's'} from "${sourceName}"!`
+                  : 'All listed questions were already in your Question Bank'
+              );
+            });
+          } else {
+            body.querySelector('#qa-mode-select')?.addEventListener('change', (e) => {
+              qa.questionMode = e.target.value === 'individual' ? 'individual' : 'shared';
+              const today = localTodayIso();
+              const day = qa.days[today];
+              const hasAnswers = Boolean(day && Object.keys(day.answers || {}).length > 0);
+              if (day && !hasAnswers) {
+                rerollTodayQa(pairKey);
+              } else {
+                persistState();
+              }
+              renderApp();
+              renderModal();
+              showToast(qa.questionMode === 'individual' ? 'Switched to individual daily questions' : 'Switched to shared daily question');
+            });
+
+            body.querySelector('#qa-include-builtin')?.addEventListener('change', (e) => {
+              qa.includeBuiltIn = e.target.checked;
+              persistState();
+              renderApp();
+              renderModal();
+            });
+
+            const searchEl = body.querySelector('#qa-bank-search');
+            searchEl?.addEventListener('input', () => {
+              searchQuery = searchEl.value;
+              const pos = searchEl.selectionStart;
+              renderModal();
+              const nextEl = document.getElementById('qa-bank-search');
+              if (nextEl) {
+                nextEl.focus();
+                if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
+              }
+            });
+
+            body.querySelectorAll('[data-qa-del-source]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const sid = btn.dataset.qaDelSource;
+                const src = qa.uploadedSources.find((s) => s.id === sid);
+                if (!confirm(`Remove "${src?.fileName || 'this list'}" and all its questions from the bank?`)) return;
+                qa.questionBank = qa.questionBank.filter((q) => q.sourceId !== sid);
+                qa.uploadedSources = qa.uploadedSources.filter((s) => s.id !== sid);
+                if (qa.questionBank.length === 0) qa.includeBuiltIn = true;
+                persistState();
+                renderApp();
+                renderModal();
+                showToast('Removed uploaded question list');
+              });
+            });
+
+            body.querySelectorAll('[data-qa-del-q]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const qid = btn.dataset.qaDelQ;
+                qa.questionBank = qa.questionBank.filter((q) => q.id !== qid);
+                if (qa.questionBank.length === 0) qa.includeBuiltIn = true;
+                persistState();
+                renderApp();
+                renderModal();
+              });
+            });
+
+            body.querySelector('#qa-clear-custom-btn')?.addEventListener('click', () => {
+              if (!confirm('Remove all uploaded PDF and custom questions from the bank? (Past Q&A history will be kept.)')) return;
+              qa.questionBank = [];
+              qa.uploadedSources = [];
+              qa.includeBuiltIn = true;
+              persistState();
+              renderApp();
+              renderModal();
+              showToast('Cleared custom question bank');
+            });
+          }
+        },
+        { wide: true }
+      );
+    }
+
+    renderModal();
+  }
+
+  function openPartnerQaHistoryModal(pairKey) {
+    if (!canAccessPairKey(pairKey)) return;
+    const members = getQaPairMembers(pairKey);
+    if (!members) return;
+    const [mA, mB] = members;
+    const space = ensurePartnerSpace(pairKey);
+    const historyDays = getQaHistoryDays(space);
+
+    openModal(
+      `📖 Daily Q&A History (${historyDays.length} day${historyDays.length === 1 ? '' : 's'})`,
+      historyDays.length === 0
+        ? `<div class="empty-state">No answered Daily Q&amp;As yet. Submit today’s answer in the Partner Sanctuary to start your shared Q&amp;A journal!</div>`
+        : `
+          <div class="stack" style="gap:14px;">
+            ${historyDays.map((day) => {
+              const ansA = day.answers?.[mA.id] || null;
+              const ansB = day.answers?.[mB.id] || null;
+              const sameQuestion = ansA && ansB && ansA.questionText === ansB.questionText;
+              const entries = [
+                { mem: mA, ans: ansA },
+                { mem: mB, ans: ansB },
+              ].filter((x) => x.ans);
+
+              return `
+                <div class="qa-history-day-card">
+                  <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                    <div class="row" style="gap:8px;">
+                      <span class="badge badge-rose">${esc(fmtPrettyDate(day.date))}</span>
+                      ${day.date === localTodayIso() ? `<span class="badge badge-sage">Today</span>` : ''}
+                      ${entries.length === 2 ? `<span class="badge badge-plum">Both Answered</span>` : `<span class="badge badge-ochre">1 of 2 Answered</span>`}
+                    </div>
+                  </div>
+                  ${sameQuestion ? `
+                    <div class="qa-history-shared-q">Q: ${esc(ansA.questionText)}</div>
+                  ` : ''}
+                  <div class="stack" style="gap:10px;">
+                    ${entries.map(({ mem, ans }) => `
+                      <div class="qa-history-entry">
+                        <div class="row-between" style="gap:8px;margin-bottom:4px;">
+                          <div class="row" style="gap:8px;">
+                            ${renderSanctuaryAvatar(pairKey, mem, { size: 'xs' })}
+                            <strong>${esc(mem.name)}</strong>
+                          </div>
+                          <span style="font-size:0.75rem;color:var(--text-muted);">${esc(fmtShortTime(ans.submittedAt))}</span>
+                        </div>
+                        ${!sameQuestion ? `<div class="qa-history-sub-q">Q: ${esc(ans.questionText)}</div>` : ''}
+                        <div class="qa-history-ans">${escMultiline(ans.answer)}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `,
+      null,
+      { wide: true }
+    );
+  }
+
+  function renderDailyQaCard(pair, mA, mB) {
+    const space = ensurePartnerSpace(pair.pairKey);
+    const qa = normalizeDailyQaSchema(space);
+    const day = ensureTodayQaEntry(pair.pairKey, mA, mB);
+    const today = day.date;
+    const activePool = getActiveQaPool(space);
+    const historyCount = getQaAnsweredDaysCount(space);
+
+    // Determine who "you" (viewer) and "they" (partner) are
+    let viewer = mA;
+    if (!isAdmin()) {
+      const meId = currentMemberId();
+      viewer = meId === mB.id ? mB : mA;
+    } else {
+      const chosenId = appState.partnerQaAdminAs[pair.pairKey];
+      viewer = chosenId === mB.id ? mB : mA;
+    }
+    const partner = viewer.id === mA.id ? mB : mA;
+
+    const partnerAnswer = day.answers?.[partner.id] || null;
+    const myAnswer = day.answers?.[viewer.id] || null;
+    const myQuestion = myAnswer
+      ? {
+          id: myAnswer.questionId,
+          text: myAnswer.questionText,
+          category: myAnswer.questionCategory,
+          sourceName: myAnswer.questionSource,
+        }
+      : (day.questionsByMember?.[viewer.id] || day.sharedQuestion || { text: 'What made you smile today?', category: 'Connection', sourceName: 'Built-in Prompt' });
+
+    const draftKey = `${pair.pairKey}|${today}|${viewer.id}`;
+    const isEditing = Boolean(appState.partnerQaEditing[draftKey]);
+    const draftValue = Object.prototype.hasOwnProperty.call(appState.partnerQaDrafts, draftKey)
+      ? appState.partnerQaDrafts[draftKey]
+      : (myAnswer?.answer || '');
+
+    const bothAnswered = Boolean(day.answers?.[mA.id]?.answer && day.answers?.[mB.id]?.answer);
+
+    return `
+      <section class="card sanctuary-qa-card" id="sanctuary-daily-qa">
+        <div class="qa-card-header">
+          <div style="min-width:0;">
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <h3 class="card-title" style="margin:0;">💬 Daily Random Q&amp;A</h3>
+              <span class="badge badge-rose">${esc(fmtPrettyDate(today))}</span>
+              <span class="badge badge-plum">
+                ${qa.questionBank.length > 0
+                  ? `📄 ${qa.questionBank.length} Uploaded/Custom${qa.includeBuiltIn ? ` + ${PARTNER_QA_DEFAULT_QUESTIONS.length} Built-in` : ''}`
+                  : `${PARTNER_QA_DEFAULT_QUESTIONS.length} Built-in Prompts`
+                }
+              </span>
+            </div>
+            <p class="card-subtitle" style="margin-top:4px;">
+              A fresh random question each day — <strong>${esc(partner.name)}’s question &amp; answer appear right above yours as soon as they submit.</strong>
+            </p>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-rose" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A PDF</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-qa-reroll="${esc(pair.pairKey)}|${esc(viewer.id)}" ${bothAnswered ? 'disabled title="Both partners already answered today"' : 'title="Draw a different random question for today"'}>🎲 New Question</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-qa-open-bank="${esc(pair.pairKey)}">📚 Bank (${activePool.length})</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-qa-open-history="${esc(pair.pairKey)}">📖 History (${historyCount})</button>
+          </div>
+        </div>
+
+        ${isAdmin() ? `
+          <div class="qa-admin-switch-bar">
+            <span class="qa-admin-switch-label">Admin View · Acting as:</span>
+            <div class="row" style="gap:6px;">
+              <button type="button" class="vault-pill ${viewer.id === mA.id ? 'active' : ''}" data-qa-admin-as="${esc(pair.pairKey)}|${esc(mA.id)}">${esc(mA.name)}</button>
+              <button type="button" class="vault-pill ${viewer.id === mB.id ? 'active' : ''}" data-qa-admin-as="${esc(pair.pairKey)}|${esc(mB.id)}">${esc(mB.name)}</button>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="qa-stack">
+          <!-- Partner's Submitted Q&A — Displayed ABOVE Your Q&A as soon as they submit -->
+          ${partnerAnswer ? `
+            <div class="qa-partner-reveal" data-qa-partner-revealed="true">
+              <div class="qa-block-head">
+                <div class="row" style="gap:10px;">
+                  ${renderSanctuaryAvatar(pair.pairKey, partner, { size: 'sm' })}
+                  <div>
+                    <div class="qa-block-kicker">${esc(partner.name)}’s Daily Q&amp;A</div>
+                    <div class="qa-block-meta">
+                      Submitted at ${esc(fmtShortTime(partnerAnswer.submittedAt))}${partnerAnswer.updatedAt && partnerAnswer.updatedAt !== partnerAnswer.submittedAt ? ` · Edited ${esc(fmtShortTime(partnerAnswer.updatedAt))}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <div class="row" style="gap:6px;flex-wrap:wrap;">
+                  <span class="badge badge-sage">✓ Submitted</span>
+                  ${partnerAnswer.questionSource ? `<span class="badge badge-neutral">${esc(partnerAnswer.questionSource)}</span>` : ''}
+                </div>
+              </div>
+              <div class="qa-revealed-question">
+                <span class="qa-q-pill partner">Q</span>
+                <div class="qa-q-text">${esc(partnerAnswer.questionText)}</div>
+              </div>
+              <div class="qa-revealed-answer">
+                <span class="qa-a-pill partner">A</span>
+                <div class="qa-a-text">${escMultiline(partnerAnswer.answer)}</div>
+              </div>
+            </div>
+          ` : `
+            <div class="qa-partner-waiting" data-qa-partner-revealed="false">
+              ${renderSanctuaryAvatar(pair.pairKey, partner, { size: 'xs' })}
+              <div class="qa-waiting-copy">
+                Waiting for <strong>${esc(partner.name)}</strong> to submit today’s Q&amp;A — their question and answer will appear right here above yours the moment they submit.
+              </div>
+            </div>
+          `}
+
+          <!-- Your Daily Q&A — Below Partner's Q&A -->
+          <div class="qa-self-box">
+            <div class="qa-block-head">
+              <div class="row" style="gap:10px;">
+                ${renderSanctuaryAvatar(pair.pairKey, viewer, { size: 'sm' })}
+                <div>
+                  <div class="qa-block-kicker">Your Daily Q&amp;A · ${esc(viewer.name)}</div>
+                  <div class="qa-block-meta">
+                    ${myAnswer
+                      ? `Submitted at ${esc(fmtShortTime(myAnswer.submittedAt))}${myAnswer.updatedAt && myAnswer.updatedAt !== myAnswer.submittedAt ? ` · Edited ${esc(fmtShortTime(myAnswer.updatedAt))}` : ''}`
+                      : 'Answer today’s random prompt below'
+                    }
+                  </div>
+                </div>
+              </div>
+              <div class="row" style="gap:6px;flex-wrap:wrap;">
+                ${myQuestion.category ? `<span class="badge badge-rose">${esc(myQuestion.category)}</span>` : ''}
+                ${myQuestion.sourceName ? `<span class="badge badge-neutral">${esc(myQuestion.sourceName)}</span>` : ''}
+                ${myAnswer && !isEditing ? `<button type="button" class="btn btn-sm btn-ghost" data-qa-edit="${esc(draftKey)}">✎ Edit</button>` : ''}
+              </div>
+            </div>
+
+            <div class="qa-self-question">
+              <span class="qa-q-pill self">Q</span>
+              <div class="qa-self-q-text">${esc(myQuestion.text)}</div>
+            </div>
+
+            ${(!myAnswer || isEditing) ? `
+              <form class="qa-answer-form" data-qa-submit-form="${esc(pair.pairKey)}|${esc(viewer.id)}">
+                <textarea
+                  class="textarea qa-answer-input"
+                  rows="3"
+                  data-qa-draft-key="${esc(draftKey)}"
+                  placeholder="Share your answer for ${esc(partner.name)}…"
+                  required
+                >${esc(draftValue)}</textarea>
+                <div class="qa-form-footer">
+                  <span class="qa-form-hint">
+                    As soon as you submit, your question &amp; answer will appear above ${esc(partner.name)}’s Q&amp;A.
+                  </span>
+                  <div class="row" style="gap:8px;">
+                    ${isEditing ? `<button type="button" class="btn btn-sm btn-secondary" data-qa-cancel-edit="${esc(draftKey)}">Cancel</button>` : ''}
+                    <button type="submit" class="btn btn-rose">💌 ${myAnswer ? 'Save Answer' : 'Submit Answer'}</button>
+                  </div>
+                </div>
+              </form>
+            ` : `
+              <div class="qa-self-submitted">
+                <span class="qa-a-pill self">A</span>
+                <div class="qa-a-text">${escMultiline(myAnswer.answer)}</div>
+              </div>
+            `}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   /* =========================
      VIEW 1: Family Scales Overview
      ========================= */
@@ -7426,6 +8075,7 @@
           </div>
           <div class="sanctuary-actions">
             <button type="button" class="btn btn-rose" data-partner-moment="${esc(pair.pairKey)}">💞 + Log Intimate Moment</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A PDF</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-avatars="${esc(pair.pairKey)}|${esc(currentMemberId() || mA.id)}">🖼️ Sanctuary Avatars</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
@@ -7435,6 +8085,9 @@
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
           </div>
         </section>
+
+        <!-- Daily Random Q&A (Mainpage Centerpiece) -->
+        ${renderDailyQaCard(pair, mA, mB)}
 
         <!-- 4 Core Pillar KPI Cards -->
         <div class="grid grid-4">
