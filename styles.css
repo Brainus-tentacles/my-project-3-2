@@ -801,6 +801,22 @@ textarea {
   font-size: 0.92rem;
   flex-shrink: 0;
   letter-spacing: 0.02em;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+}
+
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.avatar-xs {
+  width: 24px;
+  height: 24px;
+  font-size: 0.68rem;
 }
 
 .avatar-sm {
@@ -813,6 +829,160 @@ textarea {
   width: 56px;
   height: 56px;
   font-size: 1.25rem;
+}
+
+.avatar-xl {
+  width: 84px;
+  height: 84px;
+  font-size: 1.7rem;
+}
+
+.avatar-sanctuary {
+  box-shadow: 0 0 0 2px rgba(242, 208, 139, 0.45);
+}
+
+.avatar-btn-wrap {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, filter 0.15s ease;
+}
+
+.avatar-btn-wrap:hover {
+  transform: scale(1.04);
+  filter: brightness(1.04);
+}
+
+.avatar-btn-wrap:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 2px;
+}
+
+.avatar-edit-pip {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--text-primary);
+  border: 1.5px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  box-shadow: 0 2px 6px rgba(31, 43, 42, 0.18);
+  pointer-events: none;
+}
+
+.avatar-btn-wrap.is-sm .avatar-edit-pip {
+  width: 15px;
+  height: 15px;
+  font-size: 0.52rem;
+  right: -3px;
+  bottom: -2px;
+}
+
+.avatar-btn-wrap.is-sanctuary .avatar-edit-pip {
+  background: #4b2a3c;
+  color: #f2d08b;
+  border-color: rgba(242, 208, 139, 0.65);
+}
+
+/* Avatar Upload Picker Controls */
+.avatar-upload-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+}
+
+.avatar-upload-field.sanctuary-theme {
+  background: linear-gradient(135deg, #fdf8f9 0%, #f8f3fa 100%);
+  border-color: #e4cad3;
+}
+
+.avatar-upload-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.avatar-upload-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.avatar-upload-hint {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.avatar-compare-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.avatar-compare-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 14px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #fcfbf8;
+}
+
+.avatar-compare-card.sanctuary-slot {
+  background: linear-gradient(135deg, #fdf6f8 0%, #f8f2fa 100%);
+  border-color: #e2c2ce;
+}
+
+.sanctuary-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sanctuary-partner-avatar-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 16px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid #e4cad3;
+  background: linear-gradient(180deg, #fffafb 0%, #f9f3f8 100%);
+}
+
+.sanctuary-partner-avatar-card.is-readonly {
+  background: #faf9f6;
+  border-color: var(--border-light);
+}
+
+@media (max-width: 640px) {
+  .avatar-compare-strip,
+  .sanctuary-avatar-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Signature SVG Balance Scale Cards */
@@ -1404,8 +1574,12 @@ table.data-table tbody tr:hover {
   border: 2.5px solid #3c2231;
 }
 
-.sanctuary-avatars .avatar + .avatar {
+.sanctuary-avatars > * + * {
   margin-left: -12px;
+}
+
+.sanctuary-avatars .avatar-btn-wrap:hover {
+  z-index: 2;
 }
 
 .sanctuary-title {
