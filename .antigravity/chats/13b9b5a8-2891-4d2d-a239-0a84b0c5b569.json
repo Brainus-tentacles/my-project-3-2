@@ -268,6 +268,18 @@
       "created_at": "2026-12-12T10:35:23.596Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "f79dd8d2-4e36-4f33-a8c8-e790fd2e1cf7",
+      "role": "agent",
+      "content": "I’ve updated the Partner Sanctuary Daily Q&A uploader to support **`.doc`**, **`.docx`**, and **`.txt`** files (alongside `.pdf`, `.csv`, and `.md`):\n\n- **Client-Side Word & Text Parsers** ([app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js)):\n  - **`.docx`**: Unzips and extracts paragraphs directly from `word/document.xml` in the browser (supporting standard ZIP and data-descriptor exports from Word, Google Docs, Pages, and LibreOffice).\n  - **`.doc`**: Parses legacy binary Word 97–2003 OLE2/CFB documents (both 8-bit Windows-1252 and 16-bit UTF-16LE piece tables) as well as RTF- or HTML-encoded `.doc` files.\n  - **`.txt`**: Reads UTF-8 and UTF-16 (BOM) plain text files cleanly.\n- **Updated Uploader UI & MIME Types** ([app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js), [server.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/server.js)):\n  - Updated the file picker `accept` filter, dropzone copy, modal headings, and **📄 Upload Q&A List** buttons to allow `.doc`, `.docx`, `.txt`, and `.pdf` uploads, with the same editable question preview before importing.\n\n### View Your Updated Site\nOpen the live site here (updates a few seconds after saving):  \nhttps://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "7973b2b9-5e70-498a-a01a-6e2e58ac0a95",
+      "created_at": "2026-12-12T10:39:04.205Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
