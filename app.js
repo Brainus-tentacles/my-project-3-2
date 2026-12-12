@@ -3689,10 +3689,77 @@
       renderApp();
     });
 
+    // Auth gate events (Profile pick, back, PIN setup & login)
+    const authGate = document.getElementById('auth-gate');
+    if (authGate) {
+      authGate.addEventListener('click', (e) => {
+        const pick = e.target.closest('[data-auth-pick]');
+        if (pick) {
+          const val = pick.dataset.authPick;
+          appState.authError = '';
+          if (val === 'admin') {
+            appState.authTarget = { type: 'admin' };
+          } else if (val.startsWith('member|')) {
+            appState.authTarget = { type: 'member', memberId: val.slice(7) };
+          }
+          renderAuthGate();
+          return;
+        }
+        if (e.target.closest('[data-auth-back]')) {
+          appState.authTarget = null;
+          appState.authError = '';
+          renderAuthGate();
+        }
+      });
+
+      authGate.addEventListener('submit', (e) => {
+        if (e.target.id !== 'auth-pin-form') return;
+        e.preventDefault();
+        const target = appState.authTarget;
+        if (!target) return;
+        const profileKey = target.type === 'admin' ? 'admin' : target.memberId;
+        const existingHash = getProfilePinHash(target);
+
+        if (!existingHash) {
+          const pin1 = authGate.querySelector('#auth-pin-1')?.value || '';
+          const pin2 = authGate.querySelector('#auth-pin-2')?.value || '';
+          if (pin1.length < 4) {
+            appState.authError = 'PIN must be at least 4 digits or characters.';
+            return renderAuthGate();
+          }
+          if (pin1 !== pin2) {
+            appState.authError = 'PIN entries do not match. Please try again.';
+            return renderAuthGate();
+          }
+          setProfilePinHash(target, hashPin(profileKey, pin1));
+          persistState();
+          signInAs(target);
+        } else {
+          const entered = authGate.querySelector('#auth-pin-login')?.value || '';
+          if (hashPin(profileKey, entered) !== existingHash) {
+            appState.authError = 'Incorrect PIN. Please try again.';
+            return renderAuthGate();
+          }
+          signInAs(target);
+        }
+      });
+    }
+
+    // Sidebar active profile controls
+    const profileBox = document.getElementById('active-profile-box');
+    if (profileBox) {
+      profileBox.addEventListener('click', (e) => {
+        if (e.target.closest('[data-sidebar-pin]')) return openChangePinModal();
+        if (e.target.closest('[data-sidebar-signout]')) return signOut();
+      });
+    }
+
     // Topbar buttons
     document.getElementById('add-member-top-btn').addEventListener('click', () => openMemberModal());
     document.getElementById('quick-log-btn').addEventListener('click', () => openQuickLogModal());
-    document.getElementById('family-name-btn').addEventListener('click', () => switchView('network'));
+    document.getElementById('family-name-btn').addEventListener('click', () => {
+      if (isAdmin()) switchView('network');
+    });
 
     // Modal close
     document.getElementById('modal-close-btn').addEventListener('click', closeModal);
@@ -3745,6 +3812,7 @@
       // Member-scoped add/edit/delete
       if (target.dataset.editMember) return openMemberModal(getMemberById(target.dataset.editMember));
       if (target.dataset.deleteMember) {
+        if (!guardAdmin('removing family members')) return;
         const m = getMemberById(target.dataset.deleteMember);
         if (!m || !confirm(`Remove ${m.name} and their associated entries?`)) return;
         appState.data.members = appState.data.members.filter((x) => x.id !== m.id);
@@ -3753,6 +3821,8 @@
         appState.data.financialItems = appState.data.financialItems.filter((f) => f.memberId !== m.id);
         appState.data.emotionalLogs = appState.data.emotionalLogs.filter((el) => el.giverId !== m.id && el.receiverId !== m.id);
         appState.data.needFulfillments = appState.data.needFulfillments.filter((nf) => nf.helperId !== m.id && nf.recipientId !== m.id);
+        appState.data.redemptions = appState.data.redemptions.filter((rd) => rd.memberId !== m.id);
+        if (appState.data.auth?.memberPins) delete appState.data.auth.memberPins[m.id];
         if (appState.selectedMemberId === m.id) appState.selectedMemberId = appState.data.members[0]?.id || null;
         if (appState.focusMemberId === m.id) appState.focusMemberId = 'all';
         persistState();
@@ -3771,12 +3841,39 @@
       if (target.dataset.logFulfillAs) return openFulfillNeedModal({ helperId: target.dataset.logFulfillAs });
       if (target.dataset.fulfillSpecific) {
         const [recipientId, needId] = target.dataset.fulfillSpecific.split('|');
-        return openFulfillNeedModal({ recipientId, needId });
+        return openFulfillNeedModal({ helperId: currentMemberId() || null, recipientId, needId });
+      }
+
+      // Access & PIN controls
+      if (target.hasAttribute('data-open-change-pin')) return openChangePinModal();
+      if (target.hasAttribute('data-sign-out')) return signOut();
+      if (target.hasAttribute('data-save-admin-name')) {
+        if (!guardAdmin('renaming the admin profile')) return;
+        const val = document.getElementById('set-admin-name')?.value.trim();
+        if (!val) return showToast('Enter an Admin display name');
+        ensureAuthSchema(appState.data);
+        appState.data.auth.admin.name = val;
+        persistState();
+        renderApp();
+        showToast('Updated Admin profile name');
+        return;
+      }
+      if (target.dataset.adminSetPin) return openAdminSetPinModal(target.dataset.adminSetPin);
+      if (target.dataset.adminClearPin) {
+        if (!guardAdmin('clearing a member PIN')) return;
+        const m = getMemberById(target.dataset.adminClearPin);
+        if (!m || !confirm(`Clear ${m.name}’s PIN so they can set a new one on next sign-in?`)) return;
+        setProfilePinHash({ type: 'member', memberId: m.id }, null);
+        persistState();
+        renderApp();
+        showToast(`Cleared PIN for ${m.name}`);
+        return;
       }
 
       // Deletions
       if (target.dataset.delResp) {
         const [mid, rid] = target.dataset.delResp.split('|');
+        if (!guardMemberEdit(mid)) return;
         const m = getMemberById(mid);
         if (m) m.responsibilities = m.responsibilities.filter((r) => r.id !== rid);
         persistState();
@@ -3784,6 +3881,7 @@
       }
       if (target.dataset.delOb) {
         const [mid, oid] = target.dataset.delOb.split('|');
+        if (!guardMemberEdit(mid)) return;
         const m = getMemberById(mid);
         if (m) m.obligations = m.obligations.filter((o) => o.id !== oid);
         persistState();
@@ -3791,44 +3889,62 @@
       }
       if (target.dataset.delNeed) {
         const [mid, nid] = target.dataset.delNeed.split('|');
+        if (!guardMemberEdit(mid)) return;
         const m = getMemberById(mid);
         if (m) m.needs = m.needs.filter((n) => n.id !== nid);
         persistState();
         return renderApp();
       }
       if (target.dataset.delFulfill) {
-        appState.data.needFulfillments = appState.data.needFulfillments.filter((x) => x.id !== target.dataset.delFulfill);
+        const nf = appState.data.needFulfillments.find((x) => x.id === target.dataset.delFulfill);
+        if (!nf) return;
+        if (!canDeleteFulfillment(nf)) return showToast('You can only delete your own logged care acts');
+        appState.data.needFulfillments = appState.data.needFulfillments.filter((x) => x.id !== nf.id);
         persistState();
         return renderApp();
       }
       if (target.dataset.delEmo) {
-        appState.data.emotionalLogs = appState.data.emotionalLogs.filter((x) => x.id !== target.dataset.delEmo);
+        const el = appState.data.emotionalLogs.find((x) => x.id === target.dataset.delEmo);
+        if (!el) return;
+        if (!canDeleteEmotionalLog(el)) return showToast('You can only delete emotional logs you created');
+        appState.data.emotionalLogs = appState.data.emotionalLogs.filter((x) => x.id !== el.id);
         persistState();
         return renderApp();
       }
       if (target.dataset.delChore) {
-        appState.data.chores = appState.data.chores.filter((x) => x.id !== target.dataset.delChore);
+        const c = appState.data.chores.find((x) => x.id === target.dataset.delChore);
+        if (!c) return;
+        if (!canDeleteChore(c)) return showToast('Only the Household Admin can remove assigned chores');
+        appState.data.chores = appState.data.chores.filter((x) => x.id !== c.id);
         persistState();
         return renderApp();
       }
       if (target.dataset.delGoal) {
-        appState.data.goals = appState.data.goals.filter((x) => x.id !== target.dataset.delGoal);
+        const g = appState.data.goals.find((x) => x.id === target.dataset.delGoal);
+        if (!g) return;
+        if (!guardMemberEdit(g.memberId)) return;
+        appState.data.goals = appState.data.goals.filter((x) => x.id !== g.id);
         persistState();
         return renderApp();
       }
       if (target.dataset.delReward) {
+        if (!guardAdmin('deleting household rewards')) return;
         appState.data.rewards = appState.data.rewards.filter((x) => x.id !== target.dataset.delReward);
         persistState();
         return renderApp();
       }
       if (target.dataset.delRedemption) {
+        if (!guardAdmin('refunding or removing redemptions')) return;
         appState.data.redemptions = appState.data.redemptions.filter((x) => x.id !== target.dataset.delRedemption);
         persistState();
         showToast('Redemption removed & points returned');
         return renderApp();
       }
       if (target.dataset.delFin) {
-        appState.data.financialItems = appState.data.financialItems.filter((x) => x.id !== target.dataset.delFin);
+        const f = appState.data.financialItems.find((x) => x.id === target.dataset.delFin);
+        if (!f) return;
+        if (!guardMemberEdit(f.memberId)) return;
+        appState.data.financialItems = appState.data.financialItems.filter((x) => x.id !== f.id);
         persistState();
         return renderApp();
       }
@@ -3837,6 +3953,7 @@
       if (target.dataset.toggleChore) {
         const c = appState.data.chores.find((x) => x.id === target.dataset.toggleChore);
         if (!c) return;
+        if (!canToggleChore(c)) return showToast('You can only check off your own chores');
         if (c.status === 'Completed') {
           c.status = 'Pending';
           c.completedAt = null;
@@ -3857,6 +3974,7 @@
       if (target.dataset.completeGoal) {
         const g = appState.data.goals.find((x) => x.id === target.dataset.completeGoal);
         if (!g) return;
+        if (!guardMemberEdit(g.memberId)) return;
         g.progress = 100;
         g.status = 'Completed';
         g.completedAt = todayIso();
@@ -3873,11 +3991,12 @@
       }
       if (target.dataset.redeemShop) {
         const sel = document.getElementById('redeem-as-select');
-        const memberId = sel?.value;
+        const memberId = isAdmin() ? sel?.value : currentMemberId();
         if (!memberId) return showToast('Select a family member first');
         return redeemReward(memberId, target.dataset.redeemShop);
       }
       if (target.dataset.toggleRedemption) {
+        if (!guardAdmin('updating redemption fulfillment')) return;
         const rd = appState.data.redemptions.find((x) => x.id === target.dataset.toggleRedemption);
         if (rd) {
           rd.status = rd.status === 'Fulfilled' ? 'Claimed' : 'Fulfilled';
@@ -3894,6 +4013,7 @@
         return;
       }
       if (target.hasAttribute('data-save-settings')) {
+        if (!guardAdmin('changing household settings')) return;
         const fn = document.getElementById('set-family-name')?.value.trim();
         const cur = document.getElementById('set-currency')?.value.trim() || '$';
         const rate = Number(document.getElementById('set-labor-rate')?.value) || 20;
@@ -3906,6 +4026,7 @@
         return;
       }
       if (target.hasAttribute('data-export-json')) {
+        if (!guardAdmin('exporting household backups')) return;
         const blob = new Blob([JSON.stringify(appState.data, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -3917,8 +4038,12 @@
         return;
       }
       if (target.hasAttribute('data-reset-sample')) {
-        if (!confirm('Clear all entries and reset to the Anderson-Sorrell Household members with empty logs?')) return;
+        if (!guardAdmin('resetting household entries')) return;
+        if (!confirm('Clear all entries and reset to the Anderson-Sorrell Household members with empty logs? (Your Admin & Member PINs will be preserved.)')) return;
+        const prevAuth = appState.data.auth ? JSON.parse(JSON.stringify(appState.data.auth)) : null;
         appState.data = createDefaultHouseholdData();
+        if (prevAuth) appState.data.auth = prevAuth;
+        ensureAuthSchema(appState.data);
         appState.focusMemberId = 'all';
         appState.selectedMemberId = appState.data.members[0]?.id || null;
         persistState();
@@ -3927,9 +4052,11 @@
         return;
       }
       if (target.hasAttribute('data-reset-blank')) {
+        if (!guardAdmin('resetting to a blank household')) return;
         const name = prompt('Enter your household name:', appState.data.familyName || 'Our Family');
         if (name === null) return;
-        appState.data = createBlankData(name.trim() || 'Our Family');
+        const prevAdmin = appState.data.auth?.admin || null;
+        appState.data = createBlankData(name.trim() || 'Our Family', prevAdmin);
         appState.focusMemberId = 'all';
         appState.selectedMemberId = null;
         persistState();
@@ -3944,6 +4071,10 @@
       const t = e.target;
 
       if (t.hasAttribute('data-toggle-labor')) {
+        if (!guardAdmin('changing household value settings')) {
+          t.checked = appState.data.includeHouseholdLaborInValue;
+          return;
+        }
         appState.data.includeHouseholdLaborInValue = t.checked;
         persistState();
         renderApp();
@@ -3952,6 +4083,7 @@
 
       if (t.dataset.needStatus) {
         const [mid, nid] = t.dataset.needStatus.split('|');
+        if (!guardMemberEdit(mid)) return renderApp();
         const m = getMemberById(mid);
         const need = m?.needs.find((n) => n.id === nid);
         if (need) {
@@ -3965,6 +4097,7 @@
 
       if (t.dataset.respSlider) {
         const [mid, rid] = t.dataset.respSlider.split('|');
+        if (!guardMemberEdit(mid)) return renderApp();
         const m = getMemberById(mid);
         const resp = m?.responsibilities.find((r) => r.id === rid);
         if (resp) {
@@ -3977,29 +4110,30 @@
 
       if (t.dataset.goalProgress) {
         const g = appState.data.goals.find((x) => x.id === t.dataset.goalProgress);
-        if (g) {
-          g.progress = Number(t.value) || 0;
-          if (g.progress >= 100) {
-            g.status = 'Completed';
-            g.completedAt = todayIso();
-            showToast(`🏆 Achievement unlocked! +${g.rewardPoints} pts`);
-          } else {
-            g.status = 'Active';
-            g.completedAt = null;
-          }
-          persistState();
-          renderApp();
+        if (!g) return;
+        if (!guardMemberEdit(g.memberId)) return renderApp();
+        g.progress = Number(t.value) || 0;
+        if (g.progress >= 100) {
+          g.status = 'Completed';
+          g.completedAt = todayIso();
+          showToast(`🏆 Achievement unlocked! +${g.rewardPoints} pts`);
+        } else {
+          g.status = 'Active';
+          g.completedAt = null;
         }
+        persistState();
+        renderApp();
         return;
       }
 
       if (t.id === 'import-json-input' && t.files?.[0]) {
+        if (!guardAdmin('importing family backups')) return;
         const reader = new FileReader();
         reader.onload = () => {
           try {
             const parsed = JSON.parse(String(reader.result));
             if (!parsed || !Array.isArray(parsed.members)) throw new Error('Invalid format');
-            appState.data = parsed;
+            appState.data = ensureAuthSchema(parsed);
             appState.focusMemberId = 'all';
             appState.selectedMemberId = parsed.members[0]?.id || null;
             persistState();
@@ -4015,6 +4149,7 @@
   }
 
   function redeemReward(memberId, rewardId) {
+    if (!guardMemberEdit(memberId)) return;
     const member = getMemberById(memberId);
     const reward = appState.data.rewards.find((r) => r.id === rewardId);
     if (!member || !reward) return;
