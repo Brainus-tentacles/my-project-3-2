@@ -6634,6 +6634,55 @@
   }
 
   /* =========================
+     Personal & Family Advice Resource Card (Reference Tool + Clear Advisory)
+     ========================= */
+
+  const ADVICE_RESOURCE_URL = 'https://www.freeainotatherapist.com/';
+
+  function renderAdviceResourceCard({ memberName = null, sanctuary = false } = {}) {
+    const scopeLabel = memberName
+      ? `Personal & Family Advice Resource for ${memberName}`
+      : 'Personal & Family Advice Resource';
+    return `
+      <section class="card advice-resource-card ${sanctuary ? 'sanctuary-theme' : ''}" aria-label="Personal and Family Advice Resource">
+        <div class="advice-card-top">
+          <div style="flex:1;min-width:220px;">
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <h3 class="card-title" style="margin:0;">🧭 ${esc(scopeLabel)}</h3>
+              <span class="badge badge-ochre">Reference Tool Only · Not Therapy</span>
+            </div>
+            <p class="card-subtitle" style="margin-top:5px;">
+              Looking for ideas, reflection prompts, or perspective on <strong>personal or family matters</strong>? Visit
+              <a href="${ADVICE_RESOURCE_URL}" target="_blank" rel="noopener noreferrer" class="advice-inline-link">freeainotatherapist.com</a>
+              for AI-guided guidance you can use as a starting point.
+            </p>
+          </div>
+          <a
+            href="${ADVICE_RESOURCE_URL}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn ${sanctuary ? 'btn-rose' : 'btn-primary'} advice-cta-btn"
+          >
+            Open Advice Tool ↗
+          </a>
+        </div>
+
+        <div class="advice-advisory-box" role="note" aria-label="Important Advisory">
+          <div class="advice-advisory-icon" aria-hidden="true">⚠️</div>
+          <div class="advice-advisory-body">
+            <div class="advice-advisory-title">Important Advisory — For Reference Only (Not a Real Therapist)</div>
+            <p class="advice-advisory-text">
+              This external link is provided <strong>strictly for reference</strong> and is <strong>only a supportive tool</strong> to help think through personal and family matters.
+              It is <strong>not</strong> a licensed therapist, counselor, or medical service and must <strong>never replace a real therapist</strong> or qualified professional when real therapeutic or clinical help is needed.
+              If you or a family member are facing serious emotional distress, trauma, or a mental health emergency, please reach out to a licensed therapist or qualified professional (or call/text <strong>988</strong> in the US &amp; Canada for immediate crisis support).
+            </p>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  /* =========================
      VIEW 1: Family Scales Overview
      ========================= */
 
@@ -6645,10 +6694,13 @@
 
     if (summary.metrics.length === 0) {
       return `
-        <div class="card empty-state">
-          <h3>Welcome to HearthScale</h3>
-          <p>Start by adding your family members to see your Emotional, Household Fulfillment, and Income vs. Resources scales come to life.</p>
-          ${isAdmin() ? `<button class="btn btn-primary" data-action="add-member">+ Add First Family Member</button>` : ''}
+        <div class="stack">
+          <div class="card empty-state">
+            <h3>Welcome to HearthScale</h3>
+            <p>Start by adding your family members to see your Emotional, Household Fulfillment, and Income vs. Resources scales come to life.</p>
+            ${isAdmin() ? `<button class="btn btn-primary" data-action="add-member">+ Add First Family Member</button>` : ''}
+          </div>
+          ${renderAdviceResourceCard()}
         </div>
       `;
     }
@@ -6883,6 +6935,9 @@
             </table>
           </div>
         </section>
+
+        <!-- Personal & Family Advice Resource -->
+        ${renderAdviceResourceCard({ memberName: focused ? focused.member.name : (currentMember()?.name || null) })}
       </div>
     `;
   }
@@ -7442,6 +7497,9 @@
         </section>
 
         ${tabBody}
+
+        <!-- Personal & Family Advice Resource -->
+        ${renderAdviceResourceCard({ memberName: mem.name })}
       </div>
     `;
   }
@@ -8772,6 +8830,9 @@
         </div>
 
         ${tabHtml}
+
+        <!-- Personal & Family Advice Resource -->
+        ${renderAdviceResourceCard({ sanctuary: true })}
       </div>
     `;
   }
