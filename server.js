@@ -221,6 +221,115 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/partner-media' && req.method === 'POST') {
+    const mediaId = sanitizeMediaId(req.headers['x-media-id']);
+    if (!mediaId) {
+      return sendJson(res, 400, { error: 'Invalid or missing X-Media-Id header' });
+    }
+    const mimeType = String(req.headers['x-media-mime'] || req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
+    const fileName = decodeURIComponent(String(req.headers['x-media-name'] || 'media')).slice(0, 200);
+    ensureMediaDir();
+    const binPath = path.join(MEDIA_DIR, `${mediaId}.bin`);
+    const metaPath = path.join(MEDIA_DIR, `${mediaId}.meta.json`);
+    const ws = fs.createWriteStream(binPath);
+    let total = 0;
+    let failed = false;
+
+    req.on('data', (chunk) => {
+      if (failed) return;
+      total += chunk.length;
+      if (total > MAX_MEDIA_BYTES) {
+        failed = true;
+        ws.destroy();
+        try { fs.unlinkSync(binPath); } catch {}
+        sendJson(res, 413, { error: 'File exceeds 250 MB limit' });
+        req.destroy();
+        return;
+      }
+      ws.write(chunk);
+    });
+    req.on('end', () => {
+      if (failed) return;
+      ws.end(() => {
+        try {
+          fs.writeFileSync(metaPath, JSON.stringify({ id: mediaId, mimeType, fileName, size: total }, null, 2), 'utf8');
+          sendJson(res, 200, { ok: true, id: mediaId, url: `/api/partner-media/${mediaId}`, size: total });
+        } catch (err) {
+          sendJson(res, 500, { error: err.message });
+        }
+      });
+    });
+    req.on('error', (err) => {
+      if (failed) return;
+      failed = true;
+      ws.destroy();
+      try { fs.unlinkSync(binPath); } catch {}
+      sendJson(res, 400, { error: err.message });
+    });
+    return;
+  }
+
+  if (pathname.startsWith('/api/partner-media/')) {
+    const mediaId = sanitizeMediaId(pathname.slice('/api/partner-media/'.length));
+    if (!mediaId) {
+      return sendJson(res, 400, { error: 'Invalid media ID' });
+    }
+    const binPath = path.join(MEDIA_DIR, `${mediaId}.bin`);
+    const metaPath = path.join(MEDIA_DIR, `${mediaId}.meta.json`);
+
+    if (req.method === 'DELETE') {
+      try { if (fs.existsSync(binPath)) fs.unlinkSync(binPath); } catch {}
+      try { if (fs.existsSync(metaPath)) fs.unlinkSync(metaPath); } catch {}
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET') {
+      if (!fs.existsSync(binPath)) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Media not found');
+        return;
+      }
+      let mimeType = 'application/octet-stream';
+      try {
+        if (fs.existsSync(metaPath)) {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+          if (meta.mimeType) mimeType = meta.mimeType;
+        }
+      } catch {}
+      const stat = fs.statSync(binPath);
+      const fileSize = stat.size;
+      const range = req.headers.range;
+
+      if (range) {
+        const match = /bytes=(\d*)-(\d*)/.exec(range);
+        const start = match && match[1] ? parseInt(match[1], 10) : 0;
+        const end = match && match[2] ? Math.min(parseInt(match[2], 10), fileSize - 1) : fileSize - 1;
+        if (start >= fileSize || start > end) {
+          res.writeHead(416, { 'Content-Range': `bytes */${fileSize}` });
+          res.end();
+          return;
+        }
+        res.writeHead(206, {
+          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': end - start + 1,
+          'Content-Type': mimeType,
+          'Cache-Control': 'private, max-age=3600',
+        });
+        fs.createReadStream(binPath, { start, end }).pipe(res);
+      } else {
+        res.writeHead(200, {
+          'Content-Length': fileSize,
+          'Accept-Ranges': 'bytes',
+          'Content-Type': mimeType,
+          'Cache-Control': 'private, max-age=3600',
+        });
+        fs.createReadStream(binPath).pipe(res);
+      }
+      return;
+    }
+  }
+
   serveStatic(req, res, pathname);
 });
 
