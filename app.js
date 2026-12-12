@@ -3,6 +3,10 @@
 
   const STORAGE_KEY = 'hearthscale_family_state_v3';
   const SESSION_KEY = 'hearthscale_active_session_v1';
+  const CLOUD_CONFIG_KEY = 'hearthscale_cloud_sync_v1';
+  const APK_DOWNLOAD_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases/latest/download/HearthScale.apk';
+  const GITHUB_RELEASES_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases';
+  const LIVE_WEB_APP_URL = 'https://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/';
   const CLIENT_ID = `client_${Math.random().toString(36).slice(2, 10)}`;
   const MEMBER_COLORS = ['#2c6e63', '#3b5b8a', '#c46247', '#b57f24', '#6d597a', '#357a5b', '#9c4a5b', '#4d6b7c'];
   const MEMBER_CATEGORIES = {
@@ -84,8 +88,14 @@
     partnerQaDrafts: {}, // { [`${pairKey}|${date}|${memberId}`]: string }
     partnerQaEditing: {}, // { [`${pairKey}|${date}|${memberId}`]: boolean }
     choresFilterStatus: 'all',
-    networkMode: 'local', // 'local' | 'lan'
+    networkMode: 'local', // 'local' | 'lan' | 'cloud'
     networkInfo: null,
+    cloudConfig: null, // { dbUrl, roomKey, authToken }
+    cloudStatus: 'idle', // 'idle' | 'connecting' | 'connected' | 'error'
+    cloudError: '',
+    cloudLastSyncedAt: null,
+    cloudPollTimer: null,
+    deferredInstallPrompt: null,
     eventSource: null,
     syncTimer: null,
     broadcastChannel: typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hearthscale_sync') : null,
@@ -2176,6 +2186,28 @@
         }
       } catch {}
 
+      if (appState.networkMode === 'cloud' && appState.cloudConfig && file.size <= 4 * 1024 * 1024) {
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result || ''));
+            fr.onerror = reject;
+            fr.readAsDataURL(file);
+          });
+          if (dataUrl) {
+            const res = await fetch(buildCloudUrl(appState.cloudConfig, `/media/${encodeURIComponent(mediaId)}`), {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ dataUrl, mimeType: file.type || '', name: file.name || 'media', uploadedAt: new Date().toISOString() }),
+            });
+            if (res.ok) {
+              await putIdb(mediaId, file);
+              return 'cloud';
+            }
+          }
+        } catch {}
+      }
+
       if (appState.networkMode === 'lan') {
         try {
           const res = await fetch('/api/partner-media', {
@@ -2200,6 +2232,11 @@
 
     async function resolveUrl(mediaId, storage = 'idb') {
       if (!mediaId) return null;
+      if (storage === 'cloud' && appState.cloudConfig) {
+        try {
+          await fetch(buildCloudUrl(appState.cloudConfig, `/media/${encodeURIComponent(mediaId)}`), { method: 'DELETE' });
+        } catch {}
+      }
       if (storage === 'lan' && appState.networkMode === 'lan') {
         return `/api/partner-media/${encodeURIComponent(mediaId)}`;
       }
@@ -2211,6 +2248,22 @@
         const objUrl = URL.createObjectURL(blob);
         urlCache.set(mediaId, objUrl);
         return objUrl;
+      }
+      if (storage === 'cloud' && appState.cloudConfig) {
+        try {
+          const res = await fetch(buildCloudUrl(appState.cloudConfig, `/media/${encodeURIComponent(mediaId)}`), { cache: 'no-store' });
+          if (res.ok) {
+            const payload = await res.json();
+            if (payload && typeof payload.dataUrl === 'string' && payload.dataUrl.startsWith('data:')) {
+              urlCache.set(mediaId, payload.dataUrl);
+              try {
+                const fetchedBlob = await fetch(payload.dataUrl).then((r) => r.blob());
+                await putIdb(mediaId, fetchedBlob);
+              } catch {}
+              return payload.dataUrl;
+            }
+          }
+        } catch {}
       }
       if (storage === 'lan') {
         return `/api/partner-media/${encodeURIComponent(mediaId)}`;
@@ -2225,6 +2278,11 @@
       }
       urlCache.delete(mediaId);
       await deleteIdb(mediaId);
+      if (storage === 'cloud' && appState.cloudConfig) {
+        try {
+          await fetch(buildCloudUrl(appState.cloudConfig, `/media/${encodeURIComponent(mediaId)}`), { method: 'DELETE' });
+        } catch {}
+      }
       if (storage === 'lan' && appState.networkMode === 'lan') {
         try {
           await fetch(`/api/partner-media/${encodeURIComponent(mediaId)}`, { method: 'DELETE' });
@@ -2595,13 +2653,398 @@
     return null;
   }
 
+  /* =========================
+     Cloud Sync Engine (Firebase Realtime Database REST + Live SSE)
+     ========================= */
+
+  function sanitizeRoomKey(raw) {
+    return String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64);
+  }
+
+  function normalizeFirebaseDbUrl(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
+    s = s.replace(/\/+$/, '');
+    // Strip accidental path suffix like /.json
+    s = s.replace(/\/\.json$/i, '');
+    try {
+      const u = new URL(s);
+      return `${u.protocol}//${u.host}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function generateRoomKey() {
+    const slug = sanitizeRoomKey(appState.data?.familyName || 'family').slice(0, 18) || 'hearth';
+    const rand = Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6);
+    return `${slug}-${rand}`;
+  }
+
+  function loadCloudConfig() {
+    try {
+      const raw = localStorage.getItem(CLOUD_CONFIG_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const dbUrl = normalizeFirebaseDbUrl(parsed?.dbUrl);
+      const roomKey = sanitizeRoomKey(parsed?.roomKey);
+      if (!dbUrl || roomKey.length < 3) return null;
+      return {
+        dbUrl,
+        roomKey,
+        authToken: String(parsed?.authToken || '').trim(),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function saveCloudConfig(cfg) {
+    try {
+      if (cfg && cfg.dbUrl && cfg.roomKey) {
+        localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify({
+          dbUrl: normalizeFirebaseDbUrl(cfg.dbUrl),
+          roomKey: sanitizeRoomKey(cfg.roomKey),
+          authToken: String(cfg.authToken || '').trim(),
+        }));
+      } else {
+        localStorage.removeItem(CLOUD_CONFIG_KEY);
+      }
+    } catch {}
+  }
+
+  function toBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromBase64Url(b64) {
+    const norm = String(b64 || '').replace(/-/g, '+').replace(/_/g, '/');
+    const pad = norm.length % 4 ? '='.repeat(4 - (norm.length % 4)) : '';
+    const bin = atob(norm + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function encodeCloudSyncCode(cfg) {
+    if (!cfg || !cfg.dbUrl || !cfg.roomKey) return '';
+    const payload = { d: cfg.dbUrl, r: cfg.roomKey };
+    if (cfg.authToken) payload.t = cfg.authToken;
+    return `HS-SYNC:${toBase64Url(JSON.stringify(payload))}`;
+  }
+
+  function decodeCloudSyncCode(input) {
+    const raw = String(input || '').trim();
+    if (!raw) return null;
+    let token = raw;
+    const hashMatch = raw.match(/[#?&]cloud=([A-Za-z0-9_-]+)/);
+    if (hashMatch) token = hashMatch[1];
+    else if (raw.toUpperCase().startsWith('HS-SYNC:')) token = raw.slice(8).trim();
+
+    try {
+      const jsonStr = token.startsWith('{') ? token : fromBase64Url(token);
+      const obj = JSON.parse(jsonStr);
+      const dbUrl = normalizeFirebaseDbUrl(obj.d || obj.dbUrl || obj.databaseURL);
+      const roomKey = sanitizeRoomKey(obj.r || obj.roomKey || obj.household);
+      const authToken = String(obj.t || obj.authToken || '').trim();
+      if (!dbUrl || roomKey.length < 3) return null;
+      return { dbUrl, roomKey, authToken };
+    } catch {
+      return null;
+    }
+  }
+
+  function buildCloudInviteUrl(cfg) {
+    if (!cfg || !cfg.dbUrl || !cfg.roomKey) return LIVE_WEB_APP_URL;
+    const code = encodeCloudSyncCode(cfg).replace(/^HS-SYNC:/, '');
+    const isHostedHttp = typeof window !== 'undefined' &&
+      /^https?:\/\//i.test(window.location.href) &&
+      !/^https?:\/\/localhost\b/i.test(window.location.href);
+    const base = isHostedHttp ? window.location.href.split('#')[0].split('?')[0] : LIVE_WEB_APP_URL;
+    return `${base}#cloud=${code}`;
+  }
+
+  function buildCloudUrl(cfg, subPath = '') {
+    const base = `${cfg.dbUrl}/hearthscale/${encodeURIComponent(cfg.roomKey)}${subPath}.json`;
+    return cfg.authToken ? `${base}?auth=${encodeURIComponent(cfg.authToken)}` : base;
+  }
+
+  async function cloudFetchSnapshot(cfg) {
+    const res = await fetch(buildCloudUrl(cfg, '/state'), { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(res.status === 401 || res.status === 403
+        ? 'Firebase permission denied — check your Realtime Database rules or auth token'
+        : `Cloud server returned HTTP ${res.status}`);
+    }
+    return res.json();
+  }
+
+  async function cloudPushSnapshot(cfg, stateObj) {
+    const payload = {
+      state: stateObj,
+      updatedAt: stateObj.updatedAt || new Date().toISOString(),
+      clientId: CLIENT_ID,
+    };
+    const res = await fetch(buildCloudUrl(cfg, '/state'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new Error(res.status === 401 || res.status === 403
+        ? 'Firebase write denied — verify your Realtime Database rules'
+        : `Cloud save failed (HTTP ${res.status})`);
+    }
+    appState.cloudLastSyncedAt = new Date().toISOString();
+    appState.cloudStatus = 'connected';
+    appState.cloudError = '';
+    updateSyncBadge();
+    return true;
+  }
+
+  function applyRemoteCloudPayload(payload, silent = false) {
+    if (!payload || typeof payload !== 'object' || !payload.state) return false;
+    if (payload.clientId === CLIENT_ID) return false;
+    const incomingTs = payload.updatedAt || payload.state.updatedAt || '';
+    if (incomingTs && appState.data?.updatedAt && incomingTs === appState.data.updatedAt) {
+      return false;
+    }
+    appState.data = ensureAuthSchema(payload.state);
+    appState.cloudLastSyncedAt = new Date().toISOString();
+    saveLocal();
+    validateSession();
+    renderApp();
+    if (!silent) showToast('☁️ Synced live update from family member');
+    return true;
+  }
+
+  function disconnectCloudStreams() {
+    if (appState.eventSource) {
+      try { appState.eventSource.close(); } catch {}
+      appState.eventSource = null;
+    }
+    if (appState.cloudPollTimer) {
+      clearInterval(appState.cloudPollTimer);
+      appState.cloudPollTimer = null;
+    }
+  }
+
+  function startCloudLiveStream(cfg) {
+    disconnectCloudStreams();
+    if (!cfg) return;
+
+    if (typeof EventSource !== 'undefined') {
+      try {
+        const es = new EventSource(buildCloudUrl(cfg, '/state'));
+        appState.eventSource = es;
+
+        const handleFirebaseEvent = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (!msg) return;
+            appState.cloudStatus = 'connected';
+            appState.cloudError = '';
+            updateSyncBadge();
+            if (msg.path === '/' && msg.data && msg.data.state) {
+              applyRemoteCloudPayload(msg.data, false);
+            } else if (msg.path && msg.path !== '/') {
+              // Partial update — pull full consistent snapshot
+              cloudFetchSnapshot(cfg).then((snap) => applyRemoteCloudPayload(snap, false)).catch(() => {});
+            }
+          } catch {}
+        };
+
+        es.addEventListener('put', handleFirebaseEvent);
+        es.addEventListener('patch', handleFirebaseEvent);
+        es.onerror = () => {
+          // Keep polling fallback running seamlessly on mobile networks
+          if (appState.networkMode === 'cloud' && appState.cloudStatus !== 'connected') {
+            appState.cloudStatus = 'connecting';
+            updateSyncBadge();
+          }
+        };
+      } catch {}
+    }
+
+    // Lightweight periodic poll fallback for mobile WebViews / background resume
+    appState.cloudPollTimer = setInterval(async () => {
+      if (appState.networkMode !== 'cloud' || !appState.cloudConfig) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      try {
+        const res = await fetch(buildCloudUrl(appState.cloudConfig, '/state/updatedAt'), { cache: 'no-store' });
+        if (!res.ok) return;
+        const remoteTs = await res.json();
+        if (remoteTs && typeof remoteTs === 'string' && remoteTs !== appState.data?.updatedAt) {
+          const snap = await cloudFetchSnapshot(appState.cloudConfig);
+          applyRemoteCloudPayload(snap, false);
+        }
+      } catch {}
+    }, 10000);
+  }
+
+  async function connectToCloudSync(cfg, { pushIfEmpty = true, silent = false } = {}) {
+    const cleanCfg = {
+      dbUrl: normalizeFirebaseDbUrl(cfg?.dbUrl),
+      roomKey: sanitizeRoomKey(cfg?.roomKey),
+      authToken: String(cfg?.authToken || '').trim(),
+    };
+    if (!cleanCfg.dbUrl || cleanCfg.roomKey.length < 3) {
+      throw new Error('Enter a valid Firebase Realtime Database URL and a Household Room Code (at least 3 characters).');
+    }
+
+    appState.cloudStatus = 'connecting';
+    appState.cloudError = '';
+    updateSyncBadge();
+
+    const remote = await cloudFetchSnapshot(cleanCfg);
+
+    appState.cloudConfig = cleanCfg;
+    appState.networkMode = 'cloud';
+    saveCloudConfig(cleanCfg);
+
+    if (remote && remote.state && Array.isArray(remote.state.members)) {
+      appState.data = ensureAuthSchema(remote.state);
+      saveLocal();
+      validateSession();
+    } else if (pushIfEmpty) {
+      if (!appState.data) {
+        appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
+      }
+      appState.data.updatedAt = new Date().toISOString();
+      await cloudPushSnapshot(cleanCfg, appState.data);
+      saveLocal();
+    }
+
+    appState.cloudStatus = 'connected';
+    appState.cloudError = '';
+    appState.cloudLastSyncedAt = new Date().toISOString();
+    startCloudLiveStream(cleanCfg);
+    updateSyncBadge();
+    renderApp();
+    if (!silent) {
+      showToast(`☁️ Connected to Family Cloud Sync (${cleanCfg.roomKey})`);
+    }
+    return true;
+  }
+
+  function disconnectFromCloudSync() {
+    disconnectCloudStreams();
+    appState.cloudConfig = null;
+    appState.cloudStatus = 'idle';
+    appState.cloudError = '';
+    appState.cloudLastSyncedAt = null;
+    appState.networkMode = 'local';
+    saveCloudConfig(null);
+    updateSyncBadge();
+    renderApp();
+    showToast('Disconnected from Cloud Sync — switched to Local Device Mode');
+  }
+
+  function openJoinCloudSyncModal() {
+    const cfg = appState.cloudConfig;
+    openModal(
+      '☁️ Connect to Family Cloud Sync',
+      `
+        <form id="join-cloud-modal-form" class="form-grid">
+          <p style="margin:0;font-size:0.88rem;color:var(--text-secondary);">
+            Paste the <strong>Family Sync Code</strong> (<code>HS-SYNC:…</code>) or invite link sent by your Household Admin to sync all family profiles, scales, chores, and Partner Sanctuary live across phones.
+          </p>
+          <div class="field">
+            <label for="jc-sync-code">Family Sync Code or Invite Link</label>
+            <textarea id="jc-sync-code" class="textarea" rows="3" placeholder="Paste HS-SYNC:… code or invite link here">${esc(cfg ? encodeCloudSyncCode(cfg) : '')}</textarea>
+          </div>
+          <details style="font-size:0.84rem;color:var(--text-secondary);">
+            <summary style="cursor:pointer;font-weight:600;color:var(--pine);">Or enter Firebase Realtime Database details manually</summary>
+            <div class="form-grid" style="margin-top:10px;">
+              <div class="field">
+                <label for="jc-db-url">Firebase Realtime Database URL</label>
+                <input id="jc-db-url" class="input" placeholder="https://your-project-default-rtdb.firebaseio.com" value="${esc(cfg?.dbUrl || '')}" />
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="jc-room-key">Household Room Code</label>
+                  <input id="jc-room-key" class="input" placeholder="e.g. anderson-sorrell-7f3a" value="${esc(cfg?.roomKey || '')}" />
+                </div>
+                <div class="field">
+                  <label for="jc-auth-token">Auth Token (Optional)</label>
+                  <input id="jc-auth-token" class="input" placeholder="Optional" value="${esc(cfg?.authToken || '')}" />
+                </div>
+              </div>
+            </div>
+          </details>
+          <div id="jc-status" class="qa-parse-status hidden"></div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary" id="jc-submit-btn">☁️ Connect &amp; Sync</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#join-cloud-modal-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const codeStr = body.querySelector('#jc-sync-code')?.value.trim() || '';
+          const statusEl = body.querySelector('#jc-status');
+          const btn = body.querySelector('#jc-submit-btn');
+
+          let nextCfg = decodeCloudSyncCode(codeStr);
+          if (!nextCfg) {
+            const dbUrl = body.querySelector('#jc-db-url')?.value.trim() || '';
+            const roomKey = body.querySelector('#jc-room-key')?.value.trim() || '';
+            const authToken = body.querySelector('#jc-auth-token')?.value.trim() || '';
+            if (dbUrl && roomKey) nextCfg = { dbUrl, roomKey, authToken };
+          }
+          if (!nextCfg) {
+            statusEl.className = 'qa-parse-status warn';
+            statusEl.textContent = '⚠️ Paste a valid HS-SYNC code / invite link, or enter your Firebase URL and Room Code.';
+            return;
+          }
+
+          btn.disabled = true;
+          btn.textContent = 'Connecting…';
+          statusEl.className = 'qa-parse-status neutral';
+          statusEl.textContent = 'Connecting to Family Cloud Sync…';
+          try {
+            await connectToCloudSync(nextCfg, { pushIfEmpty: true });
+            closeModal();
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = '☁️ Connect & Sync';
+            statusEl.className = 'qa-parse-status warn';
+            statusEl.textContent = `⚠️ ${err?.message || 'Could not connect to Cloud Sync.'}`;
+          }
+        });
+      }
+    );
+  }
+
   async function persistState(broadcast = true) {
     appState.data.updatedAt = new Date().toISOString();
     saveLocal();
     if (broadcast && appState.broadcastChannel) {
       appState.broadcastChannel.postMessage({ type: 'state-updated', clientId: CLIENT_ID, data: appState.data });
     }
-    if (appState.networkMode === 'lan') {
+    if (appState.networkMode === 'cloud' && appState.cloudConfig) {
+      clearTimeout(appState.syncTimer);
+      appState.syncTimer = setTimeout(async () => {
+        try {
+          await cloudPushSnapshot(appState.cloudConfig, appState.data);
+        } catch (err) {
+          console.warn('Cloud sync PUT failed:', err);
+          appState.cloudStatus = 'error';
+          appState.cloudError = err?.message || 'Cloud sync failed';
+          updateSyncBadge();
+        }
+      }, 180);
+    } else if (appState.networkMode === 'lan') {
       clearTimeout(appState.syncTimer);
       appState.syncTimer = setTimeout(async () => {
         try {
@@ -2623,7 +3066,14 @@
     const subLabel = document.getElementById('sync-sub-label');
     if (!card || !modeLabel || !subLabel) return;
 
-    if (appState.networkMode === 'lan') {
+    if (appState.networkMode === 'cloud' && appState.cloudConfig) {
+      card.classList.remove('local');
+      card.classList.add('lan');
+      modeLabel.textContent = appState.cloudStatus === 'error' ? 'Cloud Sync Retrying' : 'Cloud Live Sync';
+      subLabel.textContent = appState.cloudLastSyncedAt
+        ? `Synced ${fmtShortTime(appState.cloudLastSyncedAt)} · ${appState.cloudConfig.roomKey}`
+        : `Room: ${appState.cloudConfig.roomKey}`;
+    } else if (appState.networkMode === 'lan') {
       card.classList.remove('local');
       card.classList.add('lan');
       const count = Math.max(1, appState.networkInfo?.connectedDevices || 1);
@@ -2633,52 +3083,99 @@
       card.classList.remove('lan');
       card.classList.add('local');
       modeLabel.textContent = 'Local Device Mode';
-      subLabel.textContent = 'Saved in this browser';
+      subLabel.textContent = 'Tap Cloud Sync to share';
     }
   }
 
   async function initSyncAndData() {
-    // Attempt to detect HearthScale LAN Server
-    let serverDetected = false;
-    if (window.location.protocol.startsWith('http')) {
-      try {
-        const res = await fetch('/api/health', { cache: 'no-store' });
-        if (res.ok) {
-          const info = await res.json();
-          if (info && info.mode === 'lan-server') {
-            serverDetected = true;
-            appState.networkMode = 'lan';
-            appState.networkInfo = info;
+    // 1. Check for auto-join Family Cloud Sync link (#cloud=... or ?cloud=...)
+    let inviteCloudCfg = null;
+    try {
+      const hashOrSearch = `${window.location.hash || ''}&${window.location.search || ''}`;
+      if (hashOrSearch.includes('cloud=')) {
+        inviteCloudCfg = decodeCloudSyncCode(hashOrSearch);
+        if (inviteCloudCfg) {
+          saveCloudConfig(inviteCloudCfg);
+          if (window.history?.replaceState) {
+            window.history.replaceState(null, '', window.location.pathname);
           }
         }
-      } catch {
-        serverDetected = false;
       }
-    }
+    } catch {}
 
-    if (serverDetected) {
+    const savedCloudCfg = inviteCloudCfg || loadCloudConfig();
+    let cloudConnected = false;
+
+    if (savedCloudCfg) {
+      appState.cloudConfig = savedCloudCfg;
+      appState.networkMode = 'cloud';
+      appState.cloudStatus = 'connecting';
       try {
-        const res = await fetch('/api/state', { cache: 'no-store' });
-        const payload = await res.json();
-        if (payload.exists && payload.state) {
-          appState.data = ensureAuthSchema(payload.state);
+        const remote = await cloudFetchSnapshot(savedCloudCfg);
+        if (remote && remote.state && Array.isArray(remote.state.members)) {
+          appState.data = ensureAuthSchema(remote.state);
           saveLocal();
         } else {
           appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
-          await fetch('/api/state', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ state: appState.data, clientId: CLIENT_ID }),
-          });
+          await cloudPushSnapshot(savedCloudCfg, appState.data);
         }
-      } catch {
+        appState.cloudStatus = 'connected';
+        appState.cloudLastSyncedAt = new Date().toISOString();
+        startCloudLiveStream(savedCloudCfg);
+        cloudConnected = true;
+      } catch (err) {
+        console.warn('Cloud sync initial connect failed, falling back to cached state:', err);
+        appState.cloudStatus = 'error';
+        appState.cloudError = err?.message || 'Offline — using cached household data';
         appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
+        startCloudLiveStream(savedCloudCfg);
+        cloudConnected = true;
       }
-      connectSse();
-    } else {
-      appState.networkMode = 'local';
-      appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
-      saveLocal();
+    }
+
+    // 2. If Cloud Sync is not configured, check for HearthScale LAN Server
+    if (!cloudConnected) {
+      let serverDetected = false;
+      if (window.location.protocol.startsWith('http')) {
+        try {
+          const res = await fetch('/api/health', { cache: 'no-store' });
+          if (res.ok) {
+            const info = await res.json();
+            if (info && info.mode === 'lan-server') {
+              serverDetected = true;
+              appState.networkMode = 'lan';
+              appState.networkInfo = info;
+            }
+          }
+        } catch {
+          serverDetected = false;
+        }
+      }
+
+      if (serverDetected) {
+        try {
+          const res = await fetch('/api/state', { cache: 'no-store' });
+          const payload = await res.json();
+          if (payload.exists && payload.state) {
+            appState.data = ensureAuthSchema(payload.state);
+            saveLocal();
+          } else {
+            appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
+            await fetch('/api/state', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ state: appState.data, clientId: CLIENT_ID }),
+            });
+          }
+        } catch {
+          appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
+        }
+        connectSse();
+      } else {
+        appState.networkMode = 'local';
+        appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
+        saveLocal();
+      }
     }
 
     appState.session = loadSession();
@@ -2707,6 +3204,18 @@
       }
     });
 
+    // Pull latest cloud state immediately when returning to the app on a phone
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && appState.networkMode === 'cloud' && appState.cloudConfig) {
+        cloudFetchSnapshot(appState.cloudConfig).then((snap) => applyRemoteCloudPayload(snap, true)).catch(() => {});
+      }
+    });
+    window.addEventListener('online', () => {
+      if (appState.networkMode === 'cloud' && appState.cloudConfig) {
+        cloudFetchSnapshot(appState.cloudConfig).then((snap) => applyRemoteCloudPayload(snap, true)).catch(() => {});
+      }
+    });
+
     if (currentMemberId()) {
       appState.selectedMemberId = currentMemberId();
     } else if (appState.data.members.length > 0 && !appState.selectedMemberId) {
@@ -2715,6 +3224,9 @@
 
     updateSyncBadge();
     renderApp();
+    if (inviteCloudCfg) {
+      showToast(`☁️ Joined Family Cloud Sync (${inviteCloudCfg.roomKey})!`);
+    }
   }
 
   function connectSse() {
@@ -3811,6 +4323,20 @@
           <p class="auth-subtitle">HearthScale · ${appState.authMode === 'signup' ? 'Create your family member profile' : 'Choose your profile to sign in or sign up'}</p>
         </div>
         ${bodyHtml}
+        <div class="auth-cloud-strip">
+          ${appState.networkMode === 'cloud' && appState.cloudConfig ? `
+            <div class="row" style="gap:8px;">
+              <span class="badge badge-sage">☁️ Cloud Synced</span>
+              <span style="font-size:0.8rem;color:var(--text-secondary);">Room: <strong>${esc(appState.cloudConfig.roomKey)}</strong></span>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" data-auth-join-cloud>Switch Sync Room</button>
+          ` : `
+            <div style="font-size:0.81rem;color:var(--text-secondary);">
+              <strong>On a new phone or Android APK?</strong> Connect to your family’s live Cloud Sync room first.
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" data-auth-join-cloud>☁️ Join Family Cloud Sync</button>
+          `}
+        </div>
       </div>
     `;
 
