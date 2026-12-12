@@ -323,6 +323,8 @@
         logs: [],
         wishes: [],
         notes: [],
+        media: [],
+        photoShoots: [],
       };
     }
     const sp = appState.data.partnerSpaces[pairKey];
@@ -330,8 +332,173 @@
     if (!Array.isArray(sp.logs)) sp.logs = [];
     if (!Array.isArray(sp.wishes)) sp.wishes = [];
     if (!Array.isArray(sp.notes)) sp.notes = [];
+    if (!Array.isArray(sp.media)) sp.media = [];
+    if (!Array.isArray(sp.photoShoots)) sp.photoShoots = [];
     return sp;
   }
+
+  /* =========================
+     Private Partner Media Store (LAN Server + IndexedDB Fallback)
+     ========================= */
+
+  const PartnerMediaStore = (() => {
+    const DB_NAME = 'hearthscale_partner_media_v1';
+    const STORE_NAME = 'blobs';
+    let dbPromise = null;
+    const urlCache = new Map();
+
+    function openDb() {
+      if (dbPromise) return dbPromise;
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      dbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+              db.createObjectStore(STORE_NAME);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+      return dbPromise;
+    }
+
+    async function putIdb(mediaId, blob) {
+      const db = await openDb();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(blob, mediaId);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+    }
+
+    async function getIdb(mediaId) {
+      const db = await openDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).get(mediaId);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    async function deleteIdb(mediaId) {
+      const db = await openDb();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).delete(mediaId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    async function saveFile(mediaId, file) {
+      // Cache immediately for instant preview
+      try {
+        if (typeof URL !== 'undefined' && URL.createObjectURL) {
+          const prev = urlCache.get(mediaId);
+          if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+          urlCache.set(mediaId, URL.createObjectURL(file));
+        }
+      } catch {}
+
+      if (appState.networkMode === 'lan') {
+        try {
+          const res = await fetch('/api/partner-media', {
+            method: 'POST',
+            headers: {
+              'Content-Type': file.type || 'application/octet-stream',
+              'X-Media-Id': mediaId,
+              'X-Media-Mime': file.type || 'application/octet-stream',
+              'X-Media-Name': encodeURIComponent(file.name || 'media'),
+            },
+            body: file,
+          });
+          if (res.ok) {
+            return 'lan';
+          }
+        } catch {}
+      }
+
+      await putIdb(mediaId, file);
+      return 'idb';
+    }
+
+    async function resolveUrl(mediaId, storage = 'idb') {
+      if (!mediaId) return null;
+      if (storage === 'lan' && appState.networkMode === 'lan') {
+        return `/api/partner-media/${encodeURIComponent(mediaId)}`;
+      }
+      if (urlCache.has(mediaId)) {
+        return urlCache.get(mediaId);
+      }
+      const blob = await getIdb(mediaId);
+      if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
+        const objUrl = URL.createObjectURL(blob);
+        urlCache.set(mediaId, objUrl);
+        return objUrl;
+      }
+      if (storage === 'lan') {
+        return `/api/partner-media/${encodeURIComponent(mediaId)}`;
+      }
+      return null;
+    }
+
+    async function deleteFile(mediaId, storage = 'idb') {
+      const cached = urlCache.get(mediaId);
+      if (cached && cached.startsWith('blob:')) {
+        try { URL.revokeObjectURL(cached); } catch {}
+      }
+      urlCache.delete(mediaId);
+      await deleteIdb(mediaId);
+      if (storage === 'lan' && appState.networkMode === 'lan') {
+        try {
+          await fetch(`/api/partner-media/${encodeURIComponent(mediaId)}`, { method: 'DELETE' });
+        } catch {}
+      }
+    }
+
+    function hydrateMediaIn(root) {
+      if (!root || typeof root.querySelectorAll !== 'function') return;
+      const nodes = root.querySelectorAll('[data-media-id]');
+      nodes.forEach((el) => {
+        const id = el.dataset.mediaId;
+        const storage = el.dataset.mediaStorage || 'idb';
+        if (!id) return;
+        resolveUrl(id, storage).then((url) => {
+          if (!url) return;
+          if (el.tagName === 'A') {
+            el.href = url;
+          } else if (el.getAttribute('src') !== url) {
+            el.src = url;
+          }
+        });
+      });
+    }
+
+    return { saveFile, resolveUrl, deleteFile, hydrateMediaIn };
+  })();
 
   function clearStalePartnerReferences(memberId) {
     if (!appState.data?.members) return;
@@ -1017,8 +1184,38 @@
     const checkIns = space.checkIns || [];
     const wishes = space.wishes || [];
     const notes = space.notes || [];
+    const media = space.media || [];
+    const photoShoots = space.photoShoots || [];
 
     const enjoyedWishes = wishes.filter((w) => w.status === 'Enjoyed');
+
+    function getNoteRecipientId(nt) {
+      if (nt.recipientId) return nt.recipientId;
+      return nt.authorId === memberA.id ? memberB.id : memberA.id;
+    }
+
+    let tokensAvailableA = 0;
+    let tokensAvailableB = 0;
+    let tokensPendingA = 0;
+    let tokensPendingB = 0;
+    let tokensFulfilledCount = 0;
+
+    for (const nt of notes) {
+      if (!nt.token) continue;
+      const recip = getNoteRecipientId(nt);
+      const rem = Number(nt.token.usesRemaining) || 0;
+      const reds = Array.isArray(nt.token.redemptions) ? nt.token.redemptions : [];
+      const pending = reds.filter((r) => r.status !== 'Fulfilled').length;
+      const fulfilled = reds.filter((r) => r.status === 'Fulfilled').length;
+      tokensFulfilledCount += fulfilled;
+      if (recip === memberA.id) {
+        tokensAvailableA += rem;
+        tokensPendingA += pending;
+      } else if (recip === memberB.id) {
+        tokensAvailableB += rem;
+        tokensPendingB += pending;
+      }
+    }
 
     function avg(arr) {
       if (!arr.length) return null;
@@ -1028,7 +1225,7 @@
     function computeForMember(mem) {
       const memCheckIns = checkIns.filter((c) => c.memberId === mem.id);
       const latestCheckIn = memCheckIns[0] || null;
-      const notesReceived = notes.filter((n) => n.authorId !== mem.id);
+      const notesReceived = notes.filter((n) => getNoteRecipientId(n) === mem.id);
       const wishesEnjoyedForMem = enjoyedWishes.filter((w) => w.authorId === mem.id);
 
       const trustSamples = [];
@@ -1058,11 +1255,31 @@
         loveSamples.push(95);
       }
 
-      // Received private notes lift love & trust
-      for (const nt of notesReceived.slice(0, 4)) {
+      // Received private notes & fulfilled action tokens lift trust, happiness & love
+      for (const nt of notesReceived.slice(0, 6)) {
         loveSamples.push(92);
         if (nt.tag === 'Trust') trustSamples.push(95);
         if (nt.tag === 'Desire') intimacySamples.push(92);
+        if (nt.token) {
+          loveSamples.push(95);
+          const fulfilledReds = (nt.token.redemptions || []).filter((r) => r.status === 'Fulfilled').length;
+          for (let k = 0; k < Math.min(3, fulfilledReds); k++) {
+            trustSamples.push(98);
+            happinessSamples.push(98);
+            loveSamples.push(98);
+          }
+        }
+      }
+
+      // Media shared for this partner or created together lifts intimacy & love
+      const mediaForMem = media.filter((m) => m.forPartnerId === mem.id || m.collection === 'together-videos');
+      for (let i = 0; i < Math.min(4, mediaForMem.length); i++) {
+        intimacySamples.push(92);
+        loveSamples.push(90);
+      }
+      for (let i = 0; i < Math.min(3, photoShoots.length); i++) {
+        intimacySamples.push(94);
+        happinessSamples.push(92);
       }
 
       const trust = trustSamples.length ? Math.min(100, Math.round(avg(trustSamples))) : null;
@@ -1105,13 +1322,29 @@
       }
     }
     for (const nt of notes) {
-      if (nt.authorId === memberA.id) aCarePoints += 1;
-      else if (nt.authorId === memberB.id) bCarePoints += 1;
+      const bonus = nt.token ? 1.5 : 1;
+      if (nt.authorId === memberA.id) aCarePoints += bonus;
+      else if (nt.authorId === memberB.id) bCarePoints += bonus;
+      if (nt.token) {
+        const fulfilledReds = (nt.token.redemptions || []).filter((r) => r.status === 'Fulfilled').length;
+        if (nt.authorId === memberA.id) aCarePoints += fulfilledReds * 1.5;
+        else if (nt.authorId === memberB.id) bCarePoints += fulfilledReds * 1.5;
+      }
+    }
+    for (const m of media) {
+      if (m.uploadedBy === memberA.id) aCarePoints += 1;
+      else if (m.uploadedBy === memberB.id) bCarePoints += 1;
+    }
+    for (const sh of photoShoots) {
+      aCarePoints += 0.75;
+      bCarePoints += 0.75;
     }
     for (const w of enjoyedWishes) {
       if (w.authorId === memberB.id) aCarePoints += 1.5;
       else if (w.authorId === memberA.id) bCarePoints += 1.5;
     }
+
+    const shootPhotosCount = photoShoots.reduce((s, sh) => s + (sh.photos?.length || 0), 0);
 
     return {
       space,
@@ -1122,12 +1355,22 @@
       love: combine(a.love, b.love),
       intimacy: combine(a.intimacy, b.intimacy),
       overall: combine(a.overall, b.overall),
-      hasData: logs.length > 0 || checkIns.length > 0 || wishes.length > 0 || notes.length > 0,
+      hasData: logs.length > 0 || checkIns.length > 0 || wishes.length > 0 || notes.length > 0 || media.length > 0 || photoShoots.length > 0,
       logsCount: logs.length,
       checkInsCount: checkIns.length,
       wishesOpen: wishes.filter((w) => w.status !== 'Enjoyed').length,
       wishesEnjoyed: enjoyedWishes.length,
       notesCount: notes.length,
+      tokensAvailableA,
+      tokensAvailableB,
+      tokensPendingA,
+      tokensPendingB,
+      tokensAvailableTotal: tokensAvailableA + tokensAvailableB,
+      tokensFulfilledCount,
+      mediaCount: media.length,
+      shootsCount: photoShoots.length,
+      shootPhotosCount,
+      vaultTotalCount: media.length + photoShoots.length,
       aCarePoints: Math.round(aCarePoints * 10) / 10,
       bCarePoints: Math.round(bCarePoints * 10) / 10,
     };
@@ -1193,10 +1436,12 @@
      Modal Infrastructure
      ========================= */
 
-  function openModal(title, htmlContent, onBind) {
+  function openModal(title, htmlContent, onBind, opts = {}) {
     const backdrop = document.getElementById('modal-backdrop');
+    const card = backdrop.querySelector('.modal-card');
     const titleEl = document.getElementById('modal-title');
     const bodyEl = document.getElementById('modal-body');
+    if (card) card.classList.toggle('modal-wide', Boolean(opts.wide));
     titleEl.textContent = title;
     bodyEl.innerHTML = htmlContent;
     backdrop.classList.remove('hidden');
@@ -1204,7 +1449,12 @@
   }
 
   function closeModal() {
-    document.getElementById('modal-backdrop').classList.add('hidden');
+    const backdrop = document.getElementById('modal-backdrop');
+    if (!backdrop) return;
+    backdrop.querySelectorAll('video').forEach((v) => { try { v.pause(); } catch {} });
+    const card = backdrop.querySelector('.modal-card');
+    if (card) card.classList.remove('modal-wide');
+    backdrop.classList.add('hidden');
   }
 
   function memberOptionsHtml(selectedId = '', includeFamily = false, includeAdmin = false) {
@@ -2914,15 +3164,16 @@
     );
   }
 
-  function openPartnerNoteModal(pairKey) {
+  function openPartnerNoteModal(pairKey, preselectToken = false) {
     const pair = getPairObjByKey(pairKey);
     if (!pair) return showToast('Private Partner Sanctuary access required');
     const [mA, mB] = pair.members;
     const meId = currentMemberId();
     const defaultAuthor = (!isAdmin() && meId) ? meId : mA.id;
+    const defaultRecipient = defaultAuthor === mA.id ? mB.id : mA.id;
 
     openModal(
-      'Write Private Love & Appreciation Note',
+      preselectToken ? 'Give Love Note with Redeemable Action Token' : 'Write Private Love Note & Action Token',
       `
         <form id="partner-note-form" class="form-grid">
           <div class="form-row-2">
@@ -2930,11 +3181,11 @@
               <label for="pn-author">From</label>
               ${isAdmin()
                 ? `<select id="pn-author" class="select-input">
-                    <option value="${esc(mA.id)}" ${defaultAuthor === mA.id ? 'selected' : ''}>${esc(mA.name)}</option>
-                    <option value="${esc(mB.id)}" ${defaultAuthor === mB.id ? 'selected' : ''}>${esc(mB.name)}</option>
+                    <option value="${esc(mA.id)}" ${defaultAuthor === mA.id ? 'selected' : ''}>${esc(mA.name)} → For ${esc(mB.name)}</option>
+                    <option value="${esc(mB.id)}" ${defaultAuthor === mB.id ? 'selected' : ''}>${esc(mB.name)} → For ${esc(mA.name)}</option>
                   </select>`
                 : `<input type="hidden" id="pn-author" value="${esc(defaultAuthor)}" />
-                   <div class="input" style="background:var(--bg-subtle);font-weight:600;">${esc(getMemberName(defaultAuthor))}</div>`
+                   <div class="input" style="background:var(--bg-subtle);font-weight:600;">${esc(getMemberName(defaultAuthor))} → For ${esc(getMemberName(defaultRecipient))}</div>`
               }
             </div>
             <div class="field">
@@ -2948,37 +3199,576 @@
             </div>
           </div>
           <div class="field">
-            <label for="pn-message">Message</label>
+            <label for="pn-message">Love Note Message</label>
             <textarea id="pn-message" class="textarea" required placeholder="Tell your partner something you love, appreciate, or look forward to together..."></textarea>
           </div>
+
+          <div class="token-attach-box">
+            <label class="toggle-label" style="font-weight:700;color:#7a4e10;">
+              <input type="checkbox" id="pn-attach-token" ${preselectToken ? 'checked' : ''} />
+              <span>🎟️ Attach a Redeemable Action Token (your partner can cash this in later)</span>
+            </label>
+            <div id="pn-token-fields" class="form-grid ${preselectToken ? '' : 'hidden'}" style="gap:10px;">
+              <div class="field">
+                <label for="pn-token-preset">Preassigned Action Preset</label>
+                <select id="pn-token-preset" class="select-input">
+                  ${PARTNER_TOKEN_PRESETS.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="pn-token-action">Preassigned Action (What this token redeems for)</label>
+                <input id="pn-token-action" class="input" value="${esc(PARTNER_TOKEN_PRESETS[0])}" placeholder="e.g., 30-min sensual massage, Romantic date night, Uninterrupted evening together" />
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="pn-token-uses">Number of Uses / Tokens</label>
+                  <select id="pn-token-uses" class="select-input">
+                    ${[1, 2, 3, 5, 10].map((n) => `<option value="${n}">${n} ${n === 1 ? 'use' : 'uses'}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pn-token-exp">Expiration Date (Optional)</label>
+                  <input id="pn-token-exp" type="date" class="input" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="pn-token-details">Redemption Details / Terms (Optional)</label>
+                <input id="pn-token-details" class="input" placeholder="e.g., Redeem any evening — no questions asked!" />
+              </div>
+            </div>
+          </div>
+
           <div class="form-actions">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" class="btn btn-rose">Send Private Note</button>
+            <button type="submit" class="btn btn-rose" id="pn-submit-btn">${preselectToken ? '🎟️ Send Love Note & Token' : 'Send Private Note'}</button>
           </div>
         </form>
       `,
       (body) => {
+        const chk = body.querySelector('#pn-attach-token');
+        const fields = body.querySelector('#pn-token-fields');
+        const preset = body.querySelector('#pn-token-preset');
+        const actionInp = body.querySelector('#pn-token-action');
+        const submitBtn = body.querySelector('#pn-submit-btn');
+
+        function syncTokenUi() {
+          const on = chk.checked;
+          fields.classList.toggle('hidden', !on);
+          actionInp.required = on;
+          submitBtn.textContent = on ? '🎟️ Send Love Note & Token' : 'Send Private Note';
+        }
+        chk.addEventListener('change', syncTokenUi);
+        preset.addEventListener('change', () => {
+          if (preset.value === 'Custom Action…') {
+            actionInp.value = '';
+            actionInp.focus();
+          } else {
+            actionInp.value = preset.value;
+          }
+        });
+        syncTokenUi();
+
         body.querySelector('#partner-note-form').addEventListener('submit', (e) => {
           e.preventDefault();
           if (!canAccessPairKey(pairKey)) return;
           const message = body.querySelector('#pn-message').value.trim();
           if (!message) return;
           const authorId = isAdmin() ? body.querySelector('#pn-author').value : currentMemberId();
+          const recipientId = authorId === mA.id ? mB.id : mA.id;
+          let tokenObj = null;
+          if (chk.checked) {
+            const actionTitle = actionInp.value.trim();
+            if (!actionTitle) {
+              showToast('Enter the preassigned action for the token');
+              return;
+            }
+            const totalUses = Math.max(1, Number(body.querySelector('#pn-token-uses').value) || 1);
+            tokenObj = {
+              actionTitle,
+              details: body.querySelector('#pn-token-details').value.trim(),
+              totalUses,
+              usesRemaining: totalUses,
+              expiresOn: body.querySelector('#pn-token-exp').value || null,
+              redemptions: [],
+            };
+          }
           const space = ensurePartnerSpace(pairKey);
           space.notes.unshift({
             id: uid('pn'),
             authorId,
+            recipientId,
             date: todayIso(),
             tag: body.querySelector('#pn-tag').value,
             message,
+            token: tokenObj,
+          });
+          appState.partnerTab = 'notes';
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(tokenObj ? `🎟️ Love note & "${tokenObj.actionTitle}" token sent!` : 'Private note shared in Partner Sanctuary');
+        });
+      }
+    );
+  }
+
+  function openRedeemTokenModal(pairKey, noteId) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const [mA, mB] = pair.members;
+    const space = ensurePartnerSpace(pairKey);
+    const note = space.notes.find((n) => n.id === noteId);
+    if (!note || !note.token) return;
+    if ((Number(note.token.usesRemaining) || 0) <= 0) {
+      return showToast('This action token has no uses remaining');
+    }
+    const recipientId = note.recipientId || (note.authorId === mA.id ? mB.id : mA.id);
+    if (!isAdmin() && currentMemberId() !== recipientId) {
+      return showToast(`Only ${getMemberName(recipientId)} (or Admin) can redeem this token`);
+    }
+
+    openModal(
+      '🎟️ Redeem Action Token',
+      `
+        <form id="redeem-token-form" class="form-grid">
+          <div class="action-token-ticket" style="margin-top:0;">
+            <div class="action-token-head">
+              <span class="badge badge-ochre">🎟️ ACTION TOKEN</span>
+              <span class="badge badge-rose tabular">${note.token.usesRemaining} of ${note.token.totalUses} use(s) left</span>
+            </div>
+            <div class="action-token-title">${esc(note.token.actionTitle)}</div>
+            <div style="font-size:0.83rem;color:var(--text-secondary);">
+              Given by <strong>${esc(getMemberName(note.authorId))}</strong> for <strong>${esc(getMemberName(recipientId))}</strong>
+              ${note.token.details ? ` · ${esc(note.token.details)}` : ''}
+            </div>
+          </div>
+          <div class="field">
+            <label for="rt-note">When / How Would You Like to Cash This In? (Optional)</label>
+            <textarea id="rt-note" class="textarea" placeholder="e.g., Tonight at 9pm after the house is quiet!"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose">✨ Redeem Token Now</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#redeem-token-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          if ((Number(note.token.usesRemaining) || 0) <= 0) return;
+          note.token.usesRemaining = Math.max(0, (Number(note.token.usesRemaining) || 1) - 1);
+          if (!Array.isArray(note.token.redemptions)) note.token.redemptions = [];
+          note.token.redemptions.unshift({
+            id: uid('tr'),
+            redeemedBy: recipientId,
+            redeemedAt: todayIso(),
+            note: body.querySelector('#rt-note').value.trim(),
+            status: 'Pending',
+            fulfilledAt: null,
           });
           persistState();
           closeModal();
           renderApp();
-          showToast('Private note shared in Partner Sanctuary');
+          showToast(`🎟️ Redeemed "${note.token.actionTitle}" from ${getMemberName(note.authorId)}!`);
         });
       }
     );
+  }
+
+  function openPartnerUploadMediaModal(pairKey, defaultCollection = 'for-partner') {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const [mA, mB] = pair.members;
+    const meId = currentMemberId();
+    const defaultUploader = (!isAdmin() && meId) ? meId : mA.id;
+    const isTogether = defaultCollection === 'together-videos';
+
+    openModal(
+      isTogether ? 'Store Video Made Together (Watch Later)' : 'Upload Photos / Videos for Partner',
+      `
+        <form id="partner-media-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pmu-collection">Vault Collection</label>
+              <select id="pmu-collection" class="select-input">
+                <option value="for-partner" ${defaultCollection === 'for-partner' ? 'selected' : ''}>For One Another (Photo / Video)</option>
+                <option value="together-videos" ${defaultCollection === 'together-videos' ? 'selected' : ''}>Videos Made Together (Watch Later)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pmu-uploader">Uploaded By</label>
+              ${isAdmin()
+                ? `<select id="pmu-uploader" class="select-input">
+                    <option value="${esc(mA.id)}" ${defaultUploader === mA.id ? 'selected' : ''}>${esc(mA.name)}</option>
+                    <option value="${esc(mB.id)}" ${defaultUploader === mB.id ? 'selected' : ''}>${esc(mB.name)}</option>
+                  </select>`
+                : `<input type="hidden" id="pmu-uploader" value="${esc(defaultUploader)}" />
+                   <div class="input" style="background:var(--bg-subtle);font-weight:600;">${esc(getMemberName(defaultUploader))}</div>`
+              }
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="pmu-files" id="pmu-file-label">${isTogether ? 'Select Video File(s)' : 'Select Photo(s) or Video(s)'}</label>
+            <label class="upload-dropzone" for="pmu-files">
+              <div style="font-size:1.5rem;">📸 🎬</div>
+              <div style="font-weight:700;color:var(--rose);">Click to choose photos or videos from your device</div>
+              <div style="font-size:0.78rem;color:var(--text-secondary);">Stored privately for both partners &amp; Admin only · Supports images &amp; videos</div>
+              <div id="pmu-file-summary" style="font-size:0.8rem;font-weight:600;color:var(--pine);margin-top:4px;"></div>
+              <input id="pmu-files" type="file" accept="${isTogether ? 'video/*' : 'image/*,video/*'}" multiple required style="display:none;" />
+            </label>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pmu-title">Title (Optional — defaults to filename)</label>
+              <input id="pmu-title" class="input" placeholder="e.g., Surprise for tonight, Date night video" />
+            </div>
+            <div class="field">
+              <label for="pmu-date">Date</label>
+              <input id="pmu-date" type="date" class="input" value="${todayIso()}" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="pmu-caption">Private Note / Caption (Optional)</label>
+            <textarea id="pmu-caption" class="textarea" placeholder="Add a personal note for your partner..."></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose" id="pmu-submit">🔒 Upload to Private Vault</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const colSel = body.querySelector('#pmu-collection');
+        const fileInput = body.querySelector('#pmu-files');
+        const fileLabel = body.querySelector('#pmu-file-label');
+        const fileSummary = body.querySelector('#pmu-file-summary');
+        const submitBtn = body.querySelector('#pmu-submit');
+
+        colSel.addEventListener('change', () => {
+          const isVidOnly = colSel.value === 'together-videos';
+          fileInput.accept = isVidOnly ? 'video/*' : 'image/*,video/*';
+          fileLabel.textContent = isVidOnly ? 'Select Video File(s)' : 'Select Photo(s) or Video(s)';
+        });
+
+        fileInput.addEventListener('change', () => {
+          const files = Array.from(fileInput.files || []);
+          if (!files.length) {
+            fileSummary.textContent = '';
+            return;
+          }
+          const totalBytes = files.reduce((s, f) => s + f.size, 0);
+          fileSummary.textContent = files.length === 1
+            ? `Selected: ${files[0].name} (${fmtBytes(files[0].size)})`
+            : `Selected ${files.length} files (${fmtBytes(totalBytes)} total)`;
+        });
+
+        body.querySelector('#partner-media-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          const files = Array.from(fileInput.files || []);
+          if (!files.length) return showToast('Please select at least one photo or video');
+
+          const collection = colSel.value === 'together-videos' ? 'together-videos' : 'for-partner';
+          const uploadedBy = isAdmin() ? body.querySelector('#pmu-uploader').value : currentMemberId();
+          const forPartnerId = collection === 'together-videos'
+            ? 'both'
+            : (uploadedBy === mA.id ? mB.id : mA.id);
+          const baseTitle = body.querySelector('#pmu-title').value.trim();
+          const caption = body.querySelector('#pmu-caption').value.trim();
+          const date = body.querySelector('#pmu-date').value || todayIso();
+
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Uploading…';
+
+          try {
+            const space = ensurePartnerSpace(pairKey);
+            for (let i = 0; i < files.length; i++) {
+              const file = files[i];
+              const isVideo = (file.type || '').startsWith('video/') || /\.(mp4|webm|mov|m4v|ogg)$/i.test(file.name);
+              const mediaId = uid('pmed');
+              const storage = await PartnerMediaStore.saveFile(mediaId, file);
+              const cleanFileName = file.name.replace(/\.[^/.]+$/, '');
+              const title = baseTitle
+                ? (files.length > 1 ? `${baseTitle} (${i + 1})` : baseTitle)
+                : (cleanFileName || (isVideo ? 'Private Video' : 'Private Photo'));
+
+              space.media.unshift({
+                id: mediaId,
+                collection,
+                kind: isVideo ? 'video' : 'photo',
+                title,
+                caption,
+                uploadedBy,
+                forPartnerId,
+                date,
+                mimeType: file.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
+                fileName: file.name,
+                fileSize: file.size,
+                storage,
+                watched: false,
+                favorited: false,
+              });
+            }
+            appState.partnerTab = 'vault';
+            appState.partnerVaultFilter = collection;
+            persistState();
+            closeModal();
+            renderApp();
+            showToast(`🔒 Saved ${files.length} private file${files.length === 1 ? '' : 's'} to Partner Vault`);
+          } catch (err) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '🔒 Upload to Private Vault';
+            showToast(`Upload failed: ${err.message || 'Unknown error'}`);
+          }
+        });
+      }
+    );
+  }
+
+  function openPartnerPhotoShootModal(pairKey, existingShootId = null) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Partner Sanctuary access required');
+    const space = ensurePartnerSpace(pairKey);
+    const existingShoot = existingShootId ? space.photoShoots.find((s) => s.id === existingShootId) : null;
+    const isAppend = Boolean(existingShoot);
+
+    openModal(
+      isAppend ? `Add Photos — ${existingShoot.title}` : 'New Photo Shoot Together',
+      `
+        <form id="partner-shoot-form" class="form-grid">
+          ${!isAppend ? `
+            <div class="form-row-2">
+              <div class="field">
+                <label for="ps-title">Photo Shoot Title</label>
+                <input id="ps-title" class="input" required placeholder="e.g., Anniversary Weekend Shoot, Candlelight Set" />
+              </div>
+              <div class="field">
+                <label for="ps-date">Date Taken</label>
+                <input id="ps-date" type="date" class="input" value="${todayIso()}" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="ps-notes">Album Notes (Optional)</label>
+              <textarea id="ps-notes" class="textarea" placeholder="Favorite memories, theme, or notes about this shoot..."></textarea>
+            </div>
+          ` : `
+            <p style="margin:0;font-size:0.86rem;color:var(--text-secondary);">
+              Add more photos to <strong>${esc(existingShoot.title)}</strong> (${existingShoot.photos.length} photo(s) currently saved).
+            </p>
+          `}
+
+          <div class="field">
+            <label for="ps-files">Select Photo Shoot Images (Multiple allowed)</label>
+            <label class="upload-dropzone" for="ps-files">
+              <div style="font-size:1.5rem;">📷✨</div>
+              <div style="font-weight:700;color:var(--rose);">Click to choose one or multiple photos</div>
+              <div style="font-size:0.78rem;color:var(--text-secondary);">Creates a private gallery you can browse together anytime</div>
+              <div id="ps-file-summary" style="font-size:0.8rem;font-weight:600;color:var(--pine);margin-top:4px;"></div>
+              <input id="ps-files" type="file" accept="image/*" multiple required style="display:none;" />
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose" id="ps-submit">${isAppend ? 'Add Photos to Shoot' : 'Save Photo Shoot Album'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const fileInput = body.querySelector('#ps-files');
+        const summary = body.querySelector('#ps-file-summary');
+        const submitBtn = body.querySelector('#ps-submit');
+
+        fileInput.addEventListener('change', () => {
+          const files = Array.from(fileInput.files || []);
+          if (!files.length) {
+            summary.textContent = '';
+            return;
+          }
+          const totalBytes = files.reduce((s, f) => s + f.size, 0);
+          summary.textContent = `${files.length} photo${files.length === 1 ? '' : 's'} selected (${fmtBytes(totalBytes)})`;
+        });
+
+        body.querySelector('#partner-shoot-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          const files = Array.from(fileInput.files || []);
+          if (!files.length) return showToast('Select at least one photo');
+
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Saving photos…';
+
+          try {
+            const uploadedPhotos = [];
+            for (const file of files) {
+              const mediaId = uid('pmed');
+              const storage = await PartnerMediaStore.saveFile(mediaId, file);
+              uploadedPhotos.push({
+                id: mediaId,
+                mimeType: file.type || 'image/jpeg',
+                fileName: file.name,
+                fileSize: file.size,
+                storage,
+              });
+            }
+
+            if (isAppend) {
+              existingShoot.photos.push(...uploadedPhotos);
+            } else {
+              const title = body.querySelector('#ps-title').value.trim();
+              if (!title) return;
+              space.photoShoots.unshift({
+                id: uid('pshoot'),
+                title,
+                date: body.querySelector('#ps-date').value || todayIso(),
+                notes: body.querySelector('#ps-notes').value.trim(),
+                createdBy: currentMemberId() || 'admin',
+                photos: uploadedPhotos,
+              });
+            }
+            appState.partnerTab = 'vault';
+            appState.partnerVaultFilter = 'photo-shoots';
+            persistState();
+            closeModal();
+            renderApp();
+            showToast(isAppend ? `Added ${uploadedPhotos.length} photo(s) to "${existingShoot.title}"` : `📷 Saved photo shoot (${uploadedPhotos.length} photo(s))`);
+          } catch (err) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = isAppend ? 'Add Photos to Shoot' : 'Save Photo Shoot Album';
+            showToast(`Could not save photos: ${err.message || 'Unknown error'}`);
+          }
+        });
+      }
+    );
+  }
+
+  function openMediaLightboxModal(pairKey, { type, mediaId = null, shootId = null, photoIndex = 0 }) {
+    if (!canAccessPairKey(pairKey)) return showToast('Private Partner Sanctuary access required');
+    const space = ensurePartnerSpace(pairKey);
+
+    if (type === 'media') {
+      const item = space.media.find((m) => m.id === mediaId);
+      if (!item) return;
+      const isVid = item.kind === 'video';
+      const subtitle = item.collection === 'together-videos'
+        ? `Video Made Together · ${item.date} · ${fmtBytes(item.fileSize)}`
+        : `From ${getMemberName(item.uploadedBy)} → For ${getMemberName(item.forPartnerId)} · ${item.date} · ${fmtBytes(item.fileSize)}`;
+
+      openModal(
+        item.title,
+        `
+          <div class="stack" style="gap:12px;">
+            <div class="lightbox-stage">
+              ${isVid
+                ? `<video controls playsinline autoplay data-media-id="${esc(item.id)}" data-media-storage="${esc(item.storage || 'idb')}"></video>`
+                : `<img alt="${esc(item.title)}" data-media-id="${esc(item.id)}" data-media-storage="${esc(item.storage || 'idb')}" />`
+              }
+            </div>
+            <div class="row-between">
+              <div>
+                <div style="font-size:0.84rem;color:var(--text-secondary);">${esc(subtitle)}</div>
+                ${item.caption ? `<div class="partner-note-quote" style="margin-top:8px;">“${esc(item.caption)}”</div>` : ''}
+              </div>
+              <div class="row">
+                ${isVid ? `<button type="button" class="btn btn-sm ${item.watched ? 'btn-primary' : 'btn-secondary'}" id="lb-toggle-watched">${item.watched ? '✓ Watched' : 'Mark Watched'}</button>` : ''}
+                <a class="btn btn-sm btn-secondary" download="${esc(item.fileName || item.title)}" data-media-id="${esc(item.id)}" data-media-storage="${esc(item.storage || 'idb')}">⬇ Download</a>
+              </div>
+            </div>
+          </div>
+        `,
+        (body) => {
+          PartnerMediaStore.hydrateMediaIn(body);
+          const watchBtn = body.querySelector('#lb-toggle-watched');
+          if (watchBtn) {
+            watchBtn.addEventListener('click', () => {
+              item.watched = !item.watched;
+              watchBtn.textContent = item.watched ? '✓ Watched' : 'Mark Watched';
+              watchBtn.className = `btn btn-sm ${item.watched ? 'btn-primary' : 'btn-secondary'}`;
+              persistState();
+              renderApp();
+            });
+          }
+        },
+        { wide: true }
+      );
+      return;
+    }
+
+    if (type === 'shoot') {
+      const shoot = space.photoShoots.find((s) => s.id === shootId);
+      if (!shoot || !shoot.photos.length) return;
+      let idx = Math.max(0, Math.min(shoot.photos.length - 1, Number(photoIndex) || 0));
+
+      function renderShootLightbox() {
+        const photo = shoot.photos[idx];
+        openModal(
+          `${shoot.title} (${idx + 1} / ${shoot.photos.length})`,
+          `
+            <div class="stack" style="gap:12px;">
+              <div class="lightbox-stage">
+                <img alt="${esc(shoot.title)} photo ${idx + 1}" data-media-id="${esc(photo.id)}" data-media-storage="${esc(photo.storage || 'idb')}" />
+              </div>
+              <div class="row-between">
+                <div class="row">
+                  <button type="button" class="btn btn-sm btn-secondary" id="lb-prev" ${idx <= 0 ? 'disabled' : ''}>← Previous</button>
+                  <button type="button" class="btn btn-sm btn-secondary" id="lb-next" ${idx >= shoot.photos.length - 1 ? 'disabled' : ''}>Next →</button>
+                  <span style="font-size:0.82rem;color:var(--text-secondary);">${esc(photo.fileName || '')} (${fmtBytes(photo.fileSize)})</span>
+                </div>
+                <div class="row">
+                  <a class="btn btn-sm btn-secondary" download="${esc(photo.fileName || 'photo.jpg')}" data-media-id="${esc(photo.id)}" data-media-storage="${esc(photo.storage || 'idb')}">⬇ Download</a>
+                  <button type="button" class="btn btn-sm btn-danger" id="lb-del-photo">Remove Photo</button>
+                </div>
+              </div>
+              ${shoot.photos.length > 1 ? `
+                <div class="lightbox-strip">
+                  ${shoot.photos.map((p, i) => `
+                    <button type="button" class="lightbox-strip-thumb ${i === idx ? 'active' : ''}" data-lb-jump="${i}">
+                      <img alt="Photo ${i + 1}" data-media-id="${esc(p.id)}" data-media-storage="${esc(p.storage || 'idb')}" />
+                    </button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `,
+          (body) => {
+            PartnerMediaStore.hydrateMediaIn(body);
+            body.querySelector('#lb-prev')?.addEventListener('click', () => {
+              if (idx > 0) { idx -= 1; renderShootLightbox(); }
+            });
+            body.querySelector('#lb-next')?.addEventListener('click', () => {
+              if (idx < shoot.photos.length - 1) { idx += 1; renderShootLightbox(); }
+            });
+            body.querySelectorAll('[data-lb-jump]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                idx = Number(btn.dataset.lbJump) || 0;
+                renderShootLightbox();
+              });
+            });
+            body.querySelector('#lb-del-photo')?.addEventListener('click', async () => {
+              if (!confirm('Remove this photo from the photo shoot?')) return;
+              const removed = shoot.photos.splice(idx, 1)[0];
+              if (removed) await PartnerMediaStore.deleteFile(removed.id, removed.storage);
+              persistState();
+              renderApp();
+              if (shoot.photos.length === 0) {
+                closeModal();
+              } else {
+                idx = Math.min(idx, shoot.photos.length - 1);
+                renderShootLightbox();
+              }
+            });
+          },
+          { wide: true }
+        );
+      }
+
+      renderShootLightbox();
+    }
   }
 
   /* =========================
@@ -4501,9 +5291,10 @@
 
     const tabs = [
       { id: 'moments', label: `Intimate & Romantic Moments (${pm.logsCount})` },
+      { id: 'vault', label: `📸 Private Photos & Videos (${pm.mediaCount} items · ${pm.shootsCount} shoots)` },
+      { id: 'notes', label: `💌 Love Notes & Action Tokens (${pm.notesCount} · ${pm.tokensAvailableTotal}🎟️)` },
       { id: 'checkins', label: `Trust, Happiness & Love Check-Ins (${pm.checkInsCount})` },
-      { id: 'wishes', label: `Wishes, Preferences & Boundaries (${pm.wishesOpen} open · ${pm.wishesEnjoyed} enjoyed)` },
-      { id: 'notes', label: `Private Love Notes (${pm.notesCount})` },
+      { id: 'wishes', label: `Wishes, Preferences & Boundaries (${pm.wishesOpen} open)` },
     ];
 
     let tabHtml = '';
@@ -4621,32 +5412,274 @@
           }
         </section>
       `;
+    } else if (appState.partnerTab === 'vault') {
+      const vf = appState.partnerVaultFilter || 'all';
+      const forPartnerItems = space.media.filter((m) => m.collection === 'for-partner');
+      const togetherVideos = space.media.filter((m) => m.collection === 'together-videos');
+      const shoots = space.photoShoots || [];
+
+      function renderMediaCard(item) {
+        const isVid = item.kind === 'video';
+        const isTogether = item.collection === 'together-videos';
+        return `
+          <div class="media-card">
+            <div class="media-thumb-wrap" data-open-media="${esc(pair.pairKey)}|${esc(item.id)}" role="button" tabindex="0">
+              ${isVid
+                ? `<video muted playsinline preload="metadata" data-media-id="${esc(item.id)}" data-media-storage="${esc(item.storage || 'idb')}"></video>
+                   <div class="media-play-badge"><span class="media-play-circle">▶</span></div>`
+                : `<img alt="${esc(item.title)}" data-media-id="${esc(item.id)}" data-media-storage="${esc(item.storage || 'idb')}" />`
+              }
+              <span class="media-type-chip">${isVid ? '🎬 Video' : '📸 Photo'}</span>
+              ${isVid && item.watched ? `<span class="media-watched-chip">✓ Watched</span>` : ''}
+            </div>
+            <div class="media-card-body">
+              <div class="row-between" style="align-items:flex-start;gap:6px;">
+                <div class="media-card-title">${esc(item.title)}</div>
+                <button type="button" class="icon-btn" style="width:28px;height:28px;font-size:0.78rem;" title="Delete from vault" data-del-partner-media="${esc(pair.pairKey)}|${esc(item.id)}">✕</button>
+              </div>
+              <div style="font-size:0.78rem;color:var(--text-secondary);">
+                ${isTogether
+                  ? `Made together · Watch Later · ${esc(item.date)}`
+                  : `From <strong>${esc(getMemberName(item.uploadedBy))}</strong> → For <strong>${esc(getMemberName(item.forPartnerId))}</strong> · ${esc(item.date)}`
+                }
+              </div>
+              ${item.caption ? `<div style="font-size:0.81rem;color:var(--text-primary);margin-top:2px;">“${esc(item.caption)}”</div>` : ''}
+              <div class="media-card-footer">
+                <span style="font-size:0.74rem;color:var(--text-muted);">${fmtBytes(item.fileSize)}</span>
+                <div class="row" style="gap:6px;">
+                  ${isVid ? `
+                    <button type="button" class="btn btn-sm ${item.watched ? 'btn-secondary' : 'btn-ghost'}" data-toggle-media-watched="${esc(pair.pairKey)}|${esc(item.id)}">
+                      ${item.watched ? '✓ Watched' : 'Watch Later'}
+                    </button>
+                  ` : ''}
+                  <button type="button" class="btn btn-sm btn-rose" data-open-media="${esc(pair.pairKey)}|${esc(item.id)}">${isVid ? '▶ Watch' : 'View'}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const showForPartner = vf === 'all' || vf === 'for-partner';
+      const showTogetherVideos = vf === 'all' || vf === 'together-videos';
+      const showShoots = vf === 'all' || vf === 'photo-shoots';
+
+      tabHtml = `
+        <div class="stack">
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">🔒 Private Photos &amp; Videos Vault</h3>
+                <p class="card-subtitle">Share private photos &amp; videos for one another, save videos made together to watch later, and organize photo shoots taken together.</p>
+              </div>
+              <div class="row">
+                <button type="button" class="btn btn-sm btn-rose" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video for Partner</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-partner-upload-media="${esc(pair.pairKey)}|together-videos">🎬 + Video Together</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
+              </div>
+            </div>
+
+            <div class="vault-subnav">
+              <button type="button" class="vault-pill ${vf === 'all' ? 'active' : ''}" data-partner-vault-filter="all">All Vault (${pm.mediaCount + shoots.length})</button>
+              <button type="button" class="vault-pill ${vf === 'for-partner' ? 'active' : ''}" data-partner-vault-filter="for-partner">💝 For One Another (${forPartnerItems.length})</button>
+              <button type="button" class="vault-pill ${vf === 'together-videos' ? 'active' : ''}" data-partner-vault-filter="together-videos">🎬 Videos Made Together (${togetherVideos.length})</button>
+              <button type="button" class="vault-pill ${vf === 'photo-shoots' ? 'active' : ''}" data-partner-vault-filter="photo-shoots">📷 Photo Shoots Together (${shoots.length})</button>
+            </div>
+
+            ${showForPartner ? `
+              <div style="margin-bottom:${showTogetherVideos || showShoots ? '22px' : '0'};">
+                <div class="row-between" style="margin-bottom:10px;">
+                  <div style="font-weight:700;font-size:0.94rem;color:var(--rose);">💝 Photos &amp; Videos for One Another (${forPartnerItems.length})</div>
+                  <button type="button" class="btn btn-sm btn-ghost" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">+ Upload</button>
+                </div>
+                ${forPartnerItems.length === 0
+                  ? `<div class="empty-state">No photos or videos uploaded for one another yet. Upload a private surprise photo or video for your partner above.</div>`
+                  : `<div class="media-vault-grid">${forPartnerItems.map(renderMediaCard).join('')}</div>`
+                }
+              </div>
+            ` : ''}
+
+            ${showTogetherVideos ? `
+              <div style="margin-bottom:${showShoots ? '22px' : '0'};">
+                <div class="row-between" style="margin-bottom:10px;">
+                  <div style="font-weight:700;font-size:0.94rem;color:var(--plum);">🎬 Videos Made Together — Watch Later (${togetherVideos.length})</div>
+                  <button type="button" class="btn btn-sm btn-ghost" data-partner-upload-media="${esc(pair.pairKey)}|together-videos">+ Add Video</button>
+                </div>
+                ${togetherVideos.length === 0
+                  ? `<div class="empty-state">No videos stored to watch together yet. Save private videos you made together so you can watch them anytime.</div>`
+                  : `<div class="media-vault-grid">${togetherVideos.map(renderMediaCard).join('')}</div>`
+                }
+              </div>
+            ` : ''}
+
+            ${showShoots ? `
+              <div>
+                <div class="row-between" style="margin-bottom:10px;">
+                  <div style="font-weight:700;font-size:0.94rem;color:var(--indigo);">📷 Photo Shoots Taken Together (${shoots.length} album${shoots.length === 1 ? '' : 's'} · ${pm.shootPhotosCount} photos)</div>
+                  <button type="button" class="btn btn-sm btn-ghost" data-partner-photoshoot="${esc(pair.pairKey)}">+ New Photo Shoot</button>
+                </div>
+                ${shoots.length === 0
+                  ? `<div class="empty-state">No photo shoot albums yet. Create a photo shoot album and upload multiple photos you took together!</div>`
+                  : `<div class="stack" style="gap:14px;">
+                      ${shoots.map((sh) => `
+                        <div class="shoot-album-card">
+                          <div class="row-between">
+                            <div>
+                              <div class="row" style="gap:8px;">
+                                <span style="font-family:var(--font-serif);font-size:1.05rem;font-weight:700;">${esc(sh.title)}</span>
+                                <span class="badge badge-rose">${sh.photos.length} photo${sh.photos.length === 1 ? '' : 's'}</span>
+                                <span class="badge badge-neutral">${esc(sh.date)}</span>
+                              </div>
+                              ${sh.notes ? `<div style="font-size:0.83rem;color:var(--text-secondary);margin-top:4px;">${esc(sh.notes)}</div>` : ''}
+                            </div>
+                            <div class="row">
+                              <button type="button" class="btn btn-sm btn-secondary" data-partner-add-shoot-photos="${esc(pair.pairKey)}|${esc(sh.id)}">+ Add Photos</button>
+                              <button type="button" class="icon-btn" title="Delete photo shoot album" data-del-partner-shoot="${esc(pair.pairKey)}|${esc(sh.id)}">✕</button>
+                            </div>
+                          </div>
+                          ${sh.photos.length === 0
+                            ? `<div class="empty-state" style="padding:14px;">No photos in this album yet.</div>`
+                            : `<div class="shoot-thumbs-grid">
+                                ${sh.photos.map((p, idx) => `
+                                  <button type="button" class="shoot-thumb-btn" data-open-shoot-photo="${esc(pair.pairKey)}|${esc(sh.id)}|${idx}" title="Open photo ${idx + 1}">
+                                    <img alt="${esc(sh.title)} #${idx + 1}" data-media-id="${esc(p.id)}" data-media-storage="${esc(p.storage || 'idb')}" />
+                                  </button>
+                                `).join('')}
+                              </div>`
+                          }
+                        </div>
+                      `).join('')}
+                    </div>`
+                }
+              </div>
+            ` : ''}
+          </section>
+        </div>
+      `;
     } else if (appState.partnerTab === 'notes') {
+      const nf = appState.partnerNotesFilter || 'all';
+      const filteredNotes = space.notes.filter((nt) => {
+        if (nf === 'available-tokens') return Boolean(nt.token && (Number(nt.token.usesRemaining) || 0) > 0);
+        if (nf === 'redeemed-tokens') return Boolean(nt.token && Array.isArray(nt.token.redemptions) && nt.token.redemptions.length > 0);
+        if (nf === 'notes-only') return !nt.token;
+        return true;
+      });
+
       tabHtml = `
         <section class="card">
           <div class="card-header">
             <div>
-              <h3 class="card-title">Private Love, Desire &amp; Trust Notes</h3>
-              <p class="card-subtitle">Short private affirmations that keep affection, attraction, and gratitude alive between the two of you.</p>
+              <h3 class="card-title">💌 Private Love Notes &amp; Redeemable Action Tokens</h3>
+              <p class="card-subtitle">Share private affirmations and attach redeemable action tokens with preassigned actions your partner can cash in anytime.</p>
             </div>
-            <button type="button" class="btn btn-sm btn-rose" data-partner-note="${esc(pair.pairKey)}">+ Write Note</button>
+            <div class="row">
+              <button type="button" class="btn btn-sm btn-secondary" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
+              <button type="button" class="btn btn-sm btn-rose" data-partner-token-note="${esc(pair.pairKey)}">🎟️ + Give Action Token</button>
+            </div>
           </div>
-          ${space.notes.length === 0
-            ? `<div class="empty-state">No private notes yet. Leave a note telling your partner what you appreciate or desire most about them.</div>`
+
+          <div class="token-wallet-bar">
+            <div class="token-wallet-pill">
+              <div class="row" style="gap:10px;">
+                <div class="avatar avatar-sm" style="background:${esc(mA.color)};">${esc(initials(mA.name))}</div>
+                <div>
+                  <div style="font-weight:700;font-size:0.9rem;">${esc(mA.name)}’s Token Wallet</div>
+                  <div style="font-size:0.76rem;color:var(--text-secondary);">${pm.tokensPendingA > 0 ? `${pm.tokensPendingA} redeemed awaiting fulfillment` : 'Ready to redeem anytime'}</div>
+                </div>
+              </div>
+              <span class="badge badge-ochre tabular" style="font-size:0.84rem;">🎟️ ${pm.tokensAvailableA} left</span>
+            </div>
+            <div class="token-wallet-pill">
+              <div class="row" style="gap:10px;">
+                <div class="avatar avatar-sm" style="background:${esc(mB.color)};">${esc(initials(mB.name))}</div>
+                <div>
+                  <div style="font-weight:700;font-size:0.9rem;">${esc(mB.name)}’s Token Wallet</div>
+                  <div style="font-size:0.76rem;color:var(--text-secondary);">${pm.tokensPendingB > 0 ? `${pm.tokensPendingB} redeemed awaiting fulfillment` : 'Ready to redeem anytime'}</div>
+                </div>
+              </div>
+              <span class="badge badge-ochre tabular" style="font-size:0.84rem;">🎟️ ${pm.tokensAvailableB} left</span>
+            </div>
+          </div>
+
+          <div class="vault-subnav">
+            <button type="button" class="vault-pill ${nf === 'all' ? 'active' : ''}" data-partner-notes-filter="all">All (${space.notes.length})</button>
+            <button type="button" class="vault-pill ${nf === 'available-tokens' ? 'active' : ''}" data-partner-notes-filter="available-tokens">🎟️ Available Tokens (${pm.tokensAvailableTotal})</button>
+            <button type="button" class="vault-pill ${nf === 'redeemed-tokens' ? 'active' : ''}" data-partner-notes-filter="redeemed-tokens">✨ Redeemed History</button>
+            <button type="button" class="vault-pill ${nf === 'notes-only' ? 'active' : ''}" data-partner-notes-filter="notes-only">💌 Notes Only</button>
+          </div>
+
+          ${filteredNotes.length === 0
+            ? `<div class="empty-state">${space.notes.length === 0 ? 'No private notes or action tokens yet. Send a love note or attach a redeemable action token above!' : 'No entries match this filter.'}</div>`
             : `<div class="item-list">
-                ${space.notes.map((nt) => `
-                  <div class="item-row">
-                    <div style="flex:1;">
-                      <div class="row" style="gap:6px;">
-                        <span class="item-title">From ${esc(getMemberName(nt.authorId))}</span>
-                        <span class="badge ${nt.tag === 'Trust' ? 'badge-indigo' : nt.tag === 'Desire' ? 'badge-plum' : nt.tag === 'Gratitude' ? 'badge-ochre' : 'badge-rose'}">${esc(nt.tag)}</span>
-                        <span class="badge badge-neutral">${esc(nt.date)}</span>
+                ${filteredNotes.map((nt) => {
+                  const recipientId = nt.recipientId || (nt.authorId === mA.id ? mB.id : mA.id);
+                  const tk = nt.token || null;
+                  const usesLeft = tk ? (Number(tk.usesRemaining) || 0) : 0;
+                  const canRedeem = Boolean(tk && usesLeft > 0 && (isAdmin() || currentMemberId() === recipientId));
+                  const redemptions = tk && Array.isArray(tk.redemptions) ? tk.redemptions : [];
+
+                  return `
+                    <div class="item-row">
+                      <div style="flex:1;">
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">From ${esc(getMemberName(nt.authorId))} → ${esc(getMemberName(recipientId))}</span>
+                          <span class="badge ${nt.tag === 'Trust' ? 'badge-indigo' : nt.tag === 'Desire' ? 'badge-plum' : nt.tag === 'Gratitude' ? 'badge-ochre' : 'badge-rose'}">${esc(nt.tag)}</span>
+                          <span class="badge badge-neutral">${esc(nt.date)}</span>
+                          ${tk ? `<span class="badge badge-ochre">🎟️ Includes Action Token</span>` : ''}
+                        </div>
+                        <div class="partner-note-quote" style="margin-top:8px;">“${esc(nt.message)}”</div>
+
+                        ${tk ? `
+                          <div class="action-token-ticket ${usesLeft === 0 ? 'depleted' : ''}">
+                            <div class="action-token-head">
+                              <div>
+                                <div class="row" style="gap:6px;">
+                                  <span class="badge badge-ochre">🎟️ ACTION TOKEN</span>
+                                  <span class="badge ${usesLeft > 0 ? 'badge-rose' : 'badge-neutral'} tabular">${usesLeft} of ${tk.totalUses} use${tk.totalUses === 1 ? '' : 's'} remaining</span>
+                                  ${tk.expiresOn ? `<span class="badge badge-neutral">Expires ${esc(tk.expiresOn)}</span>` : ''}
+                                </div>
+                                <div class="action-token-title" style="margin-top:4px;">${esc(tk.actionTitle)}</div>
+                                ${tk.details ? `<div style="font-size:0.8rem;color:var(--text-secondary);margin-top:2px;">${esc(tk.details)}</div>` : ''}
+                              </div>
+                              <div>
+                                ${canRedeem
+                                  ? `<button type="button" class="btn btn-sm btn-rose" data-redeem-partner-token="${esc(pair.pairKey)}|${esc(nt.id)}">✨ Redeem Token</button>`
+                                  : usesLeft > 0
+                                    ? `<span class="badge badge-neutral">Redeemable by ${esc(getMemberName(recipientId))}</span>`
+                                    : `<span class="badge badge-sage">All Uses Redeemed</span>`
+                                }
+                              </div>
+                            </div>
+
+                            ${redemptions.length > 0 ? `
+                              <div class="action-token-redemptions">
+                                ${redemptions.map((rd) => {
+                                  const done = rd.status === 'Fulfilled';
+                                  return `
+                                    <div class="token-redemption-row">
+                                      <div>
+                                        <strong>${esc(getMemberName(rd.redeemedBy))}</strong> redeemed on ${esc(rd.redeemedAt)}
+                                        ${rd.note ? ` · “${esc(rd.note)}”` : ''}
+                                        ${done && rd.fulfilledAt ? ` · <span style="color:var(--pine);font-weight:600;">Fulfilled ${esc(rd.fulfilledAt)}</span>` : ''}
+                                      </div>
+                                      <div>
+                                        ${done
+                                          ? `<span class="badge badge-sage">✓ Fulfilled</span>`
+                                          : `<button type="button" class="btn btn-sm btn-primary" data-fulfill-token-redemption="${esc(pair.pairKey)}|${esc(nt.id)}|${esc(rd.id)}">✓ Mark Action Fulfilled</button>`
+                                        }
+                                      </div>
+                                    </div>
+                                  `;
+                                }).join('')}
+                              </div>
+                            ` : ''}
+                          </div>
+                        ` : ''}
                       </div>
-                      <div class="partner-note-quote" style="margin-top:8px;">“${esc(nt.message)}”</div>
+                      <button type="button" class="icon-btn" title="Delete note" data-del-partner-note="${esc(pair.pairKey)}|${esc(nt.id)}">✕</button>
                     </div>
-                    <button type="button" class="icon-btn" title="Delete note" data-del-partner-note="${esc(pair.pairKey)}|${esc(nt.id)}">✕</button>
-                  </div>
-                `).join('')}
+                  `;
+                }).join('')}
               </div>`
           }
         </section>
@@ -4724,9 +5757,12 @@
           </div>
           <div class="sanctuary-actions">
             <button type="button" class="btn btn-rose" data-partner-moment="${esc(pair.pairKey)}">💞 + Log Intimate Moment</button>
-            <button type="button" class="btn btn-sanctuary-ghost" data-partner-checkin="${esc(pair.pairKey)}">✨ + Trust / Happiness / Love Check-In</button>
-            <button type="button" class="btn btn-sanctuary-ghost" data-partner-wish="${esc(pair.pairKey)}">🌙 + Add Wish / Boundary</button>
-            <button type="button" class="btn btn-sanctuary-ghost" data-partner-note="${esc(pair.pairKey)}">💌 + Private Love Note</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-token-note="${esc(pair.pairKey)}">🎟️ + Give Action Token</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-checkin="${esc(pair.pairKey)}">✨ + Pulse Check-In</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-wish="${esc(pair.pairKey)}">🌙 + Wish / Boundary</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
           </div>
         </section>
 
@@ -5060,7 +6096,10 @@
     else if (appState.currentView === 'needs') content.innerHTML = renderNeedsView();
     else if (appState.currentView === 'rewards') content.innerHTML = renderRewardsView();
     else if (appState.currentView === 'finances') content.innerHTML = renderFinancesView();
-    else if (appState.currentView === 'partners') content.innerHTML = renderPartnersView();
+    else if (appState.currentView === 'partners') {
+      content.innerHTML = renderPartnersView();
+      PartnerMediaStore.hydrateMediaIn(content);
+    }
     else if (appState.currentView === 'access') content.innerHTML = renderAccessView();
     else if (appState.currentView === 'network') content.innerHTML = renderNetworkView();
   }
@@ -5262,7 +6301,7 @@
     const content = document.getElementById('app-content');
 
     content.addEventListener('click', (e) => {
-      const target = e.target.closest('button, [data-select-member]');
+      const target = e.target.closest('button, [data-select-member], [data-open-media]');
       if (!target) return;
 
       if (target.dataset.gotoView) return switchView(target.dataset.gotoView);
@@ -5335,10 +6374,99 @@
       }
 
       // Partner Sanctuary actions (Strictly gated to mutually linked partners & Admin)
+      if (target.dataset.partnerVaultFilter) {
+        appState.partnerVaultFilter = target.dataset.partnerVaultFilter;
+        return renderApp();
+      }
+      if (target.dataset.partnerNotesFilter) {
+        appState.partnerNotesFilter = target.dataset.partnerNotesFilter;
+        return renderApp();
+      }
       if (target.dataset.partnerMoment) return openPartnerMomentModal(target.dataset.partnerMoment);
       if (target.dataset.partnerCheckin) return openPartnerCheckInModal(target.dataset.partnerCheckin);
       if (target.dataset.partnerWish) return openPartnerWishModal(target.dataset.partnerWish);
-      if (target.dataset.partnerNote) return openPartnerNoteModal(target.dataset.partnerNote);
+      if (target.dataset.partnerNote) return openPartnerNoteModal(target.dataset.partnerNote, false);
+      if (target.dataset.partnerTokenNote) return openPartnerNoteModal(target.dataset.partnerTokenNote, true);
+
+      if (target.dataset.partnerUploadMedia) {
+        const [pairKey, col] = target.dataset.partnerUploadMedia.split('|');
+        return openPartnerUploadMediaModal(pairKey, col || 'for-partner');
+      }
+      if (target.dataset.partnerPhotoshoot) {
+        return openPartnerPhotoShootModal(target.dataset.partnerPhotoshoot, null);
+      }
+      if (target.dataset.partnerAddShootPhotos) {
+        const [pairKey, shootId] = target.dataset.partnerAddShootPhotos.split('|');
+        return openPartnerPhotoShootModal(pairKey, shootId);
+      }
+      if (target.dataset.openMedia) {
+        const [pairKey, mediaId] = target.dataset.openMedia.split('|');
+        return openMediaLightboxModal(pairKey, { type: 'media', mediaId });
+      }
+      if (target.dataset.openShootPhoto) {
+        const [pairKey, shootId, idxStr] = target.dataset.openShootPhoto.split('|');
+        return openMediaLightboxModal(pairKey, { type: 'shoot', shootId, photoIndex: Number(idxStr) || 0 });
+      }
+      if (target.dataset.toggleMediaWatched) {
+        const [pairKey, mediaId] = target.dataset.toggleMediaWatched.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        const sp = ensurePartnerSpace(pairKey);
+        const item = sp.media.find((x) => x.id === mediaId);
+        if (item) {
+          item.watched = !item.watched;
+          persistState();
+          renderApp();
+          showToast(item.watched ? 'Marked video as watched' : 'Moved back to Watch Later');
+        }
+        return;
+      }
+      if (target.dataset.delPartnerMedia) {
+        const [pairKey, mediaId] = target.dataset.delPartnerMedia.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        if (!confirm('Delete this private photo/video from your Partner Vault?')) return;
+        const sp = ensurePartnerSpace(pairKey);
+        const item = sp.media.find((x) => x.id === mediaId);
+        sp.media = sp.media.filter((x) => x.id !== mediaId);
+        if (item) PartnerMediaStore.deleteFile(item.id, item.storage);
+        persistState();
+        renderApp();
+        showToast('Removed from Private Vault');
+        return;
+      }
+      if (target.dataset.delPartnerShoot) {
+        const [pairKey, shootId] = target.dataset.delPartnerShoot.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        if (!confirm('Delete this entire photo shoot album and its photos?')) return;
+        const sp = ensurePartnerSpace(pairKey);
+        const shoot = sp.photoShoots.find((x) => x.id === shootId);
+        sp.photoShoots = sp.photoShoots.filter((x) => x.id !== shootId);
+        if (shoot && Array.isArray(shoot.photos)) {
+          for (const p of shoot.photos) PartnerMediaStore.deleteFile(p.id, p.storage);
+        }
+        persistState();
+        renderApp();
+        showToast('Photo shoot album deleted');
+        return;
+      }
+      if (target.dataset.redeemPartnerToken) {
+        const [pairKey, noteId] = target.dataset.redeemPartnerToken.split('|');
+        return openRedeemTokenModal(pairKey, noteId);
+      }
+      if (target.dataset.fulfillTokenRedemption) {
+        const [pairKey, noteId, redId] = target.dataset.fulfillTokenRedemption.split('|');
+        if (!canAccessPairKey(pairKey)) return;
+        const sp = ensurePartnerSpace(pairKey);
+        const nt = sp.notes.find((x) => x.id === noteId);
+        const rd = nt?.token?.redemptions?.find((r) => r.id === redId);
+        if (rd && rd.status !== 'Fulfilled') {
+          rd.status = 'Fulfilled';
+          rd.fulfilledAt = todayIso();
+          persistState();
+          renderApp();
+          showToast(`✓ Marked "${nt.token.actionTitle}" fulfilled — Trust, Happiness & Love boosted!`);
+        }
+        return;
+      }
 
       if (target.dataset.togglePartnerWish) {
         const [pairKey, wid] = target.dataset.togglePartnerWish.split('|');

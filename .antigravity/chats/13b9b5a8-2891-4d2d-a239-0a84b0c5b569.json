@@ -172,6 +172,18 @@
       "created_at": "2026-12-12T08:20:51.120Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "83f10412-9331-42e3-8aaa-64864863551b",
+      "role": "agent",
+      "content": "I've added a **Private Photos & Videos Vault** (with **Photo Shoots** & **Videos Made Together**) and **Redeemable Love Note Action Tokens** inside the hidden **Partner Sanctuary** (accessible only to mutually linked partners and Admin).\n\n### What’s New\n- **Private Photos & Videos Vault** ([app.js](file:///home/agent/workspace/app.js), [server.js](file:///home/agent/workspace/server.js), [styles.css](file:///home/agent/workspace/styles.css)):\n  - **For One Another**: Upload one or multiple photos or videos directly for your partner with a title and private caption.\n  - **Videos Made Together (Watch Later)**: Save videos you recorded together with a built-in HTML5 player, **Watch Later / ✓ Watched** toggle, and download support.\n  - **Photo Shoots Taken Together**: Create multi-photo albums for photo shoots you took together, add more photos to any shoot later, and browse them in a full-size **Lightbox Viewer** with Previous/Next navigation and a thumbnail strip.\n  - **Private Large-File Storage**: Uses **IndexedDB** in standalone browser mode (so large videos and multi-photo shoots don't hit `localStorage` limits) and streams directly to `data/partner-media/` via `POST`/`GET` (with HTTP `Range` seeking for video playback) and `DELETE` on `/api/partner-media` when running on the local LAN server (`npm start`).\n- **Love Note Redeemable Action Tokens** ([app.js](file:///home/agent/workspace/app.js), [styles.css](file:///home/agent/workspace/styles.css)):\n  - When writing a private love note (or clicking **🎟️ + Give Action Token**), you can attach a **Redeemable Action Token** with a preassigned action (quick-pick presets or a custom action), number of uses (`1`–`10`), optional expiration date, and redemption details.\n  - The **Love Notes & Action Tokens** tab displays a **Token Wallet** for both partners, filter pills (`All`, `Available Tokens`, `Redeemed History`, `Notes Only`), and ticket-styled **Action Tokens**.\n  - The receiving partner (or Admin) can click **✨ Redeem Token** later with an optional note for when/how they want to cash it in, and once delivered you can click **✓ Mark Action Fulfilled** — which also boosts **Trust, Happiness, and Love** metrics.\n\nView the updated app here: https://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "5745e453-a6dd-4b1f-95b7-8c16c90bc0e6",
+      "created_at": "2026-12-12T08:27:10.946Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
