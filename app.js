@@ -587,6 +587,935 @@
   }
 
   /* =========================
+     Partner Sanctuary Daily Random Q&A & Client-Side PDF Question Extractor
+     ========================= */
+
+  const PdfQuestionExtractor = (() => {
+    const WIN_ANSI_EXT = {
+      0x80: '\u20AC', 0x82: '\u201A', 0x83: '\u0192', 0x84: '\u201E', 0x85: '\u2026',
+      0x86: '\u2020', 0x87: '\u2021', 0x88: '\u02C6', 0x89: '\u2030', 0x8A: '\u0160',
+      0x8B: '\u2039', 0x8C: '\u0152', 0x8E: '\u017D', 0x91: '\u2018', 0x92: '\u2019',
+      0x93: '\u201C', 0x94: '\u201D', 0x95: '\u2022', 0x96: '\u2013', 0x97: '\u2014',
+      0x98: '\u02DC', 0x99: '\u2122', 0x9A: '\u0161', 0x9B: '\u203A', 0x9C: '\u0153',
+      0x9E: '\u017E', 0x9F: '\u0178',
+    };
+
+    function bytesToBinaryString(bytes) {
+      let out = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return out;
+    }
+
+    function decodeWinAnsiBytes(bytes) {
+      let out = '';
+      for (let i = 0; i < bytes.length; i++) {
+        const b = bytes[i];
+        out += WIN_ANSI_EXT[b] || String.fromCharCode(b);
+      }
+      return out;
+    }
+
+    function decodeUtf16BeBytes(bytes, startOffset = 0) {
+      let out = '';
+      for (let i = startOffset; i + 1 < bytes.length; i += 2) {
+        const code = (bytes[i] << 8) | bytes[i + 1];
+        if (code !== 0) out += String.fromCharCode(code);
+      }
+      return out;
+    }
+
+    function decodeHexToString(hexStr) {
+      const clean = hexStr.replace(/\s+/g, '');
+      const padded = clean.length % 2 === 1 ? `${clean}0` : clean;
+      const bytes = new Uint8Array(padded.length / 2);
+      for (let i = 0; i < bytes.length; i++) {
+        bytes[i] = parseInt(padded.slice(i * 2, i * 2 + 2), 16) || 0;
+      }
+      if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+        return decodeUtf16BeBytes(bytes, 2);
+      }
+      if (bytes.length >= 2 && bytes.length % 2 === 0) {
+        let zeroEven = 0;
+        for (let i = 0; i < bytes.length; i += 2) {
+          if (bytes[i] === 0) zeroEven++;
+        }
+        if (zeroEven >= Math.ceil((bytes.length / 2) * 0.5)) {
+          return decodeUtf16BeBytes(bytes, 0);
+        }
+      }
+      return decodeWinAnsiBytes(bytes);
+    }
+
+    function decodeAsciiHex(bytes) {
+      const str = bytesToBinaryString(bytes).replace(/[^0-9A-Fa-f]/g, '');
+      const padded = str.length % 2 === 1 ? `${str}0` : str;
+      const out = new Uint8Array(padded.length / 2);
+      for (let i = 0; i < out.length; i++) {
+        out[i] = parseInt(padded.slice(i * 2, i * 2 + 2), 16) || 0;
+      }
+      return out;
+    }
+
+    function decodeAscii85(bytes) {
+      const str = bytesToBinaryString(bytes);
+      const out = [];
+      let group = [];
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === '~' && str[i + 1] === '>') break;
+        if (/\s/.test(ch)) continue;
+        if (ch === 'z' && group.length === 0) {
+          out.push(0, 0, 0, 0);
+          continue;
+        }
+        const code = ch.charCodeAt(0) - 33;
+        if (code < 0 || code > 84) continue;
+        group.push(code);
+        if (group.length === 5) {
+          let val = 0;
+          for (let j = 0; j < 5; j++) val = val * 85 + group[j];
+          out.push((val >>> 24) & 0xff, (val >>> 16) & 0xff, (val >>> 8) & 0xff, val & 0xff);
+          group = [];
+        }
+      }
+      if (group.length > 1) {
+        const pad = 5 - group.length;
+        for (let j = 0; j < pad; j++) group.push(84);
+        let val = 0;
+        for (let j = 0; j < 5; j++) val = val * 85 + group[j];
+        const tmp = [(val >>> 24) & 0xff, (val >>> 16) & 0xff, (val >>> 8) & 0xff, val & 0xff];
+        for (let j = 0; j < 4 - pad; j++) out.push(tmp[j]);
+      }
+      return new Uint8Array(out);
+    }
+
+    async function inflateBytes(bytes) {
+      if (typeof DecompressionStream === 'undefined') return null;
+      // Try standard zlib deflate first (RFC 1950), then raw deflate
+      const formats = ['deflate', 'deflate-raw'];
+      for (const fmt of formats) {
+        try {
+          const ds = new DecompressionStream(fmt);
+          const writer = ds.writable.getWriter();
+          writer.write(bytes).catch(() => {});
+          writer.close().catch(() => {});
+          const reader = ds.readable.getReader();
+          const chunks = [];
+          let total = 0;
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              total += value.length;
+            }
+          }
+          if (total > 0) {
+            const merged = new Uint8Array(total);
+            let offset = 0;
+            for (const c of chunks) {
+              merged.set(c, offset);
+              offset += c.length;
+            }
+            return merged;
+          }
+        } catch {
+          // try next format
+        }
+      }
+      return null;
+    }
+
+    function applyPngUnfilter(data, columns) {
+      if (!columns || columns < 1) return data;
+      const rowSize = columns + 1;
+      if (data.length < rowSize) return data;
+      const rows = Math.floor(data.length / rowSize);
+      const out = new Uint8Array(rows * columns);
+      let prevRow = new Uint8Array(columns);
+      for (let r = 0; r < rows; r++) {
+        const filterType = data[r * rowSize];
+        const currRow = new Uint8Array(columns);
+        for (let c = 0; c < columns; c++) {
+          const raw = data[r * rowSize + 1 + c];
+          const a = c > 0 ? currRow[c - 1] : 0;
+          const b = prevRow[c];
+          const d = c > 0 ? prevRow[c - 1] : 0;
+          let val = raw;
+          if (filterType === 1) val = (raw + a) & 0xff;
+          else if (filterType === 2) val = (raw + b) & 0xff;
+          else if (filterType === 3) val = (raw + ((a + b) >> 1)) & 0xff;
+          else if (filterType === 4) {
+            const p = a + b - d;
+            const pa = Math.abs(p - a);
+            const pb = Math.abs(p - b);
+            const pc = Math.abs(p - d);
+            const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : d;
+            val = (raw + pr) & 0xff;
+          }
+          currRow[c] = val;
+        }
+        out.set(currRow, r * columns);
+        prevRow = currRow;
+      }
+      return out;
+    }
+
+    function parseCMapInto(text, cmap) {
+      // Parse beginbfchar ... endbfchar
+      const bfCharBlocks = text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g);
+      for (const m of bfCharBlocks) {
+        const pairs = m[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g);
+        for (const p of pairs) {
+          const src = p[1].toUpperCase();
+          const dst = decodeHexToString(p[2]);
+          if (dst) cmap.set(src, dst);
+        }
+      }
+      // Parse beginbfrange ... endbfrange
+      const bfRangeBlocks = text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g);
+      for (const m of bfRangeBlocks) {
+        const body = m[1];
+        // Array form: <start> <end> [<dst1> <dst2> ...]
+        const arrMatches = body.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([\s\S]*?)\]/g);
+        for (const rm of arrMatches) {
+          const start = parseInt(rm[1], 16);
+          const end = parseInt(rm[2], 16);
+          const width = rm[1].length;
+          const items = [...rm[3].matchAll(/<([0-9A-Fa-f]+)>/g)];
+          const limit = Math.min(end - start + 1, items.length, 512);
+          for (let i = 0; i < limit; i++) {
+            const key = (start + i).toString(16).toUpperCase().padStart(width, '0');
+            const dst = decodeHexToString(items[i][1]);
+            if (dst) cmap.set(key, dst);
+          }
+        }
+        // Scalar form: <start> <end> <dstStart>
+        const scalarMatches = body.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g);
+        for (const rm of scalarMatches) {
+          const start = parseInt(rm[1], 16);
+          const end = parseInt(rm[2], 16);
+          const width = rm[1].length;
+          const dstBase = parseInt(rm[3], 16);
+          if (Number.isNaN(start) || Number.isNaN(end) || Number.isNaN(dstBase)) continue;
+          const count = Math.min(end - start + 1, 512);
+          for (let i = 0; i < count; i++) {
+            const key = (start + i).toString(16).toUpperCase().padStart(width, '0');
+            const codePoint = dstBase + i;
+            if (codePoint > 0 && codePoint <= 0x10FFFF) {
+              try {
+                cmap.set(key, String.fromCodePoint(codePoint));
+              } catch {}
+            }
+          }
+        }
+      }
+    }
+
+    function decodePdfHexWithCMap(hexStr, cmap) {
+      const clean = hexStr.replace(/\s+/g, '').toUpperCase();
+      if (!clean) return '';
+      if (cmap && cmap.size > 0) {
+        // Try 2-byte (4 hex char) CMap lookup first when length is multiple of 4
+        if (clean.length % 4 === 0) {
+          let hits = 0;
+          let mapped = '';
+          const total = clean.length / 4;
+          for (let i = 0; i < clean.length; i += 4) {
+            const k = clean.slice(i, i + 4);
+            if (cmap.has(k)) {
+              mapped += cmap.get(k);
+              hits++;
+            } else {
+              const cp = parseInt(k, 16);
+              if (cp >= 32 && cp < 127) mapped += String.fromCharCode(cp);
+            }
+          }
+          if (hits >= Math.max(1, Math.floor(total * 0.4))) return mapped;
+        }
+        // Try 1-byte (2 hex char) CMap lookup
+        if (clean.length % 2 === 0) {
+          let hits = 0;
+          let mapped = '';
+          const total = clean.length / 2;
+          for (let i = 0; i < clean.length; i += 2) {
+            const k = clean.slice(i, i + 2);
+            if (cmap.has(k)) {
+              mapped += cmap.get(k);
+              hits++;
+            } else {
+              const cp = parseInt(k, 16);
+              mapped += WIN_ANSI_EXT[cp] || String.fromCharCode(cp);
+            }
+          }
+          if (hits >= Math.max(1, Math.floor(total * 0.4))) return mapped;
+        }
+      }
+      return decodeHexToString(clean);
+    }
+
+    function decodePdfLiteralString(src, startIdx) {
+      // src[startIdx] === '('
+      const bytes = [];
+      let depth = 1;
+      let i = startIdx + 1;
+      while (i < src.length && depth > 0) {
+        const ch = src[i];
+        if (ch === '\\') {
+          i++;
+          if (i >= src.length) break;
+          const next = src[i];
+          if (next === 'n') bytes.push(10);
+          else if (next === 'r') bytes.push(13);
+          else if (next === 't') bytes.push(9);
+          else if (next === 'b') bytes.push(8);
+          else if (next === 'f') bytes.push(12);
+          else if (next === '\r') {
+            if (src[i + 1] === '\n') i++;
+          } else if (next === '\n') {
+            // line continuation
+          } else if (next >= '0' && next <= '7') {
+            let oct = next;
+            if (src[i + 1] >= '0' && src[i + 1] <= '7') { oct += src[++i]; }
+            if (src[i + 1] >= '0' && src[i + 1] <= '7') { oct += src[++i]; }
+            bytes.push(parseInt(oct, 8) & 0xff);
+          } else {
+            bytes.push(next.charCodeAt(0) & 0xff);
+          }
+          i++;
+        } else if (ch === '(') {
+          depth++;
+          bytes.push(40);
+          i++;
+        } else if (ch === ')') {
+          depth--;
+          if (depth > 0) bytes.push(41);
+          i++;
+        } else {
+          bytes.push(ch.charCodeAt(0) & 0xff);
+          i++;
+        }
+      }
+      const arr = new Uint8Array(bytes);
+      let text;
+      if (arr.length >= 2 && arr[0] === 0xFE && arr[1] === 0xFF) {
+        text = decodeUtf16BeBytes(arr, 2);
+      } else {
+        text = decodeWinAnsiBytes(arr);
+      }
+      return { text, nextIdx: i };
+    }
+
+    function extractTextFromContentStream(streamText, cmap) {
+      const blocks = [];
+      const btRegex = /\bBT\b([\s\S]*?)\bET\b/g;
+      let match;
+      while ((match = btRegex.exec(streamText)) !== null) {
+        const block = match[1];
+        const operands = [];
+        let out = '';
+        let lastY = null;
+        let lastX = null;
+        let i = 0;
+
+        while (i < block.length) {
+          const ch = block[i];
+          if (/\s/.test(ch)) { i++; continue; }
+          if (ch === '%') {
+            while (i < block.length && block[i] !== '\n' && block[i] !== '\r') i++;
+            continue;
+          }
+          if (ch === '(') {
+            const { text, nextIdx } = decodePdfLiteralString(block, i);
+            operands.push({ type: 'str', value: text });
+            i = nextIdx;
+            continue;
+          }
+          if (ch === '<' && block[i + 1] !== '<') {
+            const end = block.indexOf('>', i + 1);
+            if (end === -1) break;
+            const hex = block.slice(i + 1, end);
+            operands.push({ type: 'str', value: decodePdfHexWithCMap(hex, cmap) });
+            i = end + 1;
+            continue;
+          }
+          if (ch === '[') {
+            const arr = [];
+            i++;
+            while (i < block.length && block[i] !== ']') {
+              const c = block[i];
+              if (/\s/.test(c)) { i++; continue; }
+              if (c === '(') {
+                const { text, nextIdx } = decodePdfLiteralString(block, i);
+                arr.push({ type: 'str', value: text });
+                i = nextIdx;
+              } else if (c === '<' && block[i + 1] !== '<') {
+                const end = block.indexOf('>', i + 1);
+                if (end === -1) break;
+                const hex = block.slice(i + 1, end);
+                arr.push({ type: 'str', value: decodePdfHexWithCMap(hex, cmap) });
+                i = end + 1;
+              } else if (c === '-' || c === '+' || c === '.' || (c >= '0' && c <= '9')) {
+                let numStr = '';
+                while (i < block.length && /[-+.0-9]/.test(block[i])) numStr += block[i++];
+                const n = Number(numStr);
+                if (!Number.isNaN(n)) arr.push({ type: 'num', value: n });
+              } else {
+                i++;
+              }
+            }
+            if (block[i] === ']') i++;
+            operands.push({ type: 'arr', value: arr });
+            continue;
+          }
+          if (ch === '/') {
+            let name = '/';
+            i++;
+            while (i < block.length && !/[\s()<>[\]{}/%]/.test(block[i])) name += block[i++];
+            operands.push({ type: 'name', value: name });
+            continue;
+          }
+          if (ch === '-' || ch === '+' || ch === '.' || (ch >= '0' && ch <= '9')) {
+            let numStr = '';
+            while (i < block.length && /[-+.0-9]/.test(block[i])) numStr += block[i++];
+            const n = Number(numStr);
+            if (!Number.isNaN(n)) operands.push({ type: 'num', value: n });
+            continue;
+          }
+          // Operator token
+          let op = '';
+          while (i < block.length && !/[\s()<>[\]{}/%]/.test(block[i])) op += block[i++];
+          if (!op) { i++; continue; }
+
+          if (op === 'Tj') {
+            const last = operands[operands.length - 1];
+            if (last?.type === 'str') out += last.value;
+            operands.length = 0;
+          } else if (op === 'TJ') {
+            const last = operands[operands.length - 1];
+            if (last?.type === 'arr') {
+              for (const item of last.value) {
+                if (item.type === 'str') {
+                  out += item.value;
+                } else if (item.type === 'num' && item.value < -115) {
+                  if (out && !/\s$/.test(out)) out += ' ';
+                }
+              }
+            }
+            operands.length = 0;
+          } else if (op === "'" || op === '"') {
+            const last = operands[operands.length - 1];
+            if (out && !out.endsWith('\n')) out += '\n';
+            if (last?.type === 'str') out += last.value;
+            operands.length = 0;
+          } else if (op === 'T*') {
+            if (out && !out.endsWith('\n')) out += '\n';
+            operands.length = 0;
+          } else if (op === 'Td' || op === 'TD') {
+            const nums = operands.filter((o) => o.type === 'num').map((o) => o.value);
+            if (nums.length >= 2) {
+              const tx = nums[nums.length - 2];
+              const ty = nums[nums.length - 1];
+              if (Math.abs(ty) > 2) {
+                if (out && !out.endsWith('\n')) out += '\n';
+              } else if (tx > 3 && out && !/\s$/.test(out)) {
+                out += ' ';
+              }
+            }
+            operands.length = 0;
+          } else if (op === 'Tm') {
+            const nums = operands.filter((o) => o.type === 'num').map((o) => o.value);
+            if (nums.length >= 6) {
+              const e = nums[nums.length - 2];
+              const f = nums[nums.length - 1];
+              if (lastY !== null && Math.abs(f - lastY) > 2.5) {
+                if (out && !out.endsWith('\n')) out += '\n';
+              } else if (lastX !== null && e - lastX > 5 && out && !/\s$/.test(out)) {
+                out += ' ';
+              }
+              lastX = e;
+              lastY = f;
+            }
+            operands.length = 0;
+          } else {
+            operands.length = 0;
+          }
+        }
+        if (out.trim()) blocks.push(out.trim());
+      }
+      return blocks.join('\n');
+    }
+
+    async function extractRawTextFromPdfBytes(bytes) {
+      const raw = bytesToBinaryString(bytes);
+      const streamRegex = /stream\r?\n/g;
+      const decodedStreams = [];
+      const cmap = new Map();
+
+      // Also check raw PDF text for any uncompressed CMap
+      if (raw.includes('beginbfchar') || raw.includes('beginbfrange')) {
+        parseCMapInto(raw, cmap);
+      }
+
+      let match;
+      while ((match = streamRegex.exec(raw)) !== null) {
+        const streamStart = match.index + match[0].length;
+        const endIdx = raw.indexOf('endstream', streamStart);
+        if (endIdx === -1) break;
+
+        const dictLookbackStart = Math.max(0, match.index - 1800);
+        const dictChunk = raw.slice(dictLookbackStart, match.index);
+        const lastDictOpen = dictChunk.lastIndexOf('<<');
+        const dict = lastDictOpen >= 0 ? dictChunk.slice(lastDictOpen) : dictChunk;
+
+        // Skip images & binary font program streams
+        const isImage = /\/Subtype\s*\/Image\b/.test(dict);
+        const isFontBinary = /\/Subtype\s*\/(?:Type1C|CIDFontType0C|OpenType)\b/.test(dict) ||
+          (/\/Length1\b/.test(dict) && !/\/Type\s*\/ObjStm\b/.test(dict));
+        if (isImage || isFontBinary) {
+          streamRegex.lastIndex = endIdx + 9;
+          continue;
+        }
+
+        let streamEnd = endIdx;
+        if (streamEnd > streamStart && raw[streamEnd - 1] === '\n') streamEnd--;
+        if (streamEnd > streamStart && raw[streamEnd - 1] === '\r') streamEnd--;
+
+        let streamBytes = bytes.subarray(streamStart, streamEnd);
+        const hasFlate = /\/FlateDecode\b|\/Fl\b/.test(dict);
+        const hasAscii85 = /\/ASCII85Decode\b|\/A85\b/.test(dict);
+        const hasAsciiHex = /\/ASCIIHexDecode\b|\/AHx\b/.test(dict);
+        const isUnsupportedFilter = /\/DCTDecode\b|\/JPXDecode\b|\/JBIG2Decode\b|\/CCITTFaxDecode\b|\/LZWDecode\b/.test(dict);
+
+        if (isUnsupportedFilter) {
+          streamRegex.lastIndex = endIdx + 9;
+          continue;
+        }
+
+        try {
+          if (hasAscii85) streamBytes = decodeAscii85(streamBytes);
+          if (hasAsciiHex) streamBytes = decodeAsciiHex(streamBytes);
+          if (hasFlate) {
+            const inflated = await inflateBytes(streamBytes);
+            if (!inflated) {
+              streamRegex.lastIndex = endIdx + 9;
+              continue;
+            }
+            streamBytes = inflated;
+            const predMatch = /\/Predictor\s+(\d+)/.exec(dict);
+            if (predMatch && Number(predMatch[1]) >= 10) {
+              const colMatch = /\/Columns\s+(\d+)/.exec(dict);
+              const cols = colMatch ? Number(colMatch[1]) : 1;
+              streamBytes = applyPngUnfilter(streamBytes, cols);
+            }
+          }
+          const text = bytesToBinaryString(streamBytes);
+          if (text.includes('beginbfchar') || text.includes('beginbfrange')) {
+            parseCMapInto(text, cmap);
+          }
+          if (text.includes('BT') && (text.includes('Tj') || text.includes('TJ') || text.includes("'") || text.includes('"'))) {
+            decodedStreams.push(text);
+          }
+        } catch {
+          // Ignore malformed/encrypted stream
+        }
+        streamRegex.lastIndex = endIdx + 9;
+      }
+
+      const extractedPages = [];
+      for (const sText of decodedStreams) {
+        const pageText = extractTextFromContentStream(sText, cmap);
+        if (pageText.trim()) extractedPages.push(pageText.trim());
+      }
+      return extractedPages.join('\n\n');
+    }
+
+    function parseQuestionsFromText(rawText) {
+      if (!rawText || typeof rawText !== 'string') return [];
+
+      // Normalize line breaks, soft hyphens, smart punctuation spacing, and hyphenated word wraps
+      let text = rawText
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n')
+        .replace(/\u00AD/g, '')
+        .replace(/([A-Za-z])-\n([a-z])/g, '$1$2')
+        .replace(/[\u00A0\t]+/g, ' ');
+
+      const rawLines = text.split('\n').map((l) => l.replace(/\s+/g, ' ').trim());
+
+      // Remove empty noise and standalone page numbers / footers
+      const cleanedLines = [];
+      for (const line of rawLines) {
+        if (!line) {
+          cleanedLines.push('');
+          continue;
+        }
+        if (/^(?:page\s*)?\d+(?:\s*(?:of|\/)\s*\d+)?$/i.test(line)) continue;
+        if (/^[-–—_\s•·*]{2,}$/.test(line)) continue;
+        cleanedLines.push(line);
+      }
+
+      const itemStartRe = /^(?:(?:Q|Question|#)\s*\d+[\.\)\:\-\s]\s*|\d{1,4}\s*[\.\)\:\-]\s+|[•●◦▪▫▸►‣⁃\-\*–—]\s+)/i;
+
+      // Group wrapped lines into candidate items
+      const grouped = [];
+      let current = '';
+      for (const line of cleanedLines) {
+        if (!line) {
+          if (current.trim()) {
+            grouped.push(current.trim());
+            current = '';
+          }
+          continue;
+        }
+
+        const startsNewItem = itemStartRe.test(line);
+        if (startsNewItem) {
+          if (current.trim()) grouped.push(current.trim());
+          current = line;
+        } else if (!current) {
+          current = line;
+        } else {
+          // Decide whether this line continues the previous line or starts a new prompt
+          const prevEndsComplete = /[?]$/.test(current);
+          const prevEndsSentence = /[.!]$/.test(current);
+          const currStartsLower = /^[a-z,;:'"”’)\]]/.test(line);
+          const currHasQuestion = line.includes('?');
+          const prevHasQuestion = current.includes('?');
+
+          if (prevEndsComplete) {
+            grouped.push(current.trim());
+            current = line;
+          } else if (currStartsLower || (!prevEndsSentence && !prevHasQuestion)) {
+            current = `${current} ${line}`;
+          } else if (prevEndsSentence && !currHasQuestion && current.length < 40) {
+            grouped.push(current.trim());
+            current = line;
+          } else {
+            grouped.push(current.trim());
+            current = line;
+          }
+        }
+      }
+      if (current.trim()) grouped.push(current.trim());
+
+      // Split any line that contains multiple distinct questions (e.g. "1. Q one? 2. Q two?")
+      const splitItems = [];
+      for (const block of grouped) {
+        const parts = block.split(/(?<=\?)\s+(?=(?:(?:Q|Question|#)?\s*\d+[\.\)\:\-]|\b[A-Z]))/);
+        for (const p of parts) {
+          const trimmed = p.trim();
+          if (trimmed) splitItems.push(trimmed);
+        }
+      }
+
+      // Clean numbering/bullets and filter
+      const candidates = [];
+      let questionMarkCount = 0;
+      let numberedOrBulletedCount = 0;
+
+      for (const rawItem of splitItems) {
+        const wasMarker = itemStartRe.test(rawItem);
+        const cleaned = rawItem
+          .replace(/^(?:(?:Q|Question)\s*\d+\s*[\.\)\:\-]\s*|#?\d{1,4}\s*[\.\)\:\-]\s+|[•●◦▪▫▸►‣⁃\-\*–—]\s+)/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        if (cleaned.length < 8) continue;
+        if (/^https?:\/\//i.test(cleaned) || /^www\./i.test(cleaned)) continue;
+        if (/^copyright\b|^all rights reserved/i.test(cleaned)) continue;
+
+        const hasQ = cleaned.endsWith('?');
+        if (hasQ) questionMarkCount++;
+        if (wasMarker) numberedOrBulletedCount++;
+        candidates.push({ text: cleaned, hasQ, wasMarker });
+      }
+
+      // If the document is overwhelmingly '?' questions (e.g. >= 5 questions & >= 70% end with '?'),
+      // drop short non-marked section headers like "Deep Questions" or "Part 2: Romance"
+      const filterHeaders = questionMarkCount >= 5 && questionMarkCount / Math.max(1, candidates.length) >= 0.65;
+      const seen = new Set();
+      const finalQuestions = [];
+
+      for (const item of candidates) {
+        if (filterHeaders && !item.hasQ && !item.wasMarker && item.text.length < 55) continue;
+        const normKey = item.text.toLowerCase();
+        if (seen.has(normKey)) continue;
+        seen.add(normKey);
+        finalQuestions.push(item.text);
+      }
+
+      return finalQuestions;
+    }
+
+    async function extractFromFile(file) {
+      const name = String(file?.name || 'questions.pdf');
+      const lower = name.toLowerCase();
+      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+
+      if (!isPdf) {
+        const text = await file.text();
+        const questions = parseQuestionsFromText(text);
+        return { rawText: text, questions, isPdf: false, fileName: name };
+      }
+
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const header = bytesToBinaryString(bytes.subarray(0, 16));
+      if (!header.includes('%PDF-')) {
+        // Might be a plain text file misnamed as .pdf
+        const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+        return { rawText: text, questions: parseQuestionsFromText(text), isPdf: false, fileName: name };
+      }
+
+      const rawText = await extractRawTextFromPdfBytes(bytes);
+      const questions = parseQuestionsFromText(rawText);
+      return { rawText, questions, isPdf: true, fileName: name };
+    }
+
+    return {
+      extractFromFile,
+      parseQuestionsFromText,
+      extractRawTextFromPdfBytes,
+    };
+  })();
+
+  function getQaPairMembers(pairKey) {
+    const pair = getAccessiblePartnerPairs().find((p) => p.pairKey === pairKey);
+    return pair ? pair.members : null;
+  }
+
+  function getActiveQaPool(space) {
+    const qa = normalizeDailyQaSchema(space);
+    const custom = qa.questionBank.map((q) => ({
+      id: q.id,
+      text: q.text,
+      category: q.category || 'Custom',
+      sourceName: q.sourceName || 'Custom Question',
+    }));
+    const builtIn = PARTNER_QA_DEFAULT_QUESTIONS.map((q) => ({
+      id: q.id,
+      text: q.text,
+      category: q.category || 'Connection',
+      sourceName: 'Built-in Prompt',
+    }));
+    if (custom.length === 0) return builtIn;
+    return qa.includeBuiltIn ? [...custom, ...builtIn] : custom;
+  }
+
+  function pickRandomQaQuestion(space, excludeIds = [], preferCustomOnly = false) {
+    const qa = normalizeDailyQaSchema(space);
+    let pool = preferCustomOnly && qa.questionBank.length > 0
+      ? qa.questionBank.map((q) => ({
+          id: q.id,
+          text: q.text,
+          category: q.category || 'Custom',
+          sourceName: q.sourceName || 'Uploaded PDF',
+        }))
+      : getActiveQaPool(space);
+
+    if (pool.length === 0) {
+      pool = PARTNER_QA_DEFAULT_QUESTIONS.map((q) => ({
+        id: q.id,
+        text: q.text,
+        category: q.category || 'Connection',
+        sourceName: 'Built-in Prompt',
+      }));
+    }
+
+    const excl = new Set(excludeIds.filter(Boolean));
+    const used = new Set(qa.usedQuestionIds || []);
+    let candidates = pool.filter((q) => !used.has(q.id) && !excl.has(q.id));
+
+    if (candidates.length === 0) {
+      // Exhausted pool — reset used tracker and pick any non-excluded question
+      qa.usedQuestionIds = [];
+      candidates = pool.filter((q) => !excl.has(q.id));
+    }
+    if (candidates.length === 0) {
+      candidates = pool;
+    }
+
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    if (picked?.id && !qa.usedQuestionIds.includes(picked.id)) {
+      qa.usedQuestionIds.push(picked.id);
+      if (qa.usedQuestionIds.length > Math.max(pool.length * 2, 200)) {
+        qa.usedQuestionIds = qa.usedQuestionIds.slice(-pool.length);
+      }
+    }
+    return picked ? { ...picked } : null;
+  }
+
+  function ensureTodayQaEntry(pairKey, mA, mB) {
+    const space = ensurePartnerSpace(pairKey);
+    const qa = normalizeDailyQaSchema(space);
+    const today = localTodayIso();
+    let mutated = false;
+
+    if (!qa.days[today] || typeof qa.days[today] !== 'object') {
+      const mode = qa.questionMode === 'individual' ? 'individual' : 'shared';
+      if (mode === 'individual') {
+        const qA = pickRandomQaQuestion(space, []);
+        const qB = pickRandomQaQuestion(space, qA ? [qA.id] : []);
+        qa.days[today] = {
+          date: today,
+          mode,
+          sharedQuestion: null,
+          questionsByMember: {
+            [mA.id]: qA,
+            [mB.id]: qB,
+          },
+          answers: {},
+        };
+      } else {
+        const sharedQ = pickRandomQaQuestion(space, []);
+        qa.days[today] = {
+          date: today,
+          mode,
+          sharedQuestion: sharedQ,
+          questionsByMember: {
+            [mA.id]: sharedQ,
+            [mB.id]: sharedQ,
+          },
+          answers: {},
+        };
+      }
+      mutated = true;
+    }
+
+    const day = qa.days[today];
+    if (!day.questionsByMember || typeof day.questionsByMember !== 'object') day.questionsByMember = {};
+    if (!day.answers || typeof day.answers !== 'object') day.answers = {};
+
+    if (!day.questionsByMember[mA.id]) {
+      day.questionsByMember[mA.id] = day.sharedQuestion || pickRandomQaQuestion(space, []);
+      mutated = true;
+    }
+    if (!day.questionsByMember[mB.id]) {
+      day.questionsByMember[mB.id] = day.sharedQuestion || pickRandomQaQuestion(space, [day.questionsByMember[mA.id]?.id]);
+      mutated = true;
+    }
+
+    if (mutated) {
+      queueMicrotask(() => persistState());
+    }
+    return day;
+  }
+
+  function rerollTodayQa(pairKey, targetMemberId = null, preferCustomOnly = false) {
+    if (!canAccessPairKey(pairKey)) return false;
+    const members = getQaPairMembers(pairKey);
+    if (!members) return false;
+    const [mA, mB] = members;
+    const space = ensurePartnerSpace(pairKey);
+    const qa = normalizeDailyQaSchema(space);
+    const today = localTodayIso();
+    const day = ensureTodayQaEntry(pairKey, mA, mB);
+
+    const aAnswered = Boolean(day.answers[mA.id]?.answer);
+    const bAnswered = Boolean(day.answers[mB.id]?.answer);
+
+    // If neither partner has answered yet, draw a brand new prompt according to current mode
+    if (!aAnswered && !bAnswered) {
+      const prevIds = [day.sharedQuestion?.id, day.questionsByMember[mA.id]?.id, day.questionsByMember[mB.id]?.id];
+      if (qa.questionMode === 'individual') {
+        const qA = pickRandomQaQuestion(space, prevIds, preferCustomOnly);
+        const qB = pickRandomQaQuestion(space, [...prevIds, qA?.id], preferCustomOnly);
+        day.mode = 'individual';
+        day.sharedQuestion = null;
+        day.questionsByMember[mA.id] = qA;
+        day.questionsByMember[mB.id] = qB;
+      } else {
+        const qShared = pickRandomQaQuestion(space, prevIds, preferCustomOnly);
+        day.mode = 'shared';
+        day.sharedQuestion = qShared;
+        day.questionsByMember[mA.id] = qShared;
+        day.questionsByMember[mB.id] = qShared;
+      }
+      persistState();
+      return true;
+    }
+
+    // If only one partner is unanswered, reroll only that unanswered partner's prompt so we never overwrite a submitted Q&A
+    const activeTarget = targetMemberId && !day.answers[targetMemberId]?.answer
+      ? targetMemberId
+      : (!aAnswered ? mA.id : (!bAnswered ? mB.id : null));
+
+    if (!activeTarget) {
+      showToast('Both partners already answered today’s Q&A — a fresh random question arrives tomorrow!');
+      return false;
+    }
+
+    const excludeIds = [day.questionsByMember[activeTarget]?.id, day.sharedQuestion?.id];
+    const nextQ = pickRandomQaQuestion(space, excludeIds, preferCustomOnly);
+    day.questionsByMember[activeTarget] = nextQ;
+    persistState();
+    return true;
+  }
+
+  function submitPartnerQaAnswer(pairKey, memberId, answerText) {
+    if (!canAccessPairKey(pairKey)) return false;
+    const members = getQaPairMembers(pairKey);
+    if (!members) return false;
+    const [mA, mB] = members;
+    if (memberId !== mA.id && memberId !== mB.id) return false;
+    if (!isAdmin() && currentMemberId() !== memberId) {
+      showToast('You can only submit answers for your own partner profile');
+      return false;
+    }
+
+    const clean = String(answerText || '').trim();
+    if (!clean) {
+      showToast('Please write an answer before submitting');
+      return false;
+    }
+
+    const day = ensureTodayQaEntry(pairKey, mA, mB);
+    const today = day.date;
+    const existing = day.answers[memberId];
+    const q = existing
+      ? {
+          id: existing.questionId,
+          text: existing.questionText,
+          category: existing.questionCategory,
+          sourceName: existing.questionSource,
+        }
+      : (day.questionsByMember[memberId] || day.sharedQuestion);
+
+    const nowIso = new Date().toISOString();
+    day.answers[memberId] = {
+      questionId: q?.id || uid('qaq'),
+      questionText: q?.text || 'Daily Partner Question',
+      questionCategory: q?.category || 'Connection',
+      questionSource: q?.sourceName || 'Built-in Prompt',
+      answer: clean,
+      submittedAt: existing?.submittedAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const draftKey = `${pairKey}|${today}|${memberId}`;
+    delete appState.partnerQaDrafts[draftKey];
+    delete appState.partnerQaEditing[draftKey];
+
+    persistState();
+    return true;
+  }
+
+  function getQaHistoryDays(space) {
+    const qa = normalizeDailyQaSchema(space);
+    return Object.values(qa.days)
+      .filter((d) => d && d.date && d.answers && Object.keys(d.answers).length > 0)
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+
+  function getQaAnsweredDaysCount(space) {
+    return getQaHistoryDays(space).length;
+  }
+
+  /* =========================
      Private Partner Media Store (LAN Server + IndexedDB Fallback)
      ========================= */
 
@@ -1548,6 +2477,16 @@
         happinessSamples.push(92);
       }
 
+      // Daily Random Q&A answers deepen trust, happiness & love
+      const qaDays = Object.values(space.dailyQA?.days || {});
+      const partnerMemId = mem.id === memberA.id ? memberB.id : memberA.id;
+      const recentQaBoth = qaDays.filter((d) => d?.answers?.[mem.id] && d?.answers?.[partnerMemId]).slice(0, 5);
+      for (let i = 0; i < recentQaBoth.length; i++) {
+        trustSamples.push(94);
+        loveSamples.push(94);
+        happinessSamples.push(92);
+      }
+
       const trust = trustSamples.length ? Math.min(100, Math.round(avg(trustSamples))) : null;
       const happiness = happinessSamples.length ? Math.min(100, Math.round(avg(happinessSamples))) : null;
       const love = loveSamples.length ? Math.min(100, Math.round(avg(loveSamples))) : null;
@@ -1609,8 +2548,14 @@
       if (w.authorId === memberB.id) aCarePoints += 1.5;
       else if (w.authorId === memberA.id) bCarePoints += 1.5;
     }
+    const qaDaysAll = Object.values(space.dailyQA?.days || {});
+    for (const d of qaDaysAll) {
+      if (d?.answers?.[memberA.id]?.answer) aCarePoints += 0.75;
+      if (d?.answers?.[memberB.id]?.answer) bCarePoints += 0.75;
+    }
 
     const shootPhotosCount = photoShoots.reduce((s, sh) => s + (sh.photos?.length || 0), 0);
+    const qaAnsweredDaysCount = getQaAnsweredDaysCount(space);
 
     return {
       space,
@@ -1621,7 +2566,7 @@
       love: combine(a.love, b.love),
       intimacy: combine(a.intimacy, b.intimacy),
       overall: combine(a.overall, b.overall),
-      hasData: logs.length > 0 || checkIns.length > 0 || wishes.length > 0 || notes.length > 0 || media.length > 0 || photoShoots.length > 0,
+      hasData: logs.length > 0 || checkIns.length > 0 || wishes.length > 0 || notes.length > 0 || media.length > 0 || photoShoots.length > 0 || qaAnsweredDaysCount > 0,
       logsCount: logs.length,
       checkInsCount: checkIns.length,
       wishesOpen: wishes.filter((w) => w.status !== 'Enjoyed').length,
