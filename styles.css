@@ -2474,6 +2474,69 @@ table.data-table tbody tr:hover {
   color: #5c3a0d;
 }
 
+/* Partner Sanctuary Embedded Aria (Bonded) Tab */
+.aria-embed-card {
+  padding: 0;
+  overflow: hidden;
+  border-color: #e4cad3;
+  display: flex;
+  flex-direction: column;
+}
+
+.aria-embed-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  background: linear-gradient(135deg, #fdf7f9 0%, #f8f3fa 100%);
+  border-bottom: 1px solid #e7cfd5;
+}
+
+.aria-embed-frame-wrap {
+  width: 100%;
+  height: 74vh;
+  min-height: 620px;
+  background: #ffffff;
+  position: relative;
+}
+
+.aria-embed-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: #ffffff;
+}
+
+.aria-embed-card.is-expanded {
+  position: fixed;
+  inset: 14px;
+  z-index: 120;
+  margin: 0;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 60px rgba(24, 15, 22, 0.38);
+}
+
+.aria-embed-card.is-expanded .aria-embed-frame-wrap {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+@media (max-width: 820px) {
+  .aria-embed-frame-wrap {
+    height: 72vh;
+    min-height: 520px;
+  }
+
+  .aria-embed-card.is-expanded {
+    inset: 0;
+    border-radius: 0;
+  }
+}
+
 /* Mobile Responsive */
 .mobile-only {
   display: none;

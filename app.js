@@ -76,6 +76,7 @@
     selectedMemberId: null,
     memberTab: 'profile',
     partnerTab: 'moments',
+    partnerAriaExpanded: false,
     partnerVaultFilter: 'all', // 'all' | 'for-partner' | 'together-videos' | 'photo-shoots'
     partnerNotesFilter: 'all', // 'all' | 'available-tokens' | 'redeemed-tokens' | 'notes-only'
     selectedPartnerPairKey: null,
@@ -8233,12 +8234,15 @@
     const pm = computePartnerSpaceMetrics(pair.pairKey, mA, mB);
     const space = pm.space;
 
+    const PARTNER_ARIA_URL = 'https://aria.bonded.me/';
+
     const tabs = [
       { id: 'moments', label: `Intimate & Romantic Moments (${pm.logsCount})` },
       { id: 'vault', label: `📸 Private Photos & Videos (${pm.mediaCount} items · ${pm.shootsCount} shoots)` },
       { id: 'notes', label: `💌 Love Notes & Action Tokens (${pm.notesCount} · ${pm.tokensAvailableTotal}🎟️)` },
       { id: 'checkins', label: `Trust, Happiness & Love Check-Ins (${pm.checkInsCount})` },
       { id: 'wishes', label: `Wishes, Preferences & Boundaries (${pm.wishesOpen} open)` },
+      { id: 'aria', label: '✨ Aria (Bonded)' },
     ];
 
     let tabHtml = '';
@@ -8632,6 +8636,38 @@
                 }).join('')}
               </div>`
           }
+        </section>
+      `;
+    } else if (appState.partnerTab === 'aria') {
+      const expanded = Boolean(appState.partnerAriaExpanded);
+      tabHtml = `
+        <section class="card aria-embed-card ${expanded ? 'is-expanded' : ''}" id="partner-aria-card">
+          <div class="aria-embed-toolbar">
+            <div style="min-width:0;">
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <h3 class="card-title" style="margin:0;">✨ Aria by Bonded</h3>
+                <span class="badge badge-rose">🔒 Private Sanctuary</span>
+              </div>
+              <p class="card-subtitle" style="margin-top:3px;">
+                Embedded directly inside your Partner Sanctuary. If your browser restricts sign-in pop-ups or cookies inside the frame, use <strong>Open in New Tab</strong>.
+              </p>
+            </div>
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-secondary" data-aria-reload title="Reload Aria">↻ Reload</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-aria-toggle-expand>${expanded ? '✕ Exit Full View' : '⛶ Expand'}</button>
+              <a href="${PARTNER_ARIA_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-rose advice-cta-btn">Open in New Tab ↗</a>
+            </div>
+          </div>
+          <div class="aria-embed-frame-wrap">
+            <iframe
+              id="partner-aria-iframe"
+              class="aria-embed-iframe"
+              src="${PARTNER_ARIA_URL}"
+              title="Aria by Bonded"
+              allow="clipboard-read; clipboard-write; microphone; camera; fullscreen"
+              referrerpolicy="no-referrer-when-downgrade"
+            ></iframe>
+          </div>
         </section>
       `;
     }
@@ -9307,7 +9343,13 @@
       }
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeModal();
+      if (e.key === 'Escape') {
+        if (appState.partnerAriaExpanded) {
+          appState.partnerAriaExpanded = false;
+          renderApp();
+        }
+        closeModal();
+      }
     });
 
     // Delegated clicks inside main content
@@ -9337,7 +9379,30 @@
 
       if (target.dataset.partnerTab) {
         appState.partnerTab = target.dataset.partnerTab;
+        if (appState.partnerTab !== 'aria') appState.partnerAriaExpanded = false;
         return renderApp();
+      }
+
+      if (target.hasAttribute('data-aria-reload')) {
+        const frame = document.getElementById('partner-aria-iframe');
+        if (frame) {
+          const src = frame.getAttribute('src') || 'https://aria.bonded.me/';
+          frame.setAttribute('src', src);
+          showToast('Reloading Aria…');
+        }
+        return;
+      }
+
+      if (target.hasAttribute('data-aria-toggle-expand')) {
+        appState.partnerAriaExpanded = !appState.partnerAriaExpanded;
+        const card = document.getElementById('partner-aria-card');
+        if (card) {
+          card.classList.toggle('is-expanded', appState.partnerAriaExpanded);
+          target.textContent = appState.partnerAriaExpanded ? '✕ Exit Full View' : '⛶ Expand';
+        } else {
+          renderApp();
+        }
+        return;
       }
 
       // Partner Connection controls (Adult · Parent / Guardian only)
