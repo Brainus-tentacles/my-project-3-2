@@ -112,6 +112,18 @@
       "created_at": "2026-12-12T05:24:43.870Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "6f6e124a-cfa3-4a4f-b145-28812b4daeb0",
+      "role": "agent",
+      "content": "I've added an **Admin Profile** and **Personal Member Profiles** with PIN sign-in and strict per-profile permissions across [index.html](file:///home/agent/workspace/index.html), [styles.css](file:///home/agent/workspace/styles.css), and [app.js](file:///home/agent/workspace/app.js).\n\n### What Was Added\n\n- **Profile Sign-In Screen (First-Time PIN Setup & Sign-In):**\n  - Shows **Household Admin** alongside personal profile cards for **Kadee Anderson**, **River Sorrell**, and **Wayne** (plus any future members you add).\n  - The first time you tap any profile, you create and confirm a PIN (4+ digits or characters, stored as a SHA-256 hash). After that, signing into that profile requires its PIN.\n  - Sessions are stored per device, so multiple family members can stay signed into their own profiles at the same time over home Wi-Fi.\n  - Use **🔑 PIN** or **⇄ Switch** in the sidebar to change your PIN or switch profiles anytime.\n\n- **Admin Profile (`Household Admin` — Full Control):**\n  - Controls all household data: add/edit/remove members, edit anyone's responsibilities/obligations/needs/goals/finances, assign chores to anyone, manage the Family Reward Catalog, mark or refund reward redemptions, export/import backups, reset data, and rename the household or Admin profile.\n  - Includes a new **🔐 Profiles & Access** view where Admin can set, reset, or clear any member's personal PIN (or set an initial PIN when adding a new member).\n\n- **Personal Member Profiles (Own Profile Only):**\n  - Signed-in members can view the household scales and other members in **read-only** mode (with a clear read-only notice when viewing someone else), but **cannot add, edit, or delete any other member's data**.\n  - All add/edit forms, sliders, status changes, chore check-offs, goal progress, income/resource entries, and point redemptions are locked strictly to the signed-in member's own profile (both in the UI and inside every action handler).\n  - Members can check off chores assigned to them, add their own tasks/needs/goals/finances, log their own acts of care & emotional exchanges, and change their own PIN under **🔐 Profiles & Access**.\n\nYou can view and test it here:\nhttps://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "80fa28d9-abc8-4c8e-b62b-9406f172e91e",
+      "created_at": "2026-12-12T05:32:36.057Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
