@@ -1524,11 +1524,27 @@ table.data-table tbody tr:hover {
   color: var(--text-secondary);
 }
 
-/* Sidebar Hidden Partner Sanctuary Nav Accent */
+/* Sidebar Hidden Knot & Weave Nav Accent */
 .nav-item.nav-partner {
   background: linear-gradient(135deg, rgba(156, 74, 91, 0.24), rgba(109, 89, 122, 0.24));
   border: 1px solid rgba(242, 208, 139, 0.22);
   color: #fbeff2;
+}
+
+.nav-alert-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e0526b, #b63653);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(182, 54, 83, 0.45);
 }
 
 .nav-item.nav-partner:hover {
@@ -1541,7 +1557,7 @@ table.data-table tbody tr:hover {
   color: #ffffff;
 }
 
-/* Partner Sanctuary View */
+/* Knot & Weave View */
 .sanctuary-hero {
   background: linear-gradient(135deg, #2d1f2b 0%, #4b2a3c 55%, #663848 100%);
   color: #fbf7f4;
@@ -2779,6 +2795,440 @@ table.data-table tbody tr:hover {
   line-height: 1.45;
 }
 
+/* Knot & Weave Live Mood, Horniness & Partner Alerts (Poke / Purr) */
+.btn-poke {
+  background: linear-gradient(135deg, #3b5b8a, #2c4a76);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 3px 10px rgba(44, 74, 118, 0.28);
+}
+
+.btn-poke:hover {
+  background: linear-gradient(135deg, #314e78, #233c62);
+  transform: translateY(-1px);
+}
+
+.btn-purr {
+  background: linear-gradient(135deg, #b84b68, #8c3657);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 3px 10px rgba(156, 54, 87, 0.3);
+}
+
+.btn-purr:hover {
+  background: linear-gradient(135deg, #a23d58, #772a48);
+  transform: translateY(-1px);
+}
+
+/* Incoming Partner Alert Banner (top of workspace across all views) */
+.partner-alert-banner-host {
+  padding: 12px 24px 0;
+}
+
+.partner-alert-banner {
+  border-radius: var(--radius-lg);
+  padding: 13px 16px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-md);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  animation: partnerBannerSlideIn 0.24s ease;
+}
+
+.partner-alert-banner.is-poke {
+  background: linear-gradient(135deg, #273d63 0%, #3b5b8a 58%, #4d6b99 100%);
+}
+
+.partner-alert-banner.is-purr {
+  background: linear-gradient(135deg, #4b2338 0%, #8f3955 58%, #ab4a67 100%);
+}
+
+@keyframes partnerBannerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.partner-alert-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.partner-alert-banner-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.95rem;
+}
+
+.partner-alert-banner-time {
+  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.partner-alert-banner-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.partner-alert-banner-note {
+  font-size: 0.84rem;
+  color: #fff6f8;
+  font-style: italic;
+}
+
+.partner-alert-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.partner-alert-dismiss {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+  width: 32px;
+  height: 32px;
+}
+
+.partner-alert-dismiss:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Live Mood & Horniness Hub Card */
+.partner-vibe-card {
+  position: relative;
+  overflow: hidden;
+  border-color: #e4c6d1;
+  background: linear-gradient(180deg, #ffffff 0%, #fdf7f9 100%);
+}
+
+.partner-vibe-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #b84b68, #c46247, #d9822b, #6d597a);
+}
+
+.vibe-hub-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.partner-vibe-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.vibe-person-card {
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  box-shadow: var(--shadow-sm);
+}
+
+.vibe-person-card.is-self {
+  border-color: #dfc3cd;
+  background: linear-gradient(180deg, #ffffff 0%, #fffafb 100%);
+}
+
+.vibe-person-card.is-partner {
+  border-color: #d6ccdf;
+  background: linear-gradient(180deg, #ffffff 0%, #faf8fc 100%);
+}
+
+.vibe-person-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vibe-stat-block {
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft, #f7f4f0);
+  border: 1px solid rgba(156, 74, 91, 0.1);
+}
+
+.vibe-stat-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.vibe-mood-display {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vibe-mood-emoji {
+  font-size: 1.7rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.vibe-mood-text {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.vibe-mood-note {
+  margin-top: 2px;
+  font-size: 0.81rem;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.mood-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mood-chip-grid.is-compact {
+  gap: 5px;
+}
+
+.mood-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--text-secondary);
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mood-chip-grid.is-compact .mood-chip {
+  padding: 4px 8px;
+  font-size: 0.73rem;
+}
+
+.mood-chip:hover {
+  border-color: var(--rose);
+  color: var(--rose);
+  background: #fff6f8;
+}
+
+.mood-chip.active {
+  background: var(--rose);
+  border-color: var(--rose);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(156, 74, 91, 0.25);
+}
+
+.vibe-heat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.vibe-heat-pill.tier-none {
+  background: #ebe7e1;
+  color: var(--text-muted);
+}
+
+.vibe-heat-pill.tier-cool {
+  background: #e6eff6;
+  color: #35597a;
+}
+
+.vibe-heat-pill.tier-warm {
+  background: #f8eed8;
+  color: #8f5d14;
+}
+
+.vibe-heat-pill.tier-medium {
+  background: #f8e4ea;
+  color: #9c3858;
+}
+
+.vibe-heat-pill.tier-hot {
+  background: #fde4da;
+  color: #b83d1f;
+}
+
+.vibe-heat-pill.tier-blazing {
+  background: linear-gradient(135deg, #c92d4a, #d95b26);
+  color: #ffffff;
+}
+
+.horniness-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #e7e1da;
+  overflow: hidden;
+  margin: 6px 0 5px;
+}
+
+.horniness-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease, background 0.2s ease;
+  background: #c8bfb5;
+}
+
+.horniness-bar-fill.tier-cool {
+  background: linear-gradient(90deg, #6b96bd, #4a78a3);
+}
+
+.horniness-bar-fill.tier-warm {
+  background: linear-gradient(90deg, #e0aa4b, #cf8a2c);
+}
+
+.horniness-bar-fill.tier-medium {
+  background: linear-gradient(90deg, #d16885, #b44767);
+}
+
+.horniness-bar-fill.tier-hot {
+  background: linear-gradient(90deg, #df6442, #c93b47);
+}
+
+.horniness-bar-fill.tier-blazing {
+  background: linear-gradient(90deg, #d93549, #e66022, #f2a93b);
+}
+
+.vibe-heat-caption {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.horniness-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.horniness-slider {
+  flex: 1;
+  width: 100%;
+  accent-color: #b84b68;
+  cursor: pointer;
+}
+
+.vibe-card-cta {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.vibe-alert-main-btn {
+  flex: 1;
+  min-width: 150px;
+  justify-content: center;
+  font-weight: 700;
+}
+
+.vibe-notif-status-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: #faf6f7;
+  border: 1px solid #e7cfd5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vibe-notif-status-box.is-on {
+  background: #edf7f3;
+  border-color: #b9dfd2;
+}
+
+.alert-feed-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #ead8de;
+}
+
+.alert-feed-empty {
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: #faf6f7;
+  border: 1px dashed #dfbfc9;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+}
+
+.alert-feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alert-feed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+}
+
+.alert-feed-row.is-unread {
+  background: #fff5f7;
+  border-color: #e4b4c2;
+  box-shadow: 0 2px 8px rgba(156, 74, 91, 0.08);
+}
+
+.alert-feed-emoji {
+  font-size: 1.25rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
 /* Mobile Responsive */
 .mobile-only {
   display: none;
@@ -2835,8 +3285,13 @@ table.data-table tbody tr:hover {
   .grid-2,
   .grid-3,
   .grid-4,
-  .form-row-2 {
+  .form-row-2,
+  .partner-vibe-grid {
     grid-template-columns: 1fr;
+  }
+
+  .partner-alert-banner-host {
+    padding: 10px 16px 0;
   }
 
   .topbar-actions .btn-secondary {

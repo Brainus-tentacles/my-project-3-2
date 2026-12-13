@@ -368,7 +368,7 @@
       src: sanctuarySrc,
       fallbackText: initials(name),
       bgColor: member?.color || '#9c4a5b',
-      alt: `${name} sanctuary avatar`,
+      alt: `${name} Knot & Weave avatar`,
       ...opts,
       sanctuary: true,
     });
@@ -521,6 +521,16 @@
     if (!isValidAvatarDataUrl(member.avatar)) {
       member.avatar = null;
     }
+    if (member.gender !== 'male' && member.gender !== 'female') {
+      const hint = `${member.id || ''} ${member.name || ''} ${member.role || ''} ${member.memberSubcategory || ''}`;
+      if (/\b(m_kadee|kadee|mother|mom|mama|queen|wife|woman|female|daughter|stepdaughter|aunt|grandma|nana|girlfriend)\b/i.test(hint)) {
+        member.gender = 'female';
+      } else if (/\b(m_wayne|wayne|father|dad|papa|king|husband|man|male|son|stepson|uncle|grandpa|boyfriend)\b/i.test(hint)) {
+        member.gender = 'male';
+      } else {
+        member.gender = '';
+      }
+    }
     return member;
   }
 
@@ -631,6 +641,9 @@
         media: [],
         photoShoots: [],
         avatars: {},
+        liveStatus: {},
+        alerts: [],
+        notificationPrefs: { ntfyTopic: '' },
         dailyQA: null,
       };
     }
@@ -642,12 +655,519 @@
     if (!Array.isArray(sp.media)) sp.media = [];
     if (!Array.isArray(sp.photoShoots)) sp.photoShoots = [];
     if (!sp.avatars || typeof sp.avatars !== 'object') sp.avatars = {};
+    if (!sp.liveStatus || typeof sp.liveStatus !== 'object') sp.liveStatus = {};
+    if (!Array.isArray(sp.alerts)) sp.alerts = [];
+    if (!sp.notificationPrefs || typeof sp.notificationPrefs !== 'object') sp.notificationPrefs = { ntfyTopic: '' };
     normalizeDailyQaSchema(sp);
     return sp;
   }
 
   /* =========================
-     Partner Sanctuary Daily Random Q&A & Client-Side PDF Question Extractor
+     Knot & Weave Live Mood, Horniness & Partner Alerts (Poke / Purr)
+     ========================= */
+
+  function getPartnerAlertMeta(member) {
+    const g = member?.gender === 'female' ? 'female' : (member?.gender === 'male' ? 'male' : '');
+    if (g === 'female') {
+      return {
+        gender: 'female',
+        action: 'purr',
+        label: 'Purr',
+        pastTense: 'purred at',
+        emoji: '🐱',
+        styleClass: 'btn-purr',
+      };
+    }
+    return {
+      gender: g || 'male',
+      action: 'poke',
+      label: 'Poke',
+      pastTense: 'poked',
+      emoji: '👉',
+      styleClass: 'btn-poke',
+    };
+  }
+
+  function getHorninessInfo(level) {
+    const clamped = Math.max(0, Math.min(10, Math.round(Number(level) || 0)));
+    return HORNINESS_LEVELS[clamped] || HORNINESS_LEVELS[0];
+  }
+
+  function getMemberLiveStatus(pairKey, memberId) {
+    const sp = ensurePartnerSpace(pairKey);
+    const raw = sp.liveStatus?.[memberId];
+    if (!raw || typeof raw !== 'object') {
+      return {
+        mood: '',
+        moodEmoji: '💫',
+        moodNote: '',
+        horniness: null,
+        updatedAt: null,
+      };
+    }
+    const preset = PARTNER_MOOD_PRESETS.find((p) => p.label.toLowerCase() === String(raw.mood || '').toLowerCase());
+    return {
+      mood: String(raw.mood || '').trim(),
+      moodEmoji: String(raw.moodEmoji || preset?.emoji || '💫'),
+      moodNote: String(raw.moodNote || '').trim(),
+      horniness: raw.horniness === null || typeof raw.horniness === 'undefined' ? null : Math.max(0, Math.min(10, Math.round(Number(raw.horniness) || 0))),
+      updatedAt: raw.updatedAt || null,
+    };
+  }
+
+  function updateMemberLiveStatus(pairKey, memberId, patch = {}) {
+    if (!canAccessPairKey(pairKey) || !canEditMember(memberId)) return null;
+    const sp = ensurePartnerSpace(pairKey);
+    const cur = getMemberLiveStatus(pairKey, memberId);
+    const nextMood = typeof patch.mood !== 'undefined' ? String(patch.mood || '').trim().slice(0, 60) : cur.mood;
+    const preset = PARTNER_MOOD_PRESETS.find((p) => p.label.toLowerCase() === nextMood.toLowerCase());
+    const nextEmoji = typeof patch.moodEmoji !== 'undefined'
+      ? String(patch.moodEmoji || preset?.emoji || '💫')
+      : (preset ? preset.emoji : (cur.moodEmoji || '💫'));
+    const nextHorniness = typeof patch.horniness !== 'undefined'
+      ? (patch.horniness === null ? null : Math.max(0, Math.min(10, Math.round(Number(patch.horniness) || 0))))
+      : cur.horniness;
+    const nextNote = typeof patch.moodNote !== 'undefined'
+      ? String(patch.moodNote || '').trim().slice(0, 180)
+      : cur.moodNote;
+
+    sp.liveStatus[memberId] = {
+      mood: nextMood,
+      moodEmoji: nextEmoji,
+      moodNote: nextNote,
+      horniness: nextHorniness,
+      updatedAt: new Date().toISOString(),
+    };
+    persistState();
+    return sp.liveStatus[memberId];
+  }
+
+  function getSeenAlertIds() {
+    try {
+      const raw = localStorage.getItem(SEEN_ALERTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function markAlertSeen(alertId) {
+    if (!alertId) return;
+    try {
+      const seen = getSeenAlertIds();
+      seen.add(alertId);
+      const trimmed = Array.from(seen).slice(-200);
+      localStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify(trimmed));
+    } catch {}
+  }
+
+  function seedExistingOldAlertsSeen() {
+    if (!appState.data?.partnerSpaces) return;
+    const cutoff = Date.now() - 90 * 1000; // Alerts older than 90s on initial boot won't re-buzz
+    const seen = getSeenAlertIds();
+    let changed = false;
+    for (const sp of Object.values(appState.data.partnerSpaces)) {
+      if (!Array.isArray(sp?.alerts)) continue;
+      for (const al of sp.alerts) {
+        if (!al?.id || seen.has(al.id)) continue;
+        const ts = new Date(al.createdAt || 0).getTime();
+        if (!Number.isNaN(ts) && ts < cutoff) {
+          seen.add(al.id);
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      try {
+        localStorage.setItem(SEEN_ALERTS_KEY, JSON.stringify(Array.from(seen).slice(-200)));
+      } catch {}
+    }
+  }
+
+  async function syncNotificationPermissionState() {
+    try {
+      const capLocal = window.Capacitor?.Plugins?.LocalNotifications;
+      if (capLocal?.checkPermissions) {
+        const res = await capLocal.checkPermissions();
+        const disp = res?.display || 'prompt';
+        appState.partnerNotificationPermission = disp === 'granted' ? 'granted' : (disp === 'denied' ? 'denied' : 'default');
+        return appState.partnerNotificationPermission;
+      }
+    } catch {}
+    if (typeof Notification === 'undefined') {
+      appState.partnerNotificationPermission = 'unsupported';
+    } else {
+      appState.partnerNotificationPermission = Notification.permission;
+    }
+    return appState.partnerNotificationPermission;
+  }
+
+  async function requestPhoneNotificationPermission() {
+    try {
+      const capLocal = window.Capacitor?.Plugins?.LocalNotifications;
+      if (capLocal?.requestPermissions) {
+        const res = await capLocal.requestPermissions();
+        const granted = res?.display === 'granted';
+        appState.partnerNotificationPermission = granted ? 'granted' : 'denied';
+        renderApp();
+        showToast(granted ? '🔔 Phone notifications enabled for Knot & Weave!' : 'Notifications blocked — enable them in Android App Settings.');
+        return granted;
+      }
+    } catch {}
+
+    if (typeof Notification === 'undefined') {
+      appState.partnerNotificationPermission = 'unsupported';
+      showToast('This browser does not support system notifications — in-app alerts & vibration still work, or set up optional ntfy push in Alert Settings.');
+      return false;
+    }
+
+    try {
+      const perm = await Notification.requestPermission();
+      appState.partnerNotificationPermission = perm;
+      renderApp();
+      if (perm === 'granted') {
+        showToast('🔔 Phone & browser notifications enabled for Knot & Weave!');
+        return true;
+      }
+      if (perm === 'denied') {
+        showToast('Notifications are blocked in your browser/phone settings — allow notifications for this site to receive Poke & Purr alerts.');
+      }
+      return false;
+    } catch {
+      showToast('Could not request notification permission on this device.');
+      return false;
+    }
+  }
+
+  function playPartnerAlertSound(action = 'poke') {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      if (action === 'purr') {
+        // Warm soft velvety two-note purr chime
+        const freqs = [392, 493.88, 587.33];
+        freqs.forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, now + idx * 0.08);
+          gain.gain.setValueAtTime(0.0001, now + idx * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.08 + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.34);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.08);
+          osc.stop(now + idx * 0.08 + 0.36);
+        });
+      } else {
+        // Playful double-ping chime for Poke
+        const freqs = [523.25, 659.25];
+        freqs.forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f, now + idx * 0.11);
+          gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.09, now + idx * 0.11 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.22);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.11);
+          osc.stop(now + idx * 0.11 + 0.24);
+        });
+      }
+      setTimeout(() => { try { ctx.close(); } catch {} }, 800);
+    } catch {}
+  }
+
+  async function triggerDeviceNotification({ title, body, tag = 'knot-weave-alert', pairKey = null, alertId = null, action = 'poke' }) {
+    try {
+      if (navigator.vibrate) {
+        navigator.vibrate(action === 'purr' ? [90, 50, 140, 50, 90] : [130, 60, 130]);
+      }
+    } catch {}
+
+    playPartnerAlertSound(action);
+
+    // 1. Native Android Capacitor LocalNotifications (when running inside HearthScale.apk)
+    try {
+      const capLocal = window.Capacitor?.Plugins?.LocalNotifications;
+      if (capLocal?.schedule) {
+        const perm = await capLocal.checkPermissions();
+        if (perm?.display === 'granted') {
+          await capLocal.schedule({
+            notifications: [
+              {
+                id: Math.floor(Date.now() % 2000000000),
+                title,
+                body,
+                schedule: { at: new Date(Date.now() + 150) },
+                extra: { view: 'partners', pairKey, alertId },
+              },
+            ],
+          });
+          return true;
+        }
+      }
+    } catch {}
+
+    // 2. Service Worker notification (required on Android Chrome & installed PWAs)
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      const opts = {
+        body,
+        icon: './icons/icon-192.png',
+        badge: './icons/icon-192.png',
+        tag,
+        renotify: true,
+        vibrate: action === 'purr' ? [90, 50, 140, 50, 90] : [130, 60, 130],
+        data: { view: 'partners', pairKey, alertId },
+      };
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.ready;
+          if (reg?.showNotification) {
+            await reg.showNotification(title, opts);
+            return true;
+          }
+        }
+      } catch {}
+
+      // 3. Standard Web Notification API fallback
+      try {
+        const n = new Notification(title, opts);
+        n.onclick = () => {
+          try { window.focus(); } catch {}
+          if (pairKey && canAccessPairKey(pairKey)) {
+            appState.selectedPartnerPairKey = pairKey;
+            switchView('partners');
+          }
+          n.close();
+        };
+        return true;
+      } catch {}
+    }
+    return false;
+  }
+
+  function sanitizeNtfyTopic(raw) {
+    return String(raw || '').trim().replace(/^https?:\/\/ntfy\.sh\//i, '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  }
+
+  function sendNtfyPushIfConfigured(space, { title, body, action }) {
+    const topic = sanitizeNtfyTopic(space?.notificationPrefs?.ntfyTopic);
+    if (!topic) return;
+    try {
+      fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+        method: 'POST',
+        headers: {
+          Title: title,
+          Priority: 'high',
+          Tags: action === 'purr' ? 'cat,heart' : 'point_right,heart',
+          Click: `${LIVE_WEB_APP_URL}#view=partners`,
+        },
+        body,
+      }).catch(() => {});
+    } catch {}
+  }
+
+  function buildAlertNotificationBody(alert, senderName) {
+    const parts = [];
+    if (alert.note) parts.push(`“${alert.note}”`);
+    if (alert.moodSnapshot) parts.push(`Mood: ${alert.moodEmoji || ''} ${alert.moodSnapshot}`.trim());
+    if (typeof alert.horninessSnapshot === 'number') {
+      const hInfo = getHorninessInfo(alert.horninessSnapshot);
+      parts.push(`Horniness: ${alert.horninessSnapshot}/10 (${hInfo.title})`);
+    }
+    if (parts.length === 0) {
+      parts.push(`${senderName} wants your attention in Knot & Weave 💞`);
+    }
+    return parts.join(' · ');
+  }
+
+  function sendPartnerAlert(pairKey, fromMemberId, note = '') {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) {
+      showToast('Private Knot & Weave access required');
+      return null;
+    }
+    const sender = pair.members.find((m) => m.id === fromMemberId);
+    const recipient = pair.members.find((m) => m.id !== fromMemberId);
+    if (!sender || !recipient) return null;
+    if (!isAdmin() && currentMemberId() !== sender.id) {
+      showToast('You can only send alerts from your own profile');
+      return null;
+    }
+
+    const sp = ensurePartnerSpace(pairKey);
+    const meta = getPartnerAlertMeta(sender);
+    const status = getMemberLiveStatus(pairKey, sender.id);
+    const cleanNote = String(note || '').trim().slice(0, 180);
+
+    const alertObj = {
+      id: uid('pa'),
+      fromMemberId: sender.id,
+      toMemberId: recipient.id,
+      action: meta.action,
+      label: meta.label,
+      emoji: meta.emoji,
+      note: cleanNote,
+      moodSnapshot: status.mood || '',
+      moodEmoji: status.moodEmoji || '',
+      horninessSnapshot: status.horniness,
+      createdAt: new Date().toISOString(),
+      acknowledgedAt: null,
+    };
+
+    sp.alerts.unshift(alertObj);
+    if (sp.alerts.length > 50) sp.alerts.length = 50;
+
+    // Sender's own device shouldn't self-notify
+    markAlertSeen(alertObj.id);
+    persistState();
+
+    const notifTitle = `${meta.emoji} ${sender.name} ${meta.pastTense} you!`;
+    const notifBody = buildAlertNotificationBody(alertObj, sender.name);
+    sendNtfyPushIfConfigured(sp, { title: notifTitle, body: notifBody, action: meta.action });
+
+    try {
+      if (navigator.vibrate) navigator.vibrate(45);
+    } catch {}
+
+    renderApp();
+    showToast(`${meta.emoji} ${meta.label} sent to ${recipient.name}’s phone!`);
+    return alertObj;
+  }
+
+  function acknowledgePartnerAlert(pairKey, alertId) {
+    if (!canAccessPairKey(pairKey)) return;
+    const sp = ensurePartnerSpace(pairKey);
+    const al = sp.alerts.find((a) => a.id === alertId);
+    if (!al) return;
+    markAlertSeen(al.id);
+    if (!al.acknowledgedAt) {
+      al.acknowledgedAt = new Date().toISOString();
+      persistState();
+    }
+    renderApp();
+  }
+
+  function getUnreadIncomingPartnerAlerts() {
+    const meId = currentMemberId();
+    if (!meId || !appState.data) return [];
+    const pairs = getAccessiblePartnerPairs();
+    const incoming = [];
+    for (const pair of pairs) {
+      const sp = ensurePartnerSpace(pair.pairKey);
+      for (const al of sp.alerts) {
+        if (al.toMemberId === meId && !al.acknowledgedAt) {
+          incoming.push({ pairKey: pair.pairKey, alert: al });
+        }
+      }
+    }
+    incoming.sort((a, b) => String(b.alert.createdAt || '').localeCompare(String(a.alert.createdAt || '')));
+    return incoming;
+  }
+
+  function checkIncomingPartnerAlerts({ notify = true } = {}) {
+    const meId = currentMemberId();
+    if (!meId || !appState.data) return;
+    const seen = getSeenAlertIds();
+    const pairs = getAccessiblePartnerPairs();
+
+    for (const pair of pairs) {
+      const sp = ensurePartnerSpace(pair.pairKey);
+      for (const al of sp.alerts) {
+        if (!al?.id || al.toMemberId !== meId || al.acknowledgedAt) continue;
+        if (seen.has(al.id)) continue;
+        markAlertSeen(al.id);
+        seen.add(al.id);
+        if (notify) {
+          const sender = getMemberById(al.fromMemberId);
+          const senderName = sender?.name || 'Your partner';
+          const past = al.action === 'purr' ? 'purred at' : 'poked';
+          const emoji = al.emoji || (al.action === 'purr' ? '🐱' : '👉');
+          const title = `${emoji} ${senderName} ${past} you!`;
+          const body = buildAlertNotificationBody(al, senderName);
+          triggerDeviceNotification({
+            title,
+            body,
+            tag: `kw-alert-${al.id}`,
+            pairKey: pair.pairKey,
+            alertId: al.id,
+            action: al.action || 'poke',
+          });
+          showToast(`${title}${al.note ? ` “${al.note}”` : ''}`);
+        }
+      }
+    }
+  }
+
+  function renderPartnerAlertBanner() {
+    const host = document.getElementById('partner-alert-banner-host');
+    const badge = document.getElementById('partner-alert-badge');
+    const unread = getUnreadIncomingPartnerAlerts();
+
+    if (badge) {
+      if (unread.length > 0) {
+        badge.textContent = String(unread.length);
+        badge.classList.remove('hidden');
+      } else {
+        badge.textContent = '';
+        badge.classList.add('hidden');
+      }
+    }
+
+    if (!host) return;
+    if (unread.length === 0) {
+      host.classList.add('hidden');
+      host.innerHTML = '';
+      return;
+    }
+
+    const latest = unread[0];
+    const al = latest.alert;
+    const sender = getMemberById(al.fromMemberId);
+    const me = currentMember();
+    const myMeta = getPartnerAlertMeta(me);
+    const past = al.action === 'purr' ? 'purred at' : 'poked';
+    const emoji = al.emoji || (al.action === 'purr' ? '🐱' : '👉');
+    const hInfo = typeof al.horninessSnapshot === 'number' ? getHorninessInfo(al.horninessSnapshot) : null;
+
+    host.classList.remove('hidden');
+    host.innerHTML = `
+      <div class="partner-alert-banner ${al.action === 'purr' ? 'is-purr' : 'is-poke'}">
+        <div class="partner-alert-banner-left">
+          ${renderSanctuaryAvatar(latest.pairKey, sender, { size: 'sm' })}
+          <div style="min-width:0;">
+            <div class="partner-alert-banner-title">
+              <span>${emoji} <strong>${esc(sender?.name || 'Your partner')}</strong> ${past} you!</span>
+              <span class="partner-alert-banner-time">${esc(fmtRelativeTime(al.createdAt))}</span>
+            </div>
+            <div class="partner-alert-banner-meta">
+              ${al.note ? `<span class="partner-alert-banner-note">“${esc(al.note)}”</span>` : ''}
+              ${al.moodSnapshot ? `<span class="badge" style="background:rgba(255,255,255,0.18);color:#fff;">${esc(al.moodEmoji || '')} ${esc(al.moodSnapshot)}</span>` : ''}
+              ${hInfo ? `<span class="badge" style="background:rgba(242,208,139,0.22);color:#ffe4a8;">${hInfo.emoji} Heat ${al.horninessSnapshot}/10</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="partner-alert-banner-actions">
+          <button type="button" class="btn btn-sm ${myMeta.styleClass}" data-partner-reply-alert="${esc(latest.pairKey)}|${esc(al.id)}|${esc(me.id)}">
+            ${myMeta.emoji} ${myMeta.label} Back
+          </button>
+          ${appState.currentView !== 'partners' ? `
+            <button type="button" class="btn btn-sm btn-sanctuary-ghost" data-partner-open-alert="${esc(latest.pairKey)}|${esc(al.id)}">Open Knot &amp; Weave</button>
+          ` : ''}
+          <button type="button" class="icon-btn partner-alert-dismiss" title="Dismiss alert" data-ack-partner-alert="${esc(latest.pairKey)}|${esc(al.id)}">✓</button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* =========================
+     Knot & Weave Daily Random Q&A & Client-Side PDF Question Extractor
      ========================= */
 
   const PdfQuestionExtractor = (() => {
@@ -2558,8 +3078,16 @@
     } else if (appState.data.members.length > 0 && !appState.selectedMemberId) {
       appState.selectedMemberId = appState.data.members[0].id;
     }
-    appState.currentView = target.type === 'member' ? 'members' : 'overview';
-    renderApp();
+    if (appState.pendingOpenPartnersView && canAccessPartnerSpace()) {
+      appState.currentView = 'partners';
+      appState.pendingOpenPartnersView = false;
+    } else {
+      appState.currentView = target.type === 'member' ? 'members' : 'overview';
+    }
+    syncNotificationPermissionState().finally(() => {
+      checkIncomingPartnerAlerts({ notify: true });
+      renderApp();
+    });
     const label = target.type === 'admin' ? getAdminName() : (getMemberName(target.memberId) || 'Member');
     showToast(`Signed in as ${label}`);
   }
@@ -2602,6 +3130,7 @@
           id: 'm_kadee',
           name: 'Kadee Anderson',
           role: 'Mother/Queen of household/Main Boss',
+          gender: 'female',
           memberCategory: 'Adult',
           memberSubcategory: 'Parent / Guardian',
           ageGroup: 'Adult',
@@ -2617,6 +3146,7 @@
           id: 'm_river',
           name: 'River Sorrell',
           role: 'Daughter/Successor',
+          gender: 'female',
           memberCategory: 'Child',
           memberSubcategory: 'Daughter',
           ageGroup: 'Child',
@@ -2632,6 +3162,7 @@
           id: 'm_wayne',
           name: 'Wayne',
           role: 'Step-Wayne/Human in training/Final Boss',
+          gender: 'male',
           memberCategory: 'Adult',
           memberSubcategory: 'Parent / Guardian',
           ageGroup: 'Adult',
@@ -2872,6 +3403,7 @@
     appState.cloudLastSyncedAt = new Date().toISOString();
     saveLocal();
     validateSession();
+    checkIncomingPartnerAlerts({ notify: true });
     renderApp();
     if (!silent) showToast('☁️ Synced live update from family member');
     return true;
@@ -3006,7 +3538,7 @@
       `
         <form id="join-cloud-modal-form" class="form-grid">
           <p style="margin:0;font-size:0.88rem;color:var(--text-secondary);">
-            Paste the <strong>Family Sync Code</strong> (<code>HS-SYNC:…</code>) or invite link sent by your Household Admin to sync all family profiles, scales, chores, and Partner Sanctuary live across phones.
+            Paste the <strong>Family Sync Code</strong> (<code>HS-SYNC:…</code>) or invite link sent by your Household Admin to sync all family profiles, scales, chores, and Knot & Weave live across phones.
           </p>
           <div class="field">
             <label for="jc-sync-code">Family Sync Code or Invite Link</label>
@@ -3230,12 +3762,25 @@
 
     appState.session = loadSession();
     validateSession();
+    seedExistingOldAlertsSeen();
+    await syncNotificationPermissionState();
+    if ((window.location.hash || '').includes('view=partners')) {
+      if (canAccessPartnerSpace()) {
+        appState.currentView = 'partners';
+      } else {
+        appState.pendingOpenPartnersView = true;
+      }
+      if (window.history?.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
 
     if (appState.broadcastChannel) {
       appState.broadcastChannel.onmessage = (event) => {
         if (event.data?.type === 'state-updated' && event.data.clientId !== CLIENT_ID && event.data.data) {
           appState.data = ensureAuthSchema(event.data.data);
           validateSession();
+          checkIncomingPartnerAlerts({ notify: true });
           renderApp();
         }
       };
@@ -3248,6 +3793,7 @@
           if (parsed && parsed.updatedAt !== appState.data?.updatedAt) {
             appState.data = ensureAuthSchema(parsed);
             validateSession();
+            checkIncomingPartnerAlerts({ notify: true });
             renderApp();
           }
         } catch {}
@@ -3273,6 +3819,7 @@
     }
 
     updateSyncBadge();
+    checkIncomingPartnerAlerts({ notify: true });
     renderApp();
     if (inviteCloudCfg) {
       showToast(`☁️ Joined Family Cloud Sync (${inviteCloudCfg.roomKey})!`);
@@ -3308,6 +3855,7 @@
           appState.data = ensureAuthSchema(payload.state);
           validateSession();
           saveLocal();
+          checkIncomingPartnerAlerts({ notify: true });
           renderApp();
           showToast('Synced update from another family device');
         }
@@ -3884,7 +4432,7 @@
         <p class="partner-box-hint">
           ${eligiblePartners.length === 0
             ? 'No other Adult · Parent / Guardian profiles exist yet. Once your partner signs up as Parent / Guardian, you can select one another.'
-            : 'When you and another Parent / Guardian both select one another, a private Partner Sanctuary unlocks for the two of you and the Admin.'
+            : 'When you and another Parent / Guardian both select one another, a private Knot & Weave space unlocks for the two of you and the Admin.'
           }
         </p>
       </div>
@@ -4076,7 +4624,7 @@
 
           ${hasPartnerSanctuary ? `
             <div style="padding:10px 12px;border-radius:var(--radius-md);background:var(--rose-soft);border:1px solid #e7cfd5;font-size:0.81rem;color:#6e2d3b;">
-              💞 <strong>Separate from Partner Sanctuary:</strong> This image is only for your main family profile. Your Partner Sanctuary has its own separate private avatar.
+              💞 <strong>Separate from Knot &amp; Weave:</strong> This image is only for your main family profile. Knot &amp; Weave has its own separate private avatar.
             </div>
           ` : ''}
 
@@ -4119,7 +4667,7 @@
           try {
             const nextUrl = await processAvatarImageFile(file);
             if (!isTargetAdmin && member && nextUrl === getActiveSanctuaryAvatarForMember(member.id)) {
-              showToast('Your main profile avatar must be different from your Partner Sanctuary avatar — please choose another photo.');
+              showToast('Your main profile avatar must be different from your Knot & Weave avatar — please choose another photo.');
               return;
             }
             draftAvatar = nextUrl;
@@ -4206,11 +4754,20 @@
                 <input id="su-role" class="input" placeholder="Defaults to your subcategory if left blank" />
               </div>
               <div class="field">
-                <label for="su-color">Badge Color</label>
-                <select id="su-color" class="select-input">
-                  ${MEMBER_COLORS.map((c, idx) => `<option value="${c}" ${defaultColor === c ? 'selected' : ''}>Palette ${idx + 1} (${c})</option>`).join('')}
+                <label for="su-gender">Gender (sets Poke / Purr in Knot &amp; Weave)</label>
+                <select id="su-gender" class="select-input">
+                  <option value="">Select gender…</option>
+                  <option value="female">Female (Purr 🐱)</option>
+                  <option value="male">Male (Poke 👉)</option>
                 </select>
               </div>
+            </div>
+
+            <div class="field">
+              <label for="su-color">Badge Color</label>
+              <select id="su-color" class="select-input">
+                ${MEMBER_COLORS.map((c, idx) => `<option value="${c}" ${defaultColor === c ? 'selected' : ''}>Palette ${idx + 1} (${c})</option>`).join('')}
+              </select>
             </div>
 
             <div class="form-row-2">
@@ -4538,7 +5095,7 @@
             bgColor: defaultColor,
             title: 'Main Profile Avatar',
             hint: isEdit && getMutualPartnerFor(existingMember.id)
-              ? 'Shown across your family profile & sign-in. Your Partner Sanctuary has its own separate private avatar.'
+              ? 'Shown across your family profile & sign-in. Knot & Weave has its own separate private avatar.'
               : 'Shown on your main family profile across the household.',
           })}
 
@@ -4561,11 +5118,19 @@
               <input id="mf-role" class="input" value="${esc(existingMember?.role || '')}" placeholder="Defaults to subcategory if left blank" />
             </div>
             <div class="field">
-              <label for="mf-color">Badge Color</label>
-              <select id="mf-color" class="select-input">
-                ${MEMBER_COLORS.map((c, idx) => `<option value="${c}" ${defaultColor === c ? 'selected' : ''}>Palette ${idx + 1} (${c})</option>`).join('')}
+              <label for="mf-gender">Gender (sets Poke / Purr in Knot &amp; Weave)</label>
+              <select id="mf-gender" class="select-input">
+                <option value="" ${!existingMember?.gender ? 'selected' : ''}>Not specified</option>
+                <option value="female" ${existingMember?.gender === 'female' ? 'selected' : ''}>Female (Purr 🐱)</option>
+                <option value="male" ${existingMember?.gender === 'male' ? 'selected' : ''}>Male (Poke 👉)</option>
               </select>
             </div>
+          </div>
+          <div class="field">
+            <label for="mf-color">Badge Color</label>
+            <select id="mf-color" class="select-input">
+              ${MEMBER_COLORS.map((c, idx) => `<option value="${c}" ${defaultColor === c ? 'selected' : ''}>Palette ${idx + 1} (${c})</option>`).join('')}
+            </select>
           </div>
           <div class="field">
             <label for="mf-bio">Role Description &amp; Context</label>
@@ -4602,6 +5167,8 @@
           const memberSubcategory = body.querySelector('#mf-subcategory').value || getSubcategoriesFor(memberCategory)[0];
           const roleRaw = body.querySelector('#mf-role').value.trim();
           const role = roleRaw || memberSubcategory;
+          const genderRaw = body.querySelector('#mf-gender')?.value || '';
+          const gender = genderRaw === 'female' || genderRaw === 'male' ? genderRaw : '';
           const color = body.querySelector('#mf-color').value;
           const bio = body.querySelector('#mf-bio').value.trim();
           const rawAvatar = body.querySelector('#mf-avatar-data')?.value || '';
@@ -4616,11 +5183,12 @@
           if (isEdit) {
             if (!guardMemberEdit(existingMember.id)) return;
             if (avatar && avatar === getActiveSanctuaryAvatarForMember(existingMember.id)) {
-              showToast('Your main profile avatar must be different from your Partner Sanctuary avatar — please choose another photo.');
+              showToast('Your main profile avatar must be different from your Knot & Weave avatar — please choose another photo.');
               return;
             }
             existingMember.name = name;
             existingMember.role = role;
+            existingMember.gender = gender;
             existingMember.memberCategory = memberCategory;
             existingMember.memberSubcategory = memberSubcategory;
             existingMember.ageGroup = memberCategory;
@@ -4635,7 +5203,7 @@
               if (res.mutualUnlocked && res.partner) unlockedPartnerName = res.partner.name;
             }
             if (unlockedPartnerName) {
-              showToast(`💞 Partner link confirmed with ${unlockedPartnerName}! Partner Sanctuary unlocked.`);
+              showToast(`💞 Partner link confirmed with ${unlockedPartnerName}! Knot & Weave unlocked.`);
             } else {
               showToast(`Updated ${name}`);
             }
@@ -4650,6 +5218,7 @@
               id: uid('m'),
               name,
               role,
+              gender,
               memberCategory,
               memberSubcategory,
               ageGroup: memberCategory,
@@ -4671,7 +5240,7 @@
             }
             appState.selectedMemberId = created.id;
             if (unlockedPartnerName) {
-              showToast(`Added ${name} & unlocked Partner Sanctuary with ${unlockedPartnerName}!`);
+              showToast(`Added ${name} & unlocked Knot & Weave with ${unlockedPartnerName}!`);
             } else {
               showToast(`Added ${name} to the family`);
             }
@@ -5483,7 +6052,7 @@
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="goal">🎯 Add Goal / Achievement${ownSuffix}</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="finance">💰 Log Income / Resource${ownSuffix}</button>
           ${hasPartnerAccess ? `
-            <button class="btn btn-rose" style="justify-content:flex-start;padding:14px;grid-column:1 / -1;" data-quick="partner-moment">💞 Log Private Partner Intimacy &amp; Connection (Sanctuary)</button>
+            <button class="btn btn-rose" style="justify-content:flex-start;padding:14px;grid-column:1 / -1;" data-quick="partner-moment">💞 Log Private Partner Intimacy &amp; Connection (Knot &amp; Weave)</button>
           ` : ''}
         </div>
       `,
@@ -5512,16 +6081,281 @@
   }
 
   /* =========================
-     Partner Sanctuary Modals (Mutually Linked Partners & Admin Only)
+     Knot & Weave Modals (Mutually Linked Partners & Admin Only)
      ========================= */
 
   function getPairObjByKey(pairKey) {
     return getAccessiblePartnerPairs().find((p) => p.pairKey === pairKey) || null;
   }
 
+  function openPartnerAlertNoteModal(pairKey, fromMemberId) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Knot & Weave access required');
+    const sender = pair.members.find((m) => m.id === fromMemberId) || pair.members[0];
+    const recipient = pair.members.find((m) => m.id !== sender.id) || pair.members[1];
+    if (!isAdmin() && currentMemberId() !== sender.id) {
+      return showToast('You can only send alerts from your own profile');
+    }
+    const meta = getPartnerAlertMeta(sender);
+    const curStatus = getMemberLiveStatus(pairKey, sender.id);
+
+    openModal(
+      `${meta.emoji} ${meta.label} ${recipient.name}`,
+      `
+        <form id="partner-alert-note-form" class="form-grid">
+          <div style="padding:10px 12px;border-radius:var(--radius-sm);background:var(--rose-soft);border:1px solid #ebd1d7;font-size:0.84rem;color:var(--text-primary);">
+            Send a phone alert to <strong>${esc(recipient.name)}</strong> as <strong>${esc(sender.name)}</strong> (${meta.emoji} ${meta.label}).
+            ${curStatus.mood || typeof curStatus.horniness === 'number' ? `
+              <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+                ${curStatus.mood ? `<span class="badge badge-rose">Mood: ${esc(curStatus.moodEmoji)} ${esc(curStatus.mood)}</span>` : ''}
+                ${typeof curStatus.horniness === 'number' ? `<span class="badge badge-plum">${getHorninessInfo(curStatus.horniness).emoji} Horniness: ${curStatus.horniness}/10</span>` : ''}
+              </div>
+            ` : ''}
+          </div>
+          <div class="field">
+            <label for="pan-note">Optional Quick Message</label>
+            <input id="pan-note" class="input" maxlength="180" placeholder="${meta.action === 'purr' ? 'e.g., Thinking of you right now… come find me 😘' : 'e.g., Hey gorgeous, thinking about you tonight 👀'}" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn ${meta.styleClass}">${meta.emoji} Send ${meta.label}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#pan-note')?.focus();
+        body.querySelector('#partner-alert-note-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const note = body.querySelector('#pan-note')?.value || '';
+          closeModal();
+          sendPartnerAlert(pairKey, sender.id, note);
+        });
+      }
+    );
+  }
+
+  function openPartnerStatusModal(pairKey, memberId) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Knot & Weave access required');
+    const member = pair.members.find((m) => m.id === memberId);
+    if (!member || !canEditMember(member.id)) {
+      return showToast('You can only update your own mood & horniness level');
+    }
+    const cur = getMemberLiveStatus(pairKey, member.id);
+    const initHorniness = typeof cur.horniness === 'number' ? cur.horniness : 5;
+    const initInfo = getHorninessInfo(initHorniness);
+
+    openModal(
+      `💫 Update ${member.name}’s Mood & Horniness`,
+      `
+        <form id="partner-status-form" class="form-grid">
+          <div class="field">
+            <label>Quick Mood Pick</label>
+            <div class="mood-chip-grid" id="ps-mood-chips">
+              ${PARTNER_MOOD_PRESETS.map((p) => `
+                <button type="button" class="mood-chip ${cur.mood.toLowerCase() === p.label.toLowerCase() ? 'active' : ''}" data-pick-mood="${esc(p.label)}" data-pick-emoji="${esc(p.emoji)}">
+                  <span>${p.emoji}</span>
+                  <span>${esc(p.label)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ps-mood-text">Current Mood (Preset or Custom)</label>
+              <input id="ps-mood-text" class="input" maxlength="60" value="${esc(cur.mood)}" placeholder="e.g., Flirty, Affectionate, Craving Cuddles…" />
+            </div>
+            <div class="field">
+              <label for="ps-mood-emoji">Mood Emoji</label>
+              <input id="ps-mood-emoji" class="input" maxlength="8" value="${esc(cur.moodEmoji || '💫')}" />
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="row-between">
+              <label for="ps-horniness">Current Level of Horniness</label>
+              <strong id="ps-horniness-readout" class="tabular" style="color:var(--rose);">${initInfo.emoji} ${initHorniness}/10 · ${esc(initInfo.title)}</strong>
+            </div>
+            <input id="ps-horniness" class="horniness-slider" type="range" min="0" max="10" step="1" value="${initHorniness}" />
+            <div id="ps-horniness-detail" style="font-size:0.79rem;color:var(--text-secondary);">${esc(initInfo.detail)}</div>
+          </div>
+
+          <div class="field">
+            <label for="ps-note">Short Vibe Note (Optional)</label>
+            <input id="ps-note" class="input" maxlength="180" value="${esc(cur.moodNote)}" placeholder="e.g., Kids asleep at 8:30, meet me in the bedroom…" />
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-rose">Save Live Vibe</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const moodText = body.querySelector('#ps-mood-text');
+        const moodEmoji = body.querySelector('#ps-mood-emoji');
+        const slider = body.querySelector('#ps-horniness');
+        const readout = body.querySelector('#ps-horniness-readout');
+        const detail = body.querySelector('#ps-horniness-detail');
+
+        body.querySelector('#ps-mood-chips')?.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-pick-mood]');
+          if (!btn) return;
+          body.querySelectorAll('#ps-mood-chips .mood-chip').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          moodText.value = btn.dataset.pickMood;
+          moodEmoji.value = btn.dataset.pickEmoji;
+        });
+
+        slider?.addEventListener('input', () => {
+          const val = Number(slider.value);
+          const info = getHorninessInfo(val);
+          if (readout) readout.textContent = `${info.emoji} ${val}/10 · ${info.title}`;
+          if (detail) detail.textContent = info.detail;
+        });
+
+        body.querySelector('#partner-status-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const mood = moodText.value.trim();
+          const emoji = moodEmoji.value.trim() || '💫';
+          const horniness = Number(slider.value);
+          const moodNote = body.querySelector('#ps-note').value.trim();
+          updateMemberLiveStatus(pairKey, member.id, { mood, moodEmoji: emoji, horniness, moodNote });
+          closeModal();
+          renderApp();
+          showToast(`💫 Updated ${member.name}’s mood & horniness level!`);
+        });
+      }
+    );
+  }
+
+  function openPartnerNotificationSettingsModal(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Knot & Weave access required');
+    const [mA, mB] = pair.members;
+    const sp = ensurePartnerSpace(pairKey);
+    const perm = appState.partnerNotificationPermission;
+    const permLabel = perm === 'granted'
+      ? '🔔 Enabled on this device'
+      : perm === 'denied'
+        ? '🔕 Blocked in browser / phone settings'
+        : perm === 'unsupported'
+          ? '⚠️ Browser notifications unavailable here'
+          : '🔔 Not enabled yet — tap below to allow';
+
+    const me = currentMember();
+    const editableMembers = isAdmin() ? [mA, mB] : (me ? [me] : []);
+
+    openModal(
+      '🔔 Knot & Weave Phone Alert Settings',
+      `
+        <div class="form-grid">
+          <div class="vibe-notif-status-box ${perm === 'granted' ? 'is-on' : ''}">
+            <div>
+              <div style="font-weight:700;font-size:0.92rem;">This Phone / Device Notifications</div>
+              <div style="font-size:0.81rem;color:var(--text-secondary);margin-top:2px;">${esc(permLabel)}</div>
+            </div>
+            <div class="row" style="gap:6px;">
+              ${perm !== 'granted' && perm !== 'unsupported' ? `
+                <button type="button" class="btn btn-sm btn-rose" id="pn-enable-btn">🔔 Enable Alerts</button>
+              ` : ''}
+              <button type="button" class="btn btn-sm btn-secondary" id="pn-test-btn">✨ Test Alert</button>
+            </div>
+          </div>
+
+          ${editableMembers.length > 0 ? `
+            <div class="card" style="padding:14px;background:var(--bg-soft);">
+              <div style="font-weight:700;font-size:0.88rem;margin-bottom:8px;">Partner Alert Button Mode (Male = Poke 👉 · Female = Purr 🐱)</div>
+              <div class="stack" style="gap:8px;">
+                ${editableMembers.map((mem) => `
+                  <div class="row-between" style="gap:10px;">
+                    <span style="font-weight:600;font-size:0.85rem;">${esc(mem.name)}</span>
+                    <div class="row" style="gap:6px;">
+                      <button type="button" class="btn btn-sm ${mem.gender === 'male' ? 'btn-poke' : 'btn-secondary'}" data-set-gender="${esc(mem.id)}|male">👉 Male (Poke)</button>
+                      <button type="button" class="btn btn-sm ${mem.gender === 'female' ? 'btn-purr' : 'btn-secondary'}" data-set-gender="${esc(mem.id)}|female">🐱 Female (Purr)</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <form id="partner-ntfy-form" class="form-grid">
+            <details class="cloud-guide-details" ${sp.notificationPrefs?.ntfyTopic ? 'open' : ''}>
+              <summary>📲 Optional: Background Lock-Screen Push (Even When App Is Closed)</summary>
+              <p style="margin:8px 0 10px;font-size:0.8rem;color:var(--text-secondary);line-height:1.45;">
+                Built-in notifications fire automatically whenever HearthScale is open or running in the background.
+                To also receive native phone push alerts when the app is completely swiped closed, install the free <strong>ntfy</strong> app on both phones, subscribe to the same secret topic name, and enter it below:
+              </p>
+              <div class="field">
+                <label for="pn-ntfy-topic">Shared Private ntfy.sh Topic Name (Optional)</label>
+                <input id="pn-ntfy-topic" class="input" maxlength="64" value="${esc(sp.notificationPrefs?.ntfyTopic || '')}" placeholder="e.g., knot-weave-kadee-wayne-9482" />
+              </div>
+              <div class="form-actions" style="margin-top:10px;">
+                <button type="submit" class="btn btn-sm btn-primary">Save Background Push Topic</button>
+              </div>
+            </details>
+          </form>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Done</button>
+          </div>
+        </div>
+      `,
+      (body) => {
+        body.querySelector('#pn-enable-btn')?.addEventListener('click', async () => {
+          await requestPhoneNotificationPermission();
+          openPartnerNotificationSettingsModal(pairKey);
+        });
+
+        body.querySelector('#pn-test-btn')?.addEventListener('click', async () => {
+          if (appState.partnerNotificationPermission !== 'granted') {
+            await requestPhoneNotificationPermission();
+          }
+          const testMember = me || mA;
+          const testMeta = getPartnerAlertMeta(testMember);
+          const fired = await triggerDeviceNotification({
+            title: `${testMeta.emoji} Test ${testMeta.label} from Knot & Weave!`,
+            body: 'Phone notifications & vibration are working on this device 💞',
+            tag: `kw-test-${Date.now()}`,
+            pairKey,
+            action: testMeta.action,
+          });
+          showToast(fired ? '🔔 Test notification sent to your device!' : '✨ Played in-app chime & vibration (allow system notifications to see status-bar alerts).');
+        });
+
+        body.addEventListener('click', (e) => {
+          const gBtn = e.target.closest('[data-set-gender]');
+          if (!gBtn) return;
+          const [mid, gVal] = gBtn.dataset.setGender.split('|');
+          const targetMem = getMemberById(mid);
+          if (targetMem && canEditMember(mid)) {
+            targetMem.gender = gVal === 'female' ? 'female' : 'male';
+            persistState();
+            renderApp();
+            openPartnerNotificationSettingsModal(pairKey);
+            showToast(`Updated ${targetMem.name}’s alert button to ${targetMem.gender === 'female' ? '🐱 Purr' : '👉 Poke'}`);
+          }
+        });
+
+        body.querySelector('#partner-ntfy-form')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const rawTopic = body.querySelector('#pn-ntfy-topic')?.value || '';
+          sp.notificationPrefs.ntfyTopic = sanitizeNtfyTopic(rawTopic);
+          persistState();
+          renderApp();
+          showToast(sp.notificationPrefs.ntfyTopic
+            ? `📲 Saved ntfy push topic: ${sp.notificationPrefs.ntfyTopic}`
+            : 'Cleared optional ntfy push topic');
+        });
+      }
+    );
+  }
+
   function openSanctuaryAvatarModal(pairKey, focusMemberId = null) {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const [mA, mB] = pair.members;
     const drafts = {
       [mA.id]: getMemberSanctuaryAvatar(pair.pairKey, mA.id),
@@ -5540,7 +6374,7 @@
               fallbackText: initials(mem.name),
               bgColor: mem.color || '#9c4a5b',
               size: 'xl',
-              alt: `${mem.name} sanctuary avatar`,
+              alt: `${mem.name} Knot & Weave avatar`,
               sanctuary: true,
             })}
           </div>
@@ -5550,7 +6384,7 @@
               ${currentMemberId() === mem.id ? '<span class="badge badge-rose">You</span>' : ''}
             </div>
             <div style="font-size:0.76rem;color:var(--text-secondary);margin-top:2px;">
-              ${hasPhoto ? 'Private Sanctuary photo active' : 'Using Sanctuary initials badge'}
+              ${hasPhoto ? 'Private Knot & Weave photo active' : 'Using Knot & Weave initials badge'}
             </div>
           </div>
           ${editable ? `
@@ -5571,11 +6405,11 @@
     }
 
     openModal(
-      '🖼️ Partner Sanctuary Avatars',
+      '🖼️ Knot & Weave Avatars',
       `
         <form id="sanctuary-avatars-form" class="form-grid">
           <div style="padding:11px 14px;border-radius:var(--radius-md);background:var(--rose-soft);border:1px solid #e7cfd5;font-size:0.83rem;color:#6e2d3b;line-height:1.45;">
-            🔒 <strong>Separate from Your Main Profile Avatar:</strong> Avatars uploaded here are shown <strong>only inside this private Partner Sanctuary</strong> and must be different from the main avatar shown to the rest of the household.
+            🔒 <strong>Separate from Your Main Profile Avatar:</strong> Avatars uploaded here are shown <strong>only inside Knot &amp; Weave</strong> and must be different from the main avatar shown to the rest of the household.
           </div>
 
           <div class="sanctuary-avatar-grid">
@@ -5585,7 +6419,7 @@
 
           <div class="form-actions">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" class="btn btn-rose">Save Sanctuary Avatars</button>
+            <button type="submit" class="btn btn-rose">Save Knot &amp; Weave Avatars</button>
           </div>
         </form>
       `,
@@ -5605,12 +6439,12 @@
               fallbackText: initials(mem.name),
               bgColor: mem.color || '#9c4a5b',
               size: 'xl',
-              alt: `${mem.name} sanctuary avatar`,
+              alt: `${mem.name} Knot & Weave avatar`,
               sanctuary: true,
             });
           }
           if (clearBtn) clearBtn.classList.toggle('hidden', !hasPhoto);
-          if (statusEl) statusEl.textContent = hasPhoto ? 'Private Sanctuary photo active' : 'Using Sanctuary initials badge';
+          if (statusEl) statusEl.textContent = hasPhoto ? 'Private Knot & Weave photo active' : 'Using Knot & Weave initials badge';
           if (labelEl) {
             const tn = Array.from(labelEl.childNodes).find((n) => n.nodeType === Node.TEXT_NODE);
             if (tn) tn.textContent = hasPhoto ? ' 📷 Change Photo ' : ' 📷 Upload Photo ';
@@ -5628,13 +6462,13 @@
             try {
               const dataUrl = await processAvatarImageFile(file);
               if (mem.avatar && dataUrl === mem.avatar) {
-                showToast('Your Partner Sanctuary avatar must be different from your main profile avatar — please choose another photo.');
+                showToast('Your Knot & Weave avatar must be different from your main profile avatar — please choose another photo.');
                 return;
               }
               drafts[mem.id] = dataUrl;
               refreshSlot(mem);
             } catch (err) {
-              showToast(err?.message || 'Could not process sanctuary avatar image');
+              showToast(err?.message || 'Could not process Knot & Weave avatar image');
             } finally {
               fileInput.value = '';
             }
@@ -5657,7 +6491,7 @@
           persistState();
           closeModal();
           renderApp();
-          showToast('Updated Partner Sanctuary avatar(s)');
+          showToast('Updated Knot & Weave avatar(s)');
         });
       }
     );
@@ -5665,7 +6499,7 @@
 
   function openPartnerCheckInModal(pairKey) {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const [mA, mB] = pair.members;
     const meId = currentMemberId();
     const defaultMemberId = (!isAdmin() && meId) ? meId : mA.id;
@@ -5751,7 +6585,7 @@
 
   function openPartnerMomentModal(pairKey) {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const [mA, mB] = pair.members;
 
     openModal(
@@ -5870,7 +6704,7 @@
           persistState();
           closeModal();
           renderApp();
-          showToast('Logged intimate moment in Partner Sanctuary');
+          showToast('Logged intimate moment in Knot & Weave');
         });
       }
     );
@@ -5878,7 +6712,7 @@
 
   function openPartnerWishModal(pairKey) {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const [mA, mB] = pair.members;
     const meId = currentMemberId();
     const defaultAuthor = (!isAdmin() && meId) ? meId : mA.id;
@@ -5953,7 +6787,7 @@
 
   function openPartnerNoteModal(pairKey, preselectToken = false) {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const [mA, mB] = pair.members;
     const meId = currentMemberId();
     const defaultAuthor = (!isAdmin() && meId) ? meId : mA.id;
@@ -6093,7 +6927,7 @@
           persistState();
           closeModal();
           renderApp();
-          showToast(tokenObj ? `🎟️ Love note & "${tokenObj.actionTitle}" token sent!` : 'Private note shared in Partner Sanctuary');
+          showToast(tokenObj ? `🎟️ Love note & "${tokenObj.actionTitle}" token sent!` : 'Private note shared in Knot & Weave');
         });
       }
     );
@@ -6101,7 +6935,7 @@
 
   function openRedeemTokenModal(pairKey, noteId) {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const [mA, mB] = pair.members;
     const space = ensurePartnerSpace(pairKey);
     const note = space.notes.find((n) => n.id === noteId);
@@ -6165,7 +6999,7 @@
 
   function openPartnerUploadMediaModal(pairKey, defaultCollection = 'for-partner') {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const [mA, mB] = pair.members;
     const meId = currentMemberId();
     const defaultUploader = (!isAdmin() && meId) ? meId : mA.id;
@@ -6319,7 +7153,7 @@
 
   function openPartnerPhotoShootModal(pairKey, existingShootId = null) {
     const pair = getPairObjByKey(pairKey);
-    if (!pair) return showToast('Private Partner Sanctuary access required');
+    if (!pair) return showToast('Private Knot & Weave access required');
     const space = ensurePartnerSpace(pairKey);
     const existingShoot = existingShootId ? space.photoShoots.find((s) => s.id === existingShootId) : null;
     const isAppend = Boolean(existingShoot);
@@ -6435,7 +7269,7 @@
   }
 
   function openMediaLightboxModal(pairKey, { type, mediaId = null, shootId = null, photoIndex = 0 }) {
-    if (!canAccessPairKey(pairKey)) return showToast('Private Partner Sanctuary access required');
+    if (!canAccessPairKey(pairKey)) return showToast('Private Knot & Weave access required');
     const space = ensurePartnerSpace(pairKey);
 
     if (type === 'media') {
@@ -6992,7 +7826,7 @@
     openModal(
       `📖 Daily Q&A History (${historyDays.length} day${historyDays.length === 1 ? '' : 's'})`,
       historyDays.length === 0
-        ? `<div class="empty-state">No answered Daily Q&amp;As yet. Submit today’s answer in the Partner Sanctuary to start your shared Q&amp;A journal!</div>`
+        ? `<div class="empty-state">No answered Daily Q&amp;As yet. Submit today’s answer in Knot &amp; Weave to start your shared Q&amp;A journal!</div>`
         : `
           <div class="stack" style="gap:14px;">
             ${historyDays.map((day) => {
@@ -7205,6 +8039,239 @@
               </div>
             `}
           </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderPartnerVibeAndAlertCard(pair, mA, mB) {
+    const sp = ensurePartnerSpace(pair.pairKey);
+    const meId = currentMemberId();
+    const viewer = !isAdmin() && meId
+      ? (pair.members.find((m) => m.id === meId) || mA)
+      : (pair.members.find((m) => m.id === appState.partnerQaAdminAs[pair.pairKey]) || mA);
+    const partner = pair.members.find((m) => m.id !== viewer.id) || mB;
+
+    const viewerMeta = getPartnerAlertMeta(viewer);
+    const partnerMeta = getPartnerAlertMeta(partner);
+    const viewerFirst = viewer.name.split(' ')[0];
+    const partnerFirst = partner.name.split(' ')[0];
+    const notifPerm = appState.partnerNotificationPermission;
+    const recentAlerts = (sp.alerts || []).slice(0, 6);
+
+    function renderPersonVibeCard(mem, isSelfCard) {
+      const st = getMemberLiveStatus(pair.pairKey, mem.id);
+      const editable = canEditMember(mem.id);
+      const memMeta = getPartnerAlertMeta(mem);
+      const otherMem = mem.id === mA.id ? mB : mA;
+      const otherFirst = otherMem.name.split(' ')[0];
+      const hasHorniness = typeof st.horniness === 'number';
+      const hVal = hasHorniness ? st.horniness : 0;
+      const hInfo = hasHorniness ? getHorninessInfo(hVal) : null;
+      const meterPct = hasHorniness ? Math.max(4, hVal * 10) : 0;
+
+      return `
+        <div class="vibe-person-card ${isSelfCard ? 'is-self' : 'is-partner'}">
+          <div class="vibe-person-head">
+            <div class="row" style="gap:10px;min-width:0;">
+              ${renderSanctuaryAvatar(pair.pairKey, mem, { size: 'sm' })}
+              <div style="min-width:0;">
+                <div class="row" style="gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:0.96rem;">${esc(mem.name)}</strong>
+                  ${meId === mem.id ? '<span class="badge badge-rose">You</span>' : '<span class="badge badge-plum">Partner</span>'}
+                  <span class="badge badge-neutral" style="font-size:0.68rem;">${memMeta.emoji} ${memMeta.label}</span>
+                </div>
+                <div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">
+                  ${st.updatedAt ? `Updated ${esc(fmtRelativeTime(st.updatedAt))}` : 'No live vibe set yet'}
+                </div>
+              </div>
+            </div>
+            ${editable ? `
+              <button type="button" class="btn btn-sm btn-ghost" data-partner-status-modal="${esc(pair.pairKey)}|${esc(mem.id)}" title="Edit full mood, custom text & note">
+                ✎ Edit Vibe
+              </button>
+            ` : ''}
+          </div>
+
+          <!-- Current Mood Display -->
+          <div class="vibe-stat-block">
+            <div class="vibe-stat-label">Current Mood</div>
+            <div class="vibe-mood-display">
+              <span class="vibe-mood-emoji">${esc(st.mood ? st.moodEmoji : '💭')}</span>
+              <div style="min-width:0;flex:1;">
+                <div class="vibe-mood-text">${st.mood ? esc(st.mood) : '<span style="color:var(--text-muted);font-weight:500;">Not set yet</span>'}</div>
+                ${st.moodNote ? `<div class="vibe-mood-note">“${esc(st.moodNote)}”</div>` : ''}
+              </div>
+            </div>
+            ${editable ? `
+              <div class="mood-chip-grid is-compact" style="margin-top:8px;">
+                ${PARTNER_MOOD_PRESETS.slice(0, 8).map((p) => `
+                  <button
+                    type="button"
+                    class="mood-chip ${st.mood.toLowerCase() === p.label.toLowerCase() ? 'active' : ''}"
+                    data-quick-mood="${esc(pair.pairKey)}|${esc(mem.id)}|${esc(p.label)}|${esc(p.emoji)}"
+                  >
+                    <span>${p.emoji}</span>
+                    <span>${esc(p.label)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Current Level of Horniness Display -->
+          <div class="vibe-stat-block">
+            <div class="row-between" style="margin-bottom:5px;">
+              <span class="vibe-stat-label" style="margin:0;">Current Level of Horniness</span>
+              <span class="vibe-heat-pill ${hInfo ? `tier-${hInfo.tier}` : 'tier-none'} tabular" data-horniness-pill="${esc(mem.id)}">
+                ${hInfo ? `${hInfo.emoji} ${hVal}/10 · ${esc(hInfo.title)}` : '— / 10'}
+              </span>
+            </div>
+            <div class="horniness-bar-track">
+              <div
+                class="horniness-bar-fill ${hInfo ? `tier-${hInfo.tier}` : ''}"
+                data-horniness-bar="${esc(mem.id)}"
+                style="width:${meterPct}%;"
+              ></div>
+            </div>
+            <div class="vibe-heat-caption" data-horniness-caption="${esc(mem.id)}">
+              ${hInfo ? esc(hInfo.detail) : (editable ? 'Slide below to share your current level with your partner' : `${esc(mem.name.split(' ')[0])} hasn’t set their level yet`)}
+            </div>
+            ${editable ? `
+              <div class="horniness-slider-row">
+                <span style="font-size:0.75rem;color:var(--text-muted);">0</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="10"
+                  step="1"
+                  value="${hasHorniness ? hVal : 5}"
+                  class="horniness-slider"
+                  aria-label="Set current level of horniness for ${esc(mem.name)}"
+                  data-quick-horniness="${esc(pair.pairKey)}|${esc(mem.id)}"
+                />
+                <span style="font-size:0.75rem;color:var(--text-muted);">10 🔥</span>
+              </div>
+            ` : ''}
+          </div>
+
+          ${!isSelfCard && !isAdmin() ? `
+            <div class="vibe-card-cta">
+              <button type="button" class="btn ${viewerMeta.styleClass} vibe-alert-main-btn" data-partner-send-alert="${esc(pair.pairKey)}|${esc(viewer.id)}">
+                ${viewerMeta.emoji} ${viewerMeta.label} ${esc(partnerFirst)}
+              </button>
+              <button type="button" class="btn btn-secondary" data-partner-alert-note="${esc(pair.pairKey)}|${esc(viewer.id)}" title="Send ${viewerMeta.label} with a message">
+                💬 + Message
+              </button>
+            </div>
+          ` : isAdmin() ? `
+            <div class="vibe-card-cta">
+              <button type="button" class="btn btn-sm ${memMeta.styleClass}" data-partner-send-alert="${esc(pair.pairKey)}|${esc(mem.id)}">
+                ${memMeta.emoji} ${memMeta.label} ${esc(otherFirst)} (as ${esc(mem.name.split(' ')[0])})
+              </button>
+              <button type="button" class="btn btn-sm btn-secondary" data-partner-alert-note="${esc(pair.pairKey)}|${esc(mem.id)}">
+                💬 + Note
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    return `
+      <section class="card partner-vibe-card" id="knot-weave-vibe-hub">
+        <div class="vibe-hub-header">
+          <div style="min-width:0;">
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <h3 class="card-title" style="margin:0;">🔥 Live Mood, Horniness &amp; Partner Alerts</h3>
+              <span class="badge badge-rose">Real-Time Sync</span>
+            </div>
+            <p class="card-subtitle" style="margin-top:3px;">
+              Share how you’re feeling right now and tap <strong>${viewerMeta.emoji} ${viewerMeta.label}</strong> to buzz ${esc(partnerFirst)}’s phone instantly.
+            </p>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            ${!isAdmin() ? `
+              <button type="button" class="btn ${viewerMeta.styleClass}" data-partner-send-alert="${esc(pair.pairKey)}|${esc(viewer.id)}">
+                ${viewerMeta.emoji} ${viewerMeta.label} ${esc(partnerFirst)}
+              </button>
+              <button type="button" class="btn btn-sm btn-secondary" data-partner-alert-note="${esc(pair.pairKey)}|${esc(viewer.id)}" title="Send ${viewerMeta.label} with a custom note">
+                💬 Note
+              </button>
+            ` : ''}
+            ${notifPerm !== 'granted' ? `
+              <button type="button" class="btn btn-sm btn-primary" data-partner-enable-notifs="${esc(pair.pairKey)}">
+                🔔 Enable Phone Alerts
+              </button>
+            ` : `
+              <button type="button" class="btn btn-sm btn-secondary" data-partner-notif-settings="${esc(pair.pairKey)}">
+                🔔 Alerts On · Settings
+              </button>
+            `}
+            ${notifPerm !== 'granted' ? `
+              <button type="button" class="icon-btn" title="Alert & Gender Settings" data-partner-notif-settings="${esc(pair.pairKey)}">⚙️</button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="partner-vibe-grid">
+          ${renderPersonVibeCard(partner, false)}
+          ${renderPersonVibeCard(viewer, true)}
+        </div>
+
+        <div class="alert-feed-section">
+          <div class="row-between" style="margin-bottom:8px;">
+            <div style="font-size:0.79rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--rose);">
+              📲 Recent Pokes &amp; Purrs (${sp.alerts.length})
+            </div>
+            <div style="font-size:0.76rem;color:var(--text-muted);">
+              ${esc(viewerFirst)}: ${viewerMeta.emoji} ${viewerMeta.label} · ${esc(partnerFirst)}: ${partnerMeta.emoji} ${partnerMeta.label}
+            </div>
+          </div>
+          ${recentAlerts.length === 0
+            ? `<div class="alert-feed-empty">No pokes or purrs sent yet — tap <strong>${viewerMeta.emoji} ${viewerMeta.label}</strong> to send the first phone alert!</div>`
+            : `<div class="alert-feed-list">
+                ${recentAlerts.map((al) => {
+                  const fromMem = getMemberById(al.fromMemberId);
+                  const toMem = getMemberById(al.toMemberId);
+                  const past = al.action === 'purr' ? 'purred at' : 'poked';
+                  const emoji = al.emoji || (al.action === 'purr' ? '🐱' : '👉');
+                  const isIncomingUnread = !al.acknowledgedAt && al.toMemberId === meId;
+                  return `
+                    <div class="alert-feed-row ${isIncomingUnread ? 'is-unread' : ''}">
+                      <div class="row" style="gap:8px;min-width:0;flex:1;">
+                        <span class="alert-feed-emoji">${emoji}</span>
+                        <div style="min-width:0;">
+                          <div style="font-size:0.85rem;">
+                            <strong>${esc(fromMem?.name || 'Partner')}</strong> ${past} <strong>${esc(toMem?.name || 'Partner')}</strong>
+                            <span style="color:var(--text-muted);font-size:0.76rem;"> · ${esc(fmtRelativeTime(al.createdAt))}</span>
+                          </div>
+                          ${(al.note || al.moodSnapshot || typeof al.horninessSnapshot === 'number') ? `
+                            <div class="row" style="gap:6px;margin-top:3px;">
+                              ${al.note ? `<span style="font-size:0.8rem;color:var(--text-primary);">“${esc(al.note)}”</span>` : ''}
+                              ${al.moodSnapshot ? `<span class="badge badge-neutral" style="font-size:0.68rem;">${esc(al.moodEmoji || '')} ${esc(al.moodSnapshot)}</span>` : ''}
+                              ${typeof al.horninessSnapshot === 'number' ? `<span class="badge badge-plum" style="font-size:0.68rem;">${getHorninessInfo(al.horninessSnapshot).emoji} ${al.horninessSnapshot}/10</span>` : ''}
+                            </div>
+                          ` : ''}
+                        </div>
+                      </div>
+                      <div class="row" style="gap:6px;">
+                        ${isIncomingUnread ? `
+                          <button type="button" class="btn btn-sm ${viewerMeta.styleClass}" data-partner-reply-alert="${esc(pair.pairKey)}|${esc(al.id)}|${esc(meId)}">
+                            ${viewerMeta.emoji} ${viewerMeta.label} Back
+                          </button>
+                          <button type="button" class="icon-btn" style="width:28px;height:28px;font-size:0.75rem;" title="Mark seen" data-ack-partner-alert="${esc(pair.pairKey)}|${esc(al.id)}">✓</button>
+                        ` : al.acknowledgedAt ? `
+                          <span class="badge badge-sage" style="font-size:0.68rem;">✓ Seen</span>
+                        ` : `
+                          <span class="badge badge-ochre" style="font-size:0.68rem;">Sent</span>
+                        `}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
         </div>
       </section>
     `;
@@ -7631,7 +8698,7 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">💞 Partner Connection</h3>
-            <p class="card-subtitle">Available only for Adult · Parent / Guardian profiles. Mutual selection unlocks your private Partner Sanctuary.</p>
+            <p class="card-subtitle">Available only for Adult · Parent / Guardian profiles. Mutual selection unlocks your private Knot &amp; Weave.</p>
           </div>
           ${mutualPartner
             ? `<span class="badge badge-rose">💞 Mutually Linked</span>`
@@ -7647,14 +8714,14 @@
               ${renderMemberAvatar(mutualPartner, { size: 'sm' })}
               <div>
                 <div style="font-weight:700;color:var(--rose);">Linked with ${esc(mutualPartner.name)}</div>
-                <div style="font-size:0.8rem;color:var(--text-secondary);">Both partners have selected one another. Private Partner Sanctuary is unlocked for you, ${esc(mutualPartner.name)}, and Admin.</div>
+                <div style="font-size:0.8rem;color:var(--text-secondary);">Both partners have selected one another. Private Knot &amp; Weave is unlocked for you, ${esc(mutualPartner.name)}, and Admin.</div>
               </div>
             </div>
-            <button type="button" class="btn btn-sm btn-rose" data-goto-view="partners">Open Partner Sanctuary →</button>
+            <button type="button" class="btn btn-sm btn-rose" data-goto-view="partners">Open Knot &amp; Weave →</button>
           </div>
         ` : selectedPartner ? `
           <div style="padding:11px 14px;border-radius:var(--radius-md);background:var(--ochre-soft);border:1px solid #eed9ad;margin-bottom:12px;font-size:0.85rem;color:#7a510c;">
-            You selected <strong>${esc(selectedPartner.name)}</strong> as your partner. Once ${esc(selectedPartner.name)} also selects you from their profile, your hidden Partner Sanctuary will automatically unlock.
+            You selected <strong>${esc(selectedPartner.name)}</strong> as your partner. Once ${esc(selectedPartner.name)} also selects you from their profile, your hidden Knot &amp; Weave will automatically unlock.
           </div>
         ` : ''}
 
@@ -7666,7 +8733,7 @@
                   ${renderMemberAvatar(req, { size: 'sm' })}
                   <div>
                     <div class="item-title" style="color:var(--rose);">${esc(req.name)} selected you as their partner</div>
-                    <div class="item-meta">Select them back to mutually unlock your private Partner Sanctuary.</div>
+                    <div class="item-meta">Select them back to mutually unlock your private Knot &amp; Weave.</div>
                   </div>
                 </div>
                 <button type="button" class="btn btn-sm btn-rose" data-accept-partner="${esc(member.id)}|${esc(req.id)}">💞 Confirm Partner</button>
@@ -8056,16 +9123,20 @@
             if (!canAccessPairKey(pairKey)) return '';
             const pm = computePartnerSpaceMetrics(pairKey, mem, partner);
             const selfStats = pm.memberA;
+            const liveStatus = getMemberLiveStatus(pairKey, mem.id);
+            const liveHorn = typeof liveStatus.horniness === 'number' ? getHorninessInfo(liveStatus.horniness) : null;
             return `
               <div class="card partner-link-card">
                 <div class="card-header">
                   <div>
                     <h3 class="card-title">💞 Partner Intimacy Contribution — Trust, Happiness &amp; Love</h3>
-                    <p class="card-subtitle">Private view for ${esc(mem.name)}, ${esc(partner.name)} &amp; Admin · Attributes from Partner Sanctuary</p>
+                    <p class="card-subtitle">Private view for ${esc(mem.name)}, ${esc(partner.name)} &amp; Admin · Attributes from Knot &amp; Weave</p>
                   </div>
                   <div class="row">
+                    ${liveStatus.mood ? `<span class="badge badge-rose">${esc(liveStatus.moodEmoji)} ${esc(liveStatus.mood)}</span>` : ''}
+                    ${liveHorn ? `<span class="badge badge-plum">${liveHorn.emoji} Horniness ${liveStatus.horniness}/10</span>` : ''}
                     <span class="badge badge-rose">🔒 Private</span>
-                    <button type="button" class="btn btn-sm btn-rose" data-goto-view="partners">Open Sanctuary →</button>
+                    <button type="button" class="btn btn-sm btn-rose" data-goto-view="partners">Open Knot &amp; Weave →</button>
                   </div>
                 </div>
                 <div class="grid grid-4">
@@ -8827,13 +9898,13 @@
               <div class="item-row">
                 <div>
                   <div class="item-title">🛡️ Admin Profile (${esc(adminName)})</div>
-                  <div class="item-meta">Controls all household info: add/edit/remove members, assign chores to anyone, manage rewards, approve redemptions, adjust any entry, manage backups, access mutually linked Partner Sanctuaries, and set or reset any member’s PIN.</div>
+                  <div class="item-meta">Controls all household info: add/edit/remove members, assign chores to anyone, manage rewards, approve redemptions, adjust any entry, manage backups, access mutually linked Knot &amp; Weave spaces, and set or reset any member’s PIN.</div>
                 </div>
               </div>
               <div class="item-row">
                 <div>
                   <div class="item-title">👤 Personal Member Profiles</div>
-                  <div class="item-meta">Each member signs into their own profile with their personal PIN. Adult · Parent / Guardian profiles can mutually select one another as partners to unlock their private Partner Sanctuary (hidden from all other members).</div>
+                  <div class="item-meta">Each member signs into their own profile with their personal PIN. Adult · Parent / Guardian profiles can mutually select one another as partners to unlock their private Knot &amp; Weave (hidden from all other members).</div>
                 </div>
               </div>
             </div>
@@ -9318,10 +10389,10 @@
             <div style="min-width:0;">
               <div class="row" style="gap:8px;flex-wrap:wrap;">
                 <h3 class="card-title" style="margin:0;">✨ Aria by Bonded</h3>
-                <span class="badge badge-rose">🔒 Private Sanctuary</span>
+                <span class="badge badge-rose">🔒 Private Knot &amp; Weave</span>
               </div>
               <p class="card-subtitle" style="margin-top:3px;">
-                Embedded directly inside your Partner Sanctuary. If your browser restricts sign-in pop-ups or cookies inside the frame, use <strong>Open in New Tab</strong>.
+                Embedded directly inside Knot &amp; Weave. If your browser restricts sign-in pop-ups or cookies inside the frame, use <strong>Open in New Tab</strong>.
               </p>
             </div>
             <div class="row" style="gap:6px;flex-wrap:wrap;">
@@ -9354,7 +10425,7 @@
                 size: 'sm',
                 editable: canEditSlot,
                 editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(stats.member.id)}"`,
-                editTitle: `Change ${stats.member.name}’s Partner Sanctuary avatar`,
+                editTitle: `Change ${stats.member.name}’s Knot & Weave avatar`,
               })}
               <div>
                 <div style="font-weight:700;">${esc(stats.member.name)}</div>
@@ -9391,9 +10462,13 @@
       `;
     }
 
+    const heroMe = !isAdmin() ? currentMember() : null;
+    const heroPartner = heroMe ? pair.members.find((m) => m.id !== heroMe.id) : null;
+    const heroMeta = heroMe ? getPartnerAlertMeta(heroMe) : null;
+
     return `
       <div class="stack">
-        <!-- Sanctuary Private Header -->
+        <!-- Knot & Weave Private Header -->
         <section class="sanctuary-hero">
           <div class="sanctuary-hero-top">
             <div class="sanctuary-pair-lockup">
@@ -9402,22 +10477,22 @@
                   size: 'lg',
                   editable: canEditMember(mA.id),
                   editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(mA.id)}"`,
-                  editTitle: `Change ${mA.name}’s private Partner Sanctuary avatar`,
+                  editTitle: `Change ${mA.name}’s private Knot & Weave avatar`,
                 })}
                 ${renderSanctuaryAvatar(pair.pairKey, mB, {
                   size: 'lg',
                   editable: canEditMember(mB.id),
                   editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(mB.id)}"`,
-                  editTitle: `Change ${mB.name}’s private Partner Sanctuary avatar`,
+                  editTitle: `Change ${mB.name}’s private Knot & Weave avatar`,
                 })}
               </div>
               <div>
                 <div class="row" style="gap:8px;">
                   <h2 class="sanctuary-title">${esc(mA.name)} &amp; ${esc(mB.name)}</h2>
-                  <span class="badge" style="background:rgba(242,208,139,0.2);color:#f2d08b;">🔒 Private · Partners &amp; Admin Only</span>
+                  <span class="badge" style="background:rgba(242,208,139,0.2);color:#f2d08b;">🔒 Knot &amp; Weave · Partners &amp; Admin Only</span>
                 </div>
                 <p class="sanctuary-subtitle">
-                  Hidden sanctuary for nurturing healthy sexual &amp; romantic intimacy — with private Sanctuary Avatars separate from your main profile.
+                  Private Knot &amp; Weave space for nurturing healthy sexual &amp; romantic intimacy — with live Mood &amp; Horniness sharing, Poke/Purr phone alerts, and separate private Avatars.
                 </p>
               </div>
             </div>
@@ -9430,9 +10505,15 @@
             ` : ''}
           </div>
           <div class="sanctuary-actions">
+            ${heroMe && heroPartner && heroMeta ? `
+              <button type="button" class="btn ${heroMeta.styleClass}" data-partner-send-alert="${esc(pair.pairKey)}|${esc(heroMe.id)}">
+                ${heroMeta.emoji} ${heroMeta.label} ${esc(heroPartner.name.split(' ')[0])}
+              </button>
+            ` : ''}
             <button type="button" class="btn btn-rose" data-partner-moment="${esc(pair.pairKey)}">💞 + Log Intimate Moment</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-notif-settings="${esc(pair.pairKey)}">🔔 Phone Alerts</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A List</button>
-            <button type="button" class="btn btn-sanctuary-ghost" data-partner-avatars="${esc(pair.pairKey)}|${esc(currentMemberId() || mA.id)}">🖼️ Sanctuary Avatars</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-partner-avatars="${esc(pair.pairKey)}|${esc(currentMemberId() || mA.id)}">🖼️ Knot &amp; Weave Avatars</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-token-note="${esc(pair.pairKey)}">🎟️ + Give Action Token</button>
@@ -9441,6 +10522,9 @@
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
           </div>
         </section>
+
+        <!-- Live Mood, Horniness & Poke/Purr Partner Alerts -->
+        ${renderPartnerVibeAndAlertCard(pair, mA, mB)}
 
         <!-- Daily Random Q&A (Mainpage Centerpiece) -->
         ${renderDailyQaCard(pair, mA, mB)}
@@ -9621,7 +10705,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">☁️ Family Cloud Sync (Wi-Fi &amp; Cellular)</h2>
-                <p class="card-subtitle">Sync chores, scales, profiles, Daily Q&amp;As, and Partner Sanctuary photos live across all family phones anywhere.</p>
+                <p class="card-subtitle">Sync chores, scales, profiles, Daily Q&amp;As, and Knot &amp; Weave mood, alerts &amp; photos live across all family phones anywhere.</p>
               </div>
               <span class="badge ${isCloud ? (appState.cloudStatus === 'error' ? 'badge-terracotta' : 'badge-sage') : 'badge-neutral'}">
                 ${isCloud ? (appState.cloudStatus === 'error' ? '⚠ Reconnecting' : '● Cloud Live Sync') : 'Not Connected'}
@@ -9784,7 +10868,7 @@
     rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
     finances: { title: 'Income & Resources Scale', subtitle: 'Compare monthly income brought in against resources used by each member' },
     advice: { title: 'AI Advice Chat', subtitle: 'Chat with Free AI (not a) Therapist right inside HearthScale — reference tool only, not licensed therapy' },
-    partners: { title: 'Partner Sanctuary', subtitle: 'Private space for mutually linked partners & Admin — nurturing intimacy, trust, happiness, and love' },
+    partners: { title: 'Knot & Weave', subtitle: 'Private space for mutually linked partners & Admin — live mood, horniness, pokes & purrs, intimacy, trust, happiness, and love' },
     access: { title: 'Profiles & Access', subtitle: 'Admin controls, personal member profiles, and sign-in PIN security' },
     network: { title: 'Cloud Sync, APK & App', subtitle: 'Download the Android APK, install on phones, connect live Cloud Sync, and manage household backups' },
   };
@@ -9845,6 +10929,16 @@
 
     if (!validateSession()) {
       unmountAdviceChatHost();
+      const alertHost = document.getElementById('partner-alert-banner-host');
+      if (alertHost) {
+        alertHost.classList.add('hidden');
+        alertHost.innerHTML = '';
+      }
+      const alertBadge = document.getElementById('partner-alert-badge');
+      if (alertBadge) {
+        alertBadge.classList.add('hidden');
+        alertBadge.textContent = '';
+      }
       gateEl?.classList.remove('hidden');
       shellEl?.classList.add('hidden');
       renderAuthGate();
@@ -9854,13 +10948,14 @@
     gateEl?.classList.add('hidden');
     shellEl?.classList.remove('hidden');
 
-    // Enforce private Partner Sanctuary visibility & access control
+    // Enforce private Knot & Weave visibility & access control
     const hasPartnerAccess = canAccessPartnerSpace();
     const partnerNavBtn = document.getElementById('nav-partner-space');
     if (partnerNavBtn) partnerNavBtn.classList.toggle('hidden', !hasPartnerAccess);
     if (appState.currentView === 'partners' && !hasPartnerAccess) {
       appState.currentView = 'overview';
     }
+    renderPartnerAlertBanner();
 
     // Sidebar household name & edit affordance
     document.getElementById('sidebar-family-name').textContent = appState.data.familyName;
@@ -9950,7 +11045,7 @@
 
   function switchView(view) {
     if (view === 'partners' && !canAccessPartnerSpace()) {
-      showToast('Partner Sanctuary is restricted to mutually linked partners and Admin');
+      showToast('Knot & Weave is restricted to mutually linked partners and Admin');
       return;
     }
     if (view !== 'advice' && appState.adviceChatExpanded) {
@@ -10038,6 +11133,8 @@
           const memberSubcategory = authGate.querySelector('#su-subcategory')?.value || getSubcategoriesFor(memberCategory)[0];
           const roleRaw = authGate.querySelector('#su-role')?.value.trim() || '';
           const role = roleRaw || memberSubcategory;
+          const genderRaw = authGate.querySelector('#su-gender')?.value || '';
+          const gender = genderRaw === 'female' || genderRaw === 'male' ? genderRaw : '';
           const color = authGate.querySelector('#su-color')?.value || MEMBER_COLORS[appState.data.members.length % MEMBER_COLORS.length];
           const rawAvatar = authGate.querySelector('#su-avatar-data')?.value || '';
           const avatar = isValidAvatarDataUrl(rawAvatar) ? rawAvatar : null;
@@ -10064,6 +11161,7 @@
             id: uid('m'),
             name,
             role,
+            gender,
             memberCategory,
             memberSubcategory,
             ageGroup: memberCategory,
@@ -10087,7 +11185,7 @@
           persistState();
           signInAs({ type: 'member', memberId: created.id });
           if (mutualPartnerName) {
-            showToast(`💞 Mutual partner link confirmed with ${mutualPartnerName}! Partner Sanctuary unlocked.`);
+            showToast(`💞 Mutual partner link confirmed with ${mutualPartnerName}! Knot & Weave unlocked.`);
           }
           return;
         }
@@ -10199,6 +11297,36 @@
       });
     }
 
+    // Delegated clicks inside persistent incoming Partner Alert Banner (Poke / Purr)
+    const alertBannerHost = document.getElementById('partner-alert-banner-host');
+    if (alertBannerHost) {
+      alertBannerHost.addEventListener('click', (e) => {
+        const target = e.target.closest('button');
+        if (!target) return;
+
+        if (target.dataset.partnerReplyAlert) {
+          const [pairKey, alertId, myId] = target.dataset.partnerReplyAlert.split('|');
+          acknowledgePartnerAlert(pairKey, alertId);
+          sendPartnerAlert(pairKey, myId);
+          return;
+        }
+        if (target.dataset.partnerOpenAlert) {
+          const [pairKey, alertId] = target.dataset.partnerOpenAlert.split('|');
+          acknowledgePartnerAlert(pairKey, alertId);
+          if (pairKey && canAccessPairKey(pairKey)) {
+            appState.selectedPartnerPairKey = pairKey;
+          }
+          switchView('partners');
+          return;
+        }
+        if (target.dataset.ackPartnerAlert) {
+          const [pairKey, alertId] = target.dataset.ackPartnerAlert.split('|');
+          acknowledgePartnerAlert(pairKey, alertId);
+          return;
+        }
+      });
+    }
+
     // Delegated clicks inside main content
     const content = document.getElementById('app-content');
 
@@ -10265,7 +11393,7 @@
         persistState();
         renderApp();
         if (res.mutualUnlocked && res.partner) {
-          showToast(`💞 Partner link confirmed with ${res.partner.name}! Private Partner Sanctuary unlocked.`);
+          showToast(`💞 Partner link confirmed with ${res.partner.name}! Private Knot & Weave unlocked.`);
         } else if (res.partner) {
           showToast(`Selected ${res.partner.name} — waiting for them to select you back`);
         } else {
@@ -10295,12 +11423,59 @@
         persistState();
         renderApp();
         if (res.isMutual && res.partner) {
-          showToast(`💞 Partner link confirmed with ${res.partner.name}! Partner Sanctuary is now unlocked.`);
+          showToast(`💞 Partner link confirmed with ${res.partner.name}! Knot & Weave is now unlocked.`);
         }
         return;
       }
 
-      // Partner Sanctuary actions (Strictly gated to mutually linked partners & Admin)
+      // Knot & Weave actions (Strictly gated to mutually linked partners & Admin)
+      if (target.dataset.partnerSendAlert) {
+        const [pairKey, fromMemberId] = target.dataset.partnerSendAlert.split('|');
+        return sendPartnerAlert(pairKey, fromMemberId);
+      }
+      if (target.dataset.partnerAlertNote) {
+        const [pairKey, fromMemberId] = target.dataset.partnerAlertNote.split('|');
+        return openPartnerAlertNoteModal(pairKey, fromMemberId);
+      }
+      if (target.dataset.partnerStatusModal) {
+        const [pairKey, memberId] = target.dataset.partnerStatusModal.split('|');
+        return openPartnerStatusModal(pairKey, memberId);
+      }
+      if (target.hasAttribute('data-partner-enable-notifs')) {
+        requestPhoneNotificationPermission();
+        return;
+      }
+      if (target.dataset.partnerNotifSettings) {
+        return openPartnerNotificationSettingsModal(target.dataset.partnerNotifSettings);
+      }
+      if (target.dataset.quickMood) {
+        const [pairKey, memberId, label, emoji] = target.dataset.quickMood.split('|');
+        if (updateMemberLiveStatus(pairKey, memberId, { mood: label, moodEmoji: emoji })) {
+          renderApp();
+          showToast(`${emoji} Mood updated to ${label}`);
+        }
+        return;
+      }
+      if (target.dataset.partnerReplyAlert) {
+        const [pairKey, alertId, myId] = target.dataset.partnerReplyAlert.split('|');
+        acknowledgePartnerAlert(pairKey, alertId);
+        sendPartnerAlert(pairKey, myId);
+        return;
+      }
+      if (target.dataset.partnerOpenAlert) {
+        const [pairKey, alertId] = target.dataset.partnerOpenAlert.split('|');
+        acknowledgePartnerAlert(pairKey, alertId);
+        if (pairKey && canAccessPairKey(pairKey)) {
+          appState.selectedPartnerPairKey = pairKey;
+        }
+        switchView('partners');
+        return;
+      }
+      if (target.dataset.ackPartnerAlert) {
+        const [pairKey, alertId] = target.dataset.ackPartnerAlert.split('|');
+        acknowledgePartnerAlert(pairKey, alertId);
+        return;
+      }
       if (target.dataset.qaOpenUpload) return openPartnerQaBankModal(target.dataset.qaOpenUpload, 'upload');
       if (target.dataset.qaOpenBank) return openPartnerQaBankModal(target.dataset.qaOpenBank, 'bank');
       if (target.dataset.qaOpenHistory) return openPartnerQaHistoryModal(target.dataset.qaOpenHistory);
@@ -10897,6 +12072,17 @@
         return;
       }
 
+      if (t.dataset.quickHorniness) {
+        const [pairKey, memberId] = t.dataset.quickHorniness.split('|');
+        const val = Number(t.value);
+        if (updateMemberLiveStatus(pairKey, memberId, { horniness: val })) {
+          const info = getHorninessInfo(val);
+          renderApp();
+          showToast(`${info.emoji} Horniness level set to ${val}/10 (${info.title})`);
+        }
+        return;
+      }
+
       if (t.id === 'import-json-input' && t.files?.[0]) {
         if (!guardAdmin('importing family backups')) return;
         const reader = new FileReader();
@@ -10918,11 +12104,31 @@
       }
     });
 
-    // Delegated input (preserve Daily Q&A drafts across live re-renders)
+    // Delegated input (preserve Daily Q&A drafts & live-preview Horniness slider)
     content.addEventListener('input', (e) => {
       const t = e.target;
       if (t?.dataset?.qaDraftKey) {
         appState.partnerQaDrafts[t.dataset.qaDraftKey] = t.value;
+      }
+      if (t?.dataset?.quickHorniness) {
+        const [, memberId] = t.dataset.quickHorniness.split('|');
+        const val = Math.max(0, Math.min(10, Math.round(Number(t.value) || 0)));
+        const info = getHorninessInfo(val);
+        const pct = Math.max(4, val * 10);
+        const pill = content.querySelector(`[data-horniness-pill="${CSS.escape(memberId)}"]`);
+        if (pill) {
+          pill.className = `vibe-heat-pill tier-${info.tier} tabular`;
+          pill.textContent = `${info.emoji} ${val}/10 · ${info.title}`;
+        }
+        const bar = content.querySelector(`[data-horniness-bar="${CSS.escape(memberId)}"]`);
+        if (bar) {
+          bar.className = `horniness-bar-fill tier-${info.tier}`;
+          bar.style.width = `${pct}%`;
+        }
+        const cap = content.querySelector(`[data-horniness-caption="${CSS.escape(memberId)}"]`);
+        if (cap) {
+          cap.textContent = info.detail;
+        }
       }
     });
 
@@ -10997,9 +12203,54 @@
       if (appState.currentView === 'network') renderApp();
     });
 
+    function openKnotWeaveFromNotification(pairKey = null, alertId = null) {
+      if (alertId && pairKey && canAccessPairKey(pairKey)) {
+        acknowledgePartnerAlert(pairKey, alertId);
+      }
+      if (validateSession() && canAccessPartnerSpace()) {
+        if (pairKey && canAccessPairKey(pairKey)) {
+          appState.selectedPartnerPairKey = pairKey;
+        }
+        switchView('partners');
+      } else {
+        appState.pendingOpenPartnersView = true;
+      }
+    }
+
     if ('serviceWorker' in navigator && /^https?:$/i.test(window.location.protocol) && !window.Capacitor) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (msg && (msg.type === 'open-knot-weave' || msg.type === 'open-partners-view')) {
+          openKnotWeaveFromNotification(msg.pairKey || null, msg.alertId || null);
+        }
+      });
     }
+
+    // Handle native Android notification taps when running inside Capacitor APK
+    try {
+      const capLocal = window.Capacitor?.Plugins?.LocalNotifications;
+      if (capLocal?.addListener) {
+        capLocal.addListener('localNotificationActionPerformed', (action) => {
+          const extra = action?.notification?.extra || {};
+          if (extra.view === 'partners' || extra.pairKey) {
+            openKnotWeaveFromNotification(extra.pairKey || null, extra.alertId || null);
+          }
+        });
+      }
+    } catch {}
+
+    // Keep notification permission badge fresh when returning to the app from phone settings
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && appState.data) {
+        syncNotificationPermissionState().then(() => {
+          if (validateSession()) {
+            checkIncomingPartnerAlerts({ notify: true });
+            renderPartnerAlertBanner();
+          }
+        });
+      }
+    });
 
     bindGlobalEvents();
     initSyncAndData();
