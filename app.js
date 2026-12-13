@@ -3032,6 +3032,185 @@
     return { mutualUnlocked: isNowMutual && !wasAlreadyMutual, isMutual: isNowMutual, partner: candidate };
   }
 
+  function createDefaultKidBudget() {
+    return {
+      allowanceAmount: 0,
+      periodType: 'monthly', // 'weekly' | 'biweekly' | 'monthly'
+      parentNote: 'Use this budget to practice planning for groceries, personal hygiene, clothes, and saving for things you want!',
+      periodStartedAt: localTodayIso(),
+      rolloverSavings: 0,
+      categories: KID_BUDGET_DEFAULT_CATEGORIES.map((c) => ({
+        id: c.id,
+        name: c.name,
+        icon: c.icon,
+        kind: c.kind,
+        description: c.description,
+        plannedAmount: 0,
+      })),
+      purchases: [],
+      savingsGoals: [],
+      savingsTransfers: [],
+      periodHistory: [],
+    };
+  }
+
+  function createDefaultBudgetPlanner(members = []) {
+    const kids = {};
+    for (const m of members) {
+      if (isChildMember(m)) {
+        kids[m.id] = createDefaultKidBudget();
+      }
+    }
+    return {
+      includeKidsAllowanceInParentBudget: true,
+      parent: {
+        categories: PARENT_BUDGET_DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+        months: {},
+        savingsGoals: [],
+      },
+      kids,
+    };
+  }
+
+  function ensureBudgetSchema(data) {
+    if (!data || typeof data !== 'object') return data;
+    const wasMissing = !data.budgetPlanner || typeof data.budgetPlanner !== 'object';
+    if (wasMissing) {
+      data.budgetPlanner = createDefaultBudgetPlanner(data.members || []);
+    }
+    const bp = data.budgetPlanner;
+    if (typeof bp.includeKidsAllowanceInParentBudget !== 'boolean') {
+      bp.includeKidsAllowanceInParentBudget = true;
+    }
+    if (!bp.parent || typeof bp.parent !== 'object') {
+      bp.parent = {
+        categories: PARENT_BUDGET_DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+        months: {},
+        savingsGoals: [],
+      };
+    }
+    if (!Array.isArray(bp.parent.categories) || bp.parent.categories.length === 0) {
+      bp.parent.categories = PARENT_BUDGET_DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+    } else {
+      bp.parent.categories = bp.parent.categories.map((c) => ({
+        id: c.id || uid('pc'),
+        name: String(c.name || 'Category'),
+        group: c.group === 'wants' || c.group === 'savings' ? c.group : 'needs',
+        icon: c.icon || '📁',
+        defaultMonthlyLimit: Math.max(0, roundMoney(c.defaultMonthlyLimit)),
+      }));
+    }
+    if (!bp.parent.months || typeof bp.parent.months !== 'object') {
+      bp.parent.months = {};
+    }
+    for (const [mKey, mObj] of Object.entries(bp.parent.months)) {
+      if (!mObj || typeof mObj !== 'object') {
+        bp.parent.months[mKey] = { incomes: [], categoryBudgets: {}, expenses: [], bills: [] };
+        continue;
+      }
+      if (!Array.isArray(mObj.incomes)) mObj.incomes = [];
+      if (!mObj.categoryBudgets || typeof mObj.categoryBudgets !== 'object') mObj.categoryBudgets = {};
+      if (!Array.isArray(mObj.expenses)) mObj.expenses = [];
+      if (!Array.isArray(mObj.bills)) mObj.bills = [];
+    }
+    if (!Array.isArray(bp.parent.savingsGoals)) {
+      bp.parent.savingsGoals = [];
+    }
+
+    if (!bp.kids || typeof bp.kids !== 'object') {
+      bp.kids = {};
+    }
+    const members = Array.isArray(data.members) ? data.members : [];
+    for (const m of members) {
+      if (!isChildMember(m)) continue;
+      if (!bp.kids[m.id] || typeof bp.kids[m.id] !== 'object') {
+        bp.kids[m.id] = createDefaultKidBudget();
+      } else {
+        const kb = bp.kids[m.id];
+        kb.allowanceAmount = Math.max(0, roundMoney(kb.allowanceAmount));
+        if (!['weekly', 'biweekly', 'monthly'].includes(kb.periodType)) kb.periodType = 'monthly';
+        if (typeof kb.parentNote !== 'string') kb.parentNote = '';
+        if (!kb.periodStartedAt) kb.periodStartedAt = localTodayIso();
+        kb.rolloverSavings = Math.max(0, roundMoney(kb.rolloverSavings));
+        if (!Array.isArray(kb.categories) || kb.categories.length === 0) {
+          kb.categories = KID_BUDGET_DEFAULT_CATEGORIES.map((c) => ({
+            id: c.id,
+            name: c.name,
+            icon: c.icon,
+            kind: c.kind,
+            description: c.description,
+            plannedAmount: 0,
+          }));
+        } else {
+          // Ensure a savings bucket exists
+          if (!kb.categories.some((c) => c.kind === 'savings')) {
+            const defSav = KID_BUDGET_DEFAULT_CATEGORIES.find((c) => c.kind === 'savings');
+            kb.categories.push({ ...defSav, plannedAmount: 0 });
+          }
+          kb.categories = kb.categories.map((c) => ({
+            id: c.id || uid('kc'),
+            name: String(c.name || 'Bucket'),
+            icon: c.icon || '📦',
+            kind: c.kind === 'savings' ? 'savings' : (c.kind === 'want' ? 'want' : 'need'),
+            description: String(c.description || ''),
+            plannedAmount: Math.max(0, roundMoney(c.plannedAmount)),
+          }));
+        }
+        if (!Array.isArray(kb.purchases)) kb.purchases = [];
+        if (!Array.isArray(kb.savingsGoals)) kb.savingsGoals = [];
+        if (!Array.isArray(kb.savingsTransfers)) kb.savingsTransfers = [];
+        if (!Array.isArray(kb.periodHistory)) kb.periodHistory = [];
+      }
+    }
+
+    // One-time gentle migration from legacy financialItems if present on upgrade
+    if (wasMissing && Array.isArray(data.financialItems) && data.financialItems.length > 0) {
+      const mKey = localCurrentMonthIso();
+      const mObj = { incomes: [], categoryBudgets: {}, expenses: [], bills: [] };
+      const mapLegacyCat = (rawCat) => {
+        const s = String(rawCat || '').toLowerCase();
+        if (s.includes('housing')) return 'pc_housing';
+        if (s.includes('utilit')) return 'pc_utilities';
+        if (s.includes('grocer')) return 'pc_groceries';
+        if (s.includes('transport')) return 'pc_transport';
+        if (s.includes('health')) return 'pc_health';
+        if (s.includes('cloth') || s.includes('personal')) return 'pc_personal';
+        return 'pc_fun';
+      };
+      for (const item of data.financialItems) {
+        const amt = Math.max(0, roundMoney(item.monthlyAmount));
+        if (item.type === 'income') {
+          mObj.incomes.push({
+            id: uid('inc'),
+            title: item.title || item.category || 'Migrated Income',
+            memberId: item.memberId || 'shared',
+            amount: amt,
+            frequency: 'monthly',
+            monthlyAmount: amt,
+            received: true,
+            date: localTodayIso(),
+            notes: item.notes || 'Migrated from previous Income & Resources',
+          });
+        } else {
+          const catId = mapLegacyCat(item.category);
+          mObj.expenses.push({
+            id: uid('exp'),
+            title: item.title || item.category || 'Migrated Expense',
+            categoryId: catId,
+            memberId: item.memberId || 'shared',
+            amount: amt,
+            date: localTodayIso(),
+            notes: item.notes || 'Migrated from previous Income & Resources',
+          });
+          mObj.categoryBudgets[catId] = roundMoney((mObj.categoryBudgets[catId] || 0) + amt);
+        }
+      }
+      bp.parent.months[mKey] = mObj;
+    }
+
+    return data;
+  }
+
   function ensureAuthSchema(data) {
     if (!data || typeof data !== 'object') return data;
     if (!data.auth || typeof data.auth !== 'object') {
@@ -3072,6 +3251,7 @@
         normalizeDailyQaSchema(sp);
       }
     }
+    ensureBudgetSchema(data);
     return data;
   }
 
