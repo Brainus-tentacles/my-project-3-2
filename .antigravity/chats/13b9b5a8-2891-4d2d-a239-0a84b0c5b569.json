@@ -412,6 +412,18 @@
       "created_at": "2026-12-13T05:19:07.958Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "09f92e91-1400-4cc3-9dec-c2e9ea9f2c4a",
+      "role": "agent",
+      "content": "**Free AI (not a) Therapist** (`https://www.freeainotatherapist.com/`) is now embedded directly inside HearthScale so you can chat without leaving the app or opening an external browser.\n\n### What Was Added\n- **Dedicated `🧭 AI Advice Chat` tab** in the sidebar navigation ([index.html](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/index.html#L83-L86)) that loads `freeainotatherapist.com` inside an embedded in-app chat view.\n- **Persistent chat session** ([index.html](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/index.html#L130), [app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L7236-L7312)): the chat frame is mounted in its own persistent host (`#advice-chat-host`), so your conversation stays open if you switch to another HearthScale tab or when live Cloud/LAN sync updates arrive. Signing out / switching profiles clears it cleanly for shared-device privacy.\n- **In-app controls & mobile-friendly sizing** ([styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css#L2486-L2624)):\n  - **⛶ Full Screen** toggle (with `Esc` to exit) for comfortable typing on phones or desktop\n  - **↻ Reload** button with loading indicator\n  - **Open in Browser ↗** fallback button if you ever need external browser pop-ups\n  - Prominent reference-only & crisis support (**988**) advisory kept visible\n- **Updated Advice Resource cards** ([app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L7171-L7222)): the existing cards on Family Scales, Member Profiles, and Partner Sanctuary now open the embedded chat directly via **💬 Chat in App** (with a secondary **Browser ↗** link).\n- Bumped the PWA cache version in [sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js#L1) so installed apps pick up the update cleanly.\n\nYou can check out the updated app here (live a few seconds after this reply):\nhttps://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/",
+      "status": "completed",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "270d8796-e9ba-43b7-8567-65213d1473c4",
+      "created_at": "2026-12-13T05:22:46.679Z",
+      "sender": "macOS",
+      "is_cancelled": false
     }
   ]
 }
