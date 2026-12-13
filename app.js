@@ -9735,6 +9735,7 @@
     needs: { title: 'Needs & Emotional Care', subtitle: 'Track personal needs, how members fulfill each other’s needs, and emotional given/taken' },
     rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
     finances: { title: 'Income & Resources Scale', subtitle: 'Compare monthly income brought in against resources used by each member' },
+    advice: { title: 'AI Advice Chat', subtitle: 'Chat with Free AI (not a) Therapist right inside HearthScale — reference tool only, not licensed therapy' },
     partners: { title: 'Partner Sanctuary', subtitle: 'Private space for mutually linked partners & Admin — nurturing intimacy, trust, happiness, and love' },
     access: { title: 'Profiles & Access', subtitle: 'Admin controls, personal member profiles, and sign-in PIN security' },
     network: { title: 'Cloud Sync, APK & App', subtitle: 'Download the Android APK, install on phones, connect live Cloud Sync, and manage household backups' },
@@ -9795,6 +9796,7 @@
     const shellEl = document.getElementById('app-shell');
 
     if (!validateSession()) {
+      unmountAdviceChatHost();
       gateEl?.classList.remove('hidden');
       shellEl?.classList.add('hidden');
       renderAuthGate();
@@ -9850,6 +9852,20 @@
 
     // Content (preserve active Daily Q&A typing state across live sync re-renders)
     const content = document.getElementById('app-content');
+    const adviceHost = document.getElementById('advice-chat-host');
+
+    if (appState.currentView === 'advice') {
+      content.classList.add('hidden');
+      if (adviceHost) {
+        adviceHost.classList.remove('hidden');
+        mountAdviceChatHost();
+      }
+      return;
+    }
+
+    content.classList.remove('hidden');
+    if (adviceHost) adviceHost.classList.add('hidden');
+
     let activeQaDraftFocus = null;
     if (document.activeElement && document.activeElement.dataset?.qaDraftKey) {
       const el = document.activeElement;
@@ -9888,6 +9904,9 @@
     if (view === 'partners' && !canAccessPartnerSpace()) {
       showToast('Partner Sanctuary is restricted to mutually linked partners and Admin');
       return;
+    }
+    if (view !== 'advice' && appState.adviceChatExpanded) {
+      setAdviceChatExpanded(false);
     }
     appState.currentView = view;
     closeMobileSidebar();
@@ -10093,6 +10112,9 @@
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (appState.adviceChatExpanded) {
+          setAdviceChatExpanded(false);
+        }
         if (appState.partnerAriaExpanded) {
           appState.partnerAriaExpanded = false;
           renderApp();
@@ -10101,12 +10123,39 @@
       }
     });
 
+    // Delegated clicks inside persistent AI Advice Chat host
+    const adviceHost = document.getElementById('advice-chat-host');
+    if (adviceHost) {
+      adviceHost.addEventListener('click', (e) => {
+        const target = e.target.closest('button');
+        if (!target) return;
+
+        if (target.hasAttribute('data-advice-reload')) {
+          const frame = document.getElementById('advice-chat-iframe');
+          const loading = document.getElementById('advice-embed-loading');
+          if (frame) {
+            if (loading) loading.classList.remove('is-hidden');
+            frame.setAttribute('src', ADVICE_RESOURCE_URL);
+            showToast('Reloading AI Advice Chat…');
+          }
+          return;
+        }
+
+        if (target.hasAttribute('data-advice-toggle-expand')) {
+          setAdviceChatExpanded(!appState.adviceChatExpanded);
+          return;
+        }
+      });
+    }
+
     // Delegated clicks inside main content
     const content = document.getElementById('app-content');
 
     content.addEventListener('click', (e) => {
       const target = e.target.closest('button, [data-select-member], [data-open-media]');
       if (!target) return;
+
+      if (target.hasAttribute('data-open-advice-chat')) return switchView('advice');
 
       if (target.dataset.gotoView) return switchView(target.dataset.gotoView);
 

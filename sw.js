@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hearthscale-pwa-v1';
+const CACHE_NAME = 'hearthscale-pwa-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
