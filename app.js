@@ -6660,96 +6660,1137 @@
     );
   }
 
-  function openFinanceModal(defaultMemberId = null, defaultType = 'income') {
-    if (appState.data.members.length === 0) return showToast('Add a family member first');
-    const me = currentMemberId();
-    const chosenId = isAdmin()
-      ? (defaultMemberId || (appState.focusMemberId !== 'all' ? appState.focusMemberId : appState.data.members[0].id))
-      : me;
-    if (!guardMemberEdit(chosenId)) return;
+  /* =========================
+     Budget Planner Modals (Parents & Kids)
+     ========================= */
+
+  function parentEarnerOptionsHtml(selectedId = 'shared') {
+    const adults = getAdultMembers();
+    const opts = [`<option value="shared" ${selectedId === 'shared' ? 'selected' : ''}>Shared Household</option>`];
+    for (const m of adults) {
+      opts.push(`<option value="${esc(m.id)}" ${selectedId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`);
+    }
+    return opts.join('');
+  }
+
+  function openParentIncomeModal(existing = null) {
+    if (!guardParentBudget('adding or editing household income')) return;
+    const cur = appState.data.currency || '$';
+    const isEdit = Boolean(existing);
+    const defaultMember = existing?.memberId || (currentMemberId() && !isChildMember(currentMember()) ? currentMemberId() : 'shared');
+    const freq = existing?.frequency || 'monthly';
 
     openModal(
-      isAdmin() ? 'Add Income or Resource Entry (Monthly)' : 'Add My Income or Resource Entry (Monthly)',
+      isEdit ? 'Edit Monthly Income Source' : `Add Income — ${fmtMonthLabel(appState.budgetMonth)}`,
       `
-        <form id="fin-form" class="form-grid">
+        <form id="p-inc-form" class="form-grid">
+          <div class="field">
+            <label for="pi-title">Income Source</label>
+            <input id="pi-title" class="input" required value="${esc(existing?.title || '')}" placeholder="e.g., Paycheck, Side Work, Child Tax Credit, Bonus" />
+          </div>
           <div class="form-row-2">
             <div class="field">
-              <label for="fif-member">Family Member</label>
-              ${isAdmin()
-                ? `<select id="fif-member" class="select-input">${memberOptionsHtml(chosenId)}</select>`
-                : `<input class="input" value="${esc(getMemberName(me))} (Your Profile)" disabled /><input id="fif-member" type="hidden" value="${esc(me)}" />`
-              }
+              <label for="pi-member">Earner / Account</label>
+              <select id="pi-member" class="select-input">${parentEarnerOptionsHtml(defaultMember)}</select>
             </div>
             <div class="field">
-              <label for="fif-type">Entry Type</label>
-              <select id="fif-type" class="select-input">
-                <option value="income" ${defaultType === 'income' ? 'selected' : ''}>Income Brought In</option>
-                <option value="resource" ${defaultType === 'resource' ? 'selected' : ''}>Resource Used / Cost</option>
+              <label for="pi-freq">Pay Frequency</label>
+              <select id="pi-freq" class="select-input">
+                <option value="monthly" ${freq === 'monthly' ? 'selected' : ''}>Monthly (Exact for month)</option>
+                <option value="biweekly" ${freq === 'biweekly' ? 'selected' : ''}>Bi-Weekly (Every 2 weeks)</option>
+                <option value="weekly" ${freq === 'weekly' ? 'selected' : ''}>Weekly</option>
+                <option value="onetime" ${freq === 'onetime' ? 'selected' : ''}>One-Time This Month</option>
               </select>
             </div>
           </div>
           <div class="form-row-2">
             <div class="field">
-              <label for="fif-cat">Category</label>
-              <select id="fif-cat" class="select-input"></select>
+              <label for="pi-amount" id="pi-amount-label">Amount per Pay (${esc(cur)})</label>
+              <input id="pi-amount" type="number" min="0" step="0.01" class="input" required value="${existing ? roundMoney(existing.amount) : ''}" placeholder="e.g., 2400" />
             </div>
             <div class="field">
-              <label for="fif-amount">Monthly Amount (${esc(appState.data.currency)})</label>
-              <input id="fif-amount" type="number" min="0" step="1" class="input" required placeholder="e.g., 450" />
+              <label for="pi-monthly-preview">Monthly Budget Credit</label>
+              <input id="pi-monthly-preview" class="input tabular" disabled value="${existing ? fmtMoney(existing.monthlyAmount ?? existing.amount) : fmtMoney(0)}" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pi-date">Pay Date</label>
+              <input id="pi-date" type="date" class="input" value="${esc(existing?.date || localTodayIso())}" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <label class="toggle-label" style="padding:10px 0;">
+                <input id="pi-received" type="checkbox" ${existing ? (existing.received ? 'checked' : '') : 'checked'} />
+                <span>Already received this month</span>
+              </label>
             </div>
           </div>
           <div class="field">
-            <label for="fif-title">Description</label>
-            <input id="fif-title" class="input" required placeholder="e.g., Monthly net salary, Grocery share, Sports tuition" />
-          </div>
-          <div class="field">
-            <label for="fif-notes">Notes</label>
-            <input id="fif-notes" class="input" placeholder="Optional context" />
+            <label for="pi-notes">Notes (optional)</label>
+            <input id="pi-notes" class="input" value="${esc(existing?.notes || '')}" placeholder="e.g., Net take-home after taxes" />
           </div>
           <div class="form-actions">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" class="btn btn-primary">Save Entry</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Save Income'}</button>
           </div>
         </form>
       `,
       (body) => {
-        const typeSel = body.querySelector('#fif-type');
-        const catSel = body.querySelector('#fif-cat');
-        const incomeCats = ['Salary / Wages', 'Freelance / Side Work', 'Investments / Benefits', 'Allowance / Chores Earned', 'Other Income'];
-        const resourceCats = ['Housing Share', 'Groceries & Dining', 'Utilities & Internet', 'Education & Activities', 'Healthcare', 'Transport', 'Personal & Clothing', 'Other Resources'];
+        const freqEl = body.querySelector('#pi-freq');
+        const amtEl = body.querySelector('#pi-amount');
+        const previewEl = body.querySelector('#pi-monthly-preview');
+        const labelEl = body.querySelector('#pi-amount-label');
 
-        function syncCats() {
-          const list = typeSel.value === 'income' ? incomeCats : resourceCats;
-          catSel.innerHTML = list.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        function syncPreview() {
+          const f = freqEl.value;
+          const raw = Math.max(0, roundMoney(amtEl.value));
+          const monthly = toMonthlyEquivalent(raw, f);
+          labelEl.textContent = f === 'monthly'
+            ? `Monthly Take-Home (${cur})`
+            : f === 'biweekly'
+              ? `Each Bi-Weekly Paycheck (${cur})`
+              : f === 'weekly'
+                ? `Each Weekly Paycheck (${cur})`
+                : `One-Time Amount (${cur})`;
+          previewEl.value = fmtMoney(monthly);
         }
-        typeSel.addEventListener('change', syncCats);
-        syncCats();
+        freqEl.addEventListener('change', syncPreview);
+        amtEl.addEventListener('input', syncPreview);
+        syncPreview();
 
-        body.querySelector('#fin-form').addEventListener('submit', (e) => {
+        body.querySelector('#p-inc-form').addEventListener('submit', (e) => {
           e.preventDefault();
-          const targetId = isAdmin() ? body.querySelector('#fif-member').value : currentMemberId();
-          if (!guardMemberEdit(targetId)) return;
-          appState.data.financialItems.push({
-            id: uid('f'),
-            memberId: targetId,
-            type: typeSel.value,
-            category: catSel.value,
-            title: body.querySelector('#fif-title').value.trim(),
-            monthlyAmount: Number(body.querySelector('#fif-amount').value) || 0,
-            notes: body.querySelector('#fif-notes').value.trim(),
-          });
+          if (!guardParentBudget('saving household income')) return;
+          const mData = getParentMonthData(appState.budgetMonth, true);
+          const f = freqEl.value;
+          const rawAmt = Math.max(0, roundMoney(amtEl.value));
+          const monthlyAmt = toMonthlyEquivalent(rawAmt, f);
+          const entry = {
+            id: existing?.id || uid('inc'),
+            title: body.querySelector('#pi-title').value.trim(),
+            memberId: body.querySelector('#pi-member').value,
+            frequency: f,
+            amount: rawAmt,
+            monthlyAmount: monthlyAmt,
+            received: body.querySelector('#pi-received').checked,
+            date: body.querySelector('#pi-date').value || localTodayIso(),
+            notes: body.querySelector('#pi-notes').value.trim(),
+          };
+          if (isEdit) {
+            const idx = mData.incomes.findIndex((x) => x.id === existing.id);
+            if (idx >= 0) mData.incomes[idx] = entry;
+            else mData.incomes.push(entry);
+          } else {
+            mData.incomes.push(entry);
+          }
           persistState();
           closeModal();
           renderApp();
-          showToast('Financial scale updated');
+          showToast(isEdit ? 'Income updated' : 'Income added to parent budget');
         });
       }
     );
   }
 
+  function openParentCategoryModal(existing = null) {
+    if (!guardParentBudget('editing parent budget categories')) return;
+    const cur = appState.data.currency || '$';
+    const isEdit = Boolean(existing);
+    const mData = getParentMonthData(appState.budgetMonth, false);
+    const currentMonthLimit = existing
+      ? (mData && Object.prototype.hasOwnProperty.call(mData.categoryBudgets, existing.id)
+        ? mData.categoryBudgets[existing.id]
+        : existing.defaultMonthlyLimit)
+      : 0;
+
+    openModal(
+      isEdit ? 'Edit Budget Category' : 'Add Budget Category',
+      `
+        <form id="p-cat-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pc-name">Category Name</label>
+              <input id="pc-name" class="input" required value="${esc(existing?.name || '')}" placeholder="e.g., Childcare, Pet Care, Subscriptions" />
+            </div>
+            <div class="field">
+              <label for="pc-icon">Emoji Icon</label>
+              <input id="pc-icon" class="input" maxlength="4" value="${esc(existing?.icon || '📁')}" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pc-group">Budget Group (50/30/20)</label>
+              <select id="pc-group" class="select-input">
+                <option value="needs" ${(!existing || existing.group === 'needs') ? 'selected' : ''}>Needs (Essentials)</option>
+                <option value="wants" ${existing?.group === 'wants' ? 'selected' : ''}>Wants (Lifestyle &amp; Fun)</option>
+                <option value="savings" ${existing?.group === 'savings' ? 'selected' : ''}>Savings &amp; Debt Payoff</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pc-limit">Monthly Planned Limit (${esc(cur)})</label>
+              <input id="pc-limit" type="number" min="0" step="1" class="input" required value="${roundMoney(currentMonthLimit)}" />
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Category' : 'Add Category'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#p-cat-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardParentBudget('saving budget category')) return;
+          ensureBudgetSchema(appState.data);
+          const cats = appState.data.budgetPlanner.parent.categories;
+          const mObj = getParentMonthData(appState.budgetMonth, true);
+          const limit = Math.max(0, roundMoney(body.querySelector('#pc-limit').value));
+          const payload = {
+            id: existing?.id || uid('pc'),
+            name: body.querySelector('#pc-name').value.trim(),
+            icon: body.querySelector('#pc-icon').value.trim() || '📁',
+            group: body.querySelector('#pc-group').value,
+            defaultMonthlyLimit: limit,
+          };
+          if (isEdit) {
+            const idx = cats.findIndex((c) => c.id === existing.id);
+            if (idx >= 0) cats[idx] = payload;
+          } else {
+            cats.push(payload);
+          }
+          mObj.categoryBudgets[payload.id] = limit;
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Category updated' : 'Category added');
+        });
+      }
+    );
+  }
+
+  function openParentExpenseModal(defaultCatId = null, existing = null) {
+    if (!guardParentBudget('logging household expenses')) return;
+    ensureBudgetSchema(appState.data);
+    const cats = appState.data.budgetPlanner.parent.categories;
+    const cur = appState.data.currency || '$';
+    const isEdit = Boolean(existing);
+    const chosenCat = existing?.categoryId || defaultCatId || cats[0]?.id || '';
+    const defaultMember = existing?.memberId || (currentMemberId() && !isChildMember(currentMember()) ? currentMemberId() : 'shared');
+
+    openModal(
+      isEdit ? 'Edit Expense' : `Log Expense — ${fmtMonthLabel(appState.budgetMonth)}`,
+      `
+        <form id="p-exp-form" class="form-grid">
+          <div class="field">
+            <label for="pe-title">Description / Store</label>
+            <input id="pe-title" class="input" required value="${esc(existing?.title || '')}" placeholder="e.g., Trader Joe’s groceries, Gas station, Electric bill" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pe-cat">Category</label>
+              <select id="pe-cat" class="select-input">
+                ${cats.map((c) => `<option value="${esc(c.id)}" ${c.id === chosenCat ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="pe-amount">Amount (${esc(cur)})</label>
+              <input id="pe-amount" type="number" min="0.01" step="0.01" class="input" required value="${existing ? roundMoney(existing.amount) : ''}" placeholder="e.g., 84.50" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pe-member">Paid By</label>
+              <select id="pe-member" class="select-input">${parentEarnerOptionsHtml(defaultMember)}</select>
+            </div>
+            <div class="field">
+              <label for="pe-date">Date</label>
+              <input id="pe-date" type="date" class="input" value="${esc(existing?.date || localTodayIso())}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="pe-notes">Notes (optional)</label>
+            <input id="pe-notes" class="input" value="${esc(existing?.notes || '')}" placeholder="Optional receipt details" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Expense' : 'Log Expense'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#p-exp-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardParentBudget('saving household expense')) return;
+          const mData = getParentMonthData(appState.budgetMonth, true);
+          const entry = {
+            id: existing?.id || uid('exp'),
+            title: body.querySelector('#pe-title').value.trim(),
+            categoryId: body.querySelector('#pe-cat').value,
+            memberId: body.querySelector('#pe-member').value,
+            amount: Math.max(0, roundMoney(body.querySelector('#pe-amount').value)),
+            date: body.querySelector('#pe-date').value || localTodayIso(),
+            notes: body.querySelector('#pe-notes').value.trim(),
+          };
+          if (isEdit) {
+            const idx = mData.expenses.findIndex((x) => x.id === existing.id);
+            if (idx >= 0) mData.expenses[idx] = entry;
+            else mData.expenses.push(entry);
+          } else {
+            mData.expenses.unshift(entry);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Expense updated' : 'Expense logged');
+        });
+      }
+    );
+  }
+
+  function openParentBillModal(existing = null) {
+    if (!guardParentBudget('managing recurring bills')) return;
+    ensureBudgetSchema(appState.data);
+    const cats = appState.data.budgetPlanner.parent.categories;
+    const cur = appState.data.currency || '$';
+    const isEdit = Boolean(existing);
+    const chosenCat = existing?.categoryId || cats[0]?.id || '';
+
+    openModal(
+      isEdit ? 'Edit Monthly Bill' : `Add Bill — ${fmtMonthLabel(appState.budgetMonth)}`,
+      `
+        <form id="p-bill-form" class="form-grid">
+          <div class="field">
+            <label for="pb-title">Bill Name</label>
+            <input id="pb-title" class="input" required value="${esc(existing?.title || '')}" placeholder="e.g., Rent / Mortgage, Electric, Internet, Car Insurance" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pb-cat">Budget Category</label>
+              <select id="pb-cat" class="select-input">
+                ${cats.map((c) => `<option value="${esc(c.id)}" ${c.id === chosenCat ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="pb-amount">Amount (${esc(cur)})</label>
+              <input id="pb-amount" type="number" min="0" step="0.01" class="input" required value="${existing ? roundMoney(existing.amount) : ''}" placeholder="e.g., 145.00" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="pb-due">Due Day of Month (1–31)</label>
+              <input id="pb-due" type="number" min="1" max="31" class="input" value="${existing?.dueDay || 1}" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <label class="toggle-label" style="padding:10px 0;">
+                <input id="pb-autopay" type="checkbox" ${existing?.autopay ? 'checked' : ''} />
+                <span>Auto-pay enabled</span>
+              </label>
+            </div>
+          </div>
+          <label class="toggle-label">
+            <input id="pb-paid" type="checkbox" ${existing?.paid ? 'checked' : ''} />
+            <span>Mark as already paid for ${esc(fmtMonthLabel(appState.budgetMonth))}</span>
+          </label>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Bill' : 'Add Bill'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#p-bill-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardParentBudget('saving recurring bill')) return;
+          const mData = getParentMonthData(appState.budgetMonth, true);
+          const paid = body.querySelector('#pb-paid').checked;
+          const entry = {
+            id: existing?.id || uid('bill'),
+            title: body.querySelector('#pb-title').value.trim(),
+            categoryId: body.querySelector('#pb-cat').value,
+            amount: Math.max(0, roundMoney(body.querySelector('#pb-amount').value)),
+            dueDay: Math.max(1, Math.min(31, Number(body.querySelector('#pb-due').value) || 1)),
+            autopay: body.querySelector('#pb-autopay').checked,
+            paid,
+            paidDate: paid ? (existing?.paidDate || localTodayIso()) : null,
+          };
+          if (isEdit) {
+            const idx = mData.bills.findIndex((b) => b.id === existing.id);
+            if (idx >= 0) mData.bills[idx] = entry;
+            else mData.bills.push(entry);
+          } else {
+            mData.bills.push(entry);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Bill updated' : 'Bill added');
+        });
+      }
+    );
+  }
+
+  function openParentSavingsGoalModal(existing = null) {
+    if (!guardParentBudget('managing household savings goals')) return;
+    const cur = appState.data.currency || '$';
+    const isEdit = Boolean(existing);
+    const chosenIcon = existing?.icon || '🛡️';
+
+    openModal(
+      isEdit ? 'Edit Savings / Sinking Fund' : 'New Household Savings / Sinking Fund',
+      `
+        <form id="p-sav-form" class="form-grid">
+          <div class="field">
+            <label for="ps-title">Goal / Fund Name</label>
+            <input id="ps-title" class="input" required value="${esc(existing?.title || '')}" placeholder="e.g., Emergency Fund, Family Vacation, Car Repairs" />
+          </div>
+          <div class="field">
+            <label>Icon</label>
+            <div class="row" style="gap:6px;">
+              ${PARENT_SAVINGS_ICONS.map((ic) => `
+                <label style="cursor:pointer;">
+                  <input type="radio" name="ps-icon" value="${esc(ic)}" ${ic === chosenIcon ? 'checked' : ''} style="display:none;" />
+                  <span class="badge ${ic === chosenIcon ? 'badge-pine' : 'badge-neutral'} ps-icon-chip" data-icon-val="${esc(ic)}" style="font-size:1.15rem;padding:6px 10px;">${esc(ic)}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ps-target">Target Amount (${esc(cur)})</label>
+              <input id="ps-target" type="number" min="1" step="1" class="input" required value="${existing ? roundMoney(existing.targetAmount) : ''}" placeholder="e.g., 5000" />
+            </div>
+            <div class="field">
+              <label for="ps-current">Saved So Far (${esc(cur)})</label>
+              <input id="ps-current" type="number" min="0" step="0.01" class="input" value="${existing ? roundMoney(existing.currentAmount) : 0}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="ps-monthly">Monthly Savings Target (${esc(cur)})</label>
+            <input id="ps-monthly" type="number" min="0" step="1" class="input" value="${existing ? roundMoney(existing.monthlyTarget) : 0}" placeholder="e.g., 250" />
+          </div>
+          <div class="field">
+            <label for="ps-notes">Notes (optional)</label>
+            <input id="ps-notes" class="input" value="${esc(existing?.notes || '')}" placeholder="e.g., 3 months of essential bills" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Fund' : 'Create Fund'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelectorAll('.ps-icon-chip').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            body.querySelectorAll('.ps-icon-chip').forEach((c) => {
+              c.classList.remove('badge-pine');
+              c.classList.add('badge-neutral');
+            });
+            chip.classList.remove('badge-neutral');
+            chip.classList.add('badge-pine');
+          });
+        });
+
+        body.querySelector('#p-sav-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardParentBudget('saving household savings goal')) return;
+          ensureBudgetSchema(appState.data);
+          const list = appState.data.budgetPlanner.parent.savingsGoals;
+          const icon = body.querySelector('input[name="ps-icon"]:checked')?.value || '🛡️';
+          const entry = {
+            id: existing?.id || uid('psg'),
+            title: body.querySelector('#ps-title').value.trim(),
+            icon,
+            targetAmount: Math.max(1, roundMoney(body.querySelector('#ps-target').value)),
+            currentAmount: Math.max(0, roundMoney(body.querySelector('#ps-current').value)),
+            monthlyTarget: Math.max(0, roundMoney(body.querySelector('#ps-monthly').value)),
+            notes: body.querySelector('#ps-notes').value.trim(),
+          };
+          if (isEdit) {
+            const idx = list.findIndex((g) => g.id === existing.id);
+            if (idx >= 0) list[idx] = entry;
+          } else {
+            list.push(entry);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Savings fund updated' : 'Savings fund created');
+        });
+      }
+    );
+  }
+
+  function openParentSavingsContributionModal(goalId) {
+    if (!guardParentBudget('adding a savings contribution')) return;
+    ensureBudgetSchema(appState.data);
+    const goal = appState.data.budgetPlanner.parent.savingsGoals.find((g) => g.id === goalId);
+    if (!goal) return;
+    const cur = appState.data.currency || '$';
+    const remaining = Math.max(0, roundMoney(goal.targetAmount - goal.currentAmount));
+
+    openModal(
+      `Add Contribution — ${goal.title}`,
+      `
+        <form id="p-sav-contrib-form" class="form-grid">
+          <div class="budget-check-preview">
+            Current progress: <strong>${fmtMoney(goal.currentAmount)}</strong> of <strong>${fmtMoney(goal.targetAmount)}</strong> (${fmtMoney(remaining)} left to goal)
+          </div>
+          <div class="field">
+            <label for="psc-amount">Contribution Amount (${esc(cur)})</label>
+            <input id="psc-amount" type="number" min="0.01" step="0.01" class="input" required value="${goal.monthlyTarget > 0 ? roundMoney(goal.monthlyTarget) : ''}" placeholder="e.g., 200" />
+          </div>
+          <label class="toggle-label">
+            <input id="psc-log-exp" type="checkbox" checked />
+            <span>Also log as a ${esc(fmtMonthLabel(appState.budgetMonth))} Savings &amp; Debt outflow</span>
+          </label>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Add to Fund</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#p-sav-contrib-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardParentBudget('saving contribution')) return;
+          const amt = Math.max(0, roundMoney(body.querySelector('#psc-amount').value));
+          if (amt <= 0) return;
+          goal.currentAmount = roundMoney((Number(goal.currentAmount) || 0) + amt);
+          if (body.querySelector('#psc-log-exp').checked) {
+            const mData = getParentMonthData(appState.budgetMonth, true);
+            const savCat = appState.data.budgetPlanner.parent.categories.find((c) => c.group === 'savings')
+              || appState.data.budgetPlanner.parent.categories[0];
+            mData.expenses.unshift({
+              id: uid('exp'),
+              title: `Savings Transfer: ${goal.title}`,
+              categoryId: savCat?.id || 'pc_emergency',
+              memberId: currentMemberId() && !isChildMember(currentMember()) ? currentMemberId() : 'shared',
+              amount: amt,
+              date: localTodayIso(),
+              notes: 'Contribution to household savings fund',
+            });
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(`Added ${fmtMoney(amt)} to ${goal.title}`);
+        });
+      }
+    );
+  }
+
+  /* --- Kids Budget Planner Modals --- */
+
+  function openKidAllowanceModal(kidId) {
+    if (!canManageKidBudgetAllowance()) {
+      return showToast('Only Parents / Guardians or Admin can set a kid’s budget amount');
+    }
+    const kid = getMemberById(kidId);
+    if (!kid) return;
+    const kb = getKidBudget(kidId, true);
+    const cur = appState.data.currency || '$';
+
+    openModal(
+      `Set Budget Amount for ${kid.name}`,
+      `
+        <form id="k-allow-form" class="form-grid">
+          <div class="budget-check-preview">
+            Parents set the total dollar amount here. <strong>${esc(kid.name)}</strong> will then practice dividing it across <strong>Groceries</strong>, <strong>Personal Hygiene</strong>, <strong>Clothes</strong>, and <strong>Saving for Things I Want</strong>!
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="ka-amount">Budget Amount Given (${esc(cur)})</label>
+              <input id="ka-amount" type="number" min="0" step="1" class="input" required value="${roundMoney(kb.allowanceAmount)}" placeholder="e.g., 150" />
+            </div>
+            <div class="field">
+              <label for="ka-period">Budget Period</label>
+              <select id="ka-period" class="select-input">
+                <option value="monthly" ${kb.periodType === 'monthly' ? 'selected' : ''}>Monthly</option>
+                <option value="biweekly" ${kb.periodType === 'biweekly' ? 'selected' : ''}>Bi-Weekly (Every 2 Weeks)</option>
+                <option value="weekly" ${kb.periodType === 'weekly' ? 'selected' : ''}>Weekly</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="ka-note">Note / Guidance for ${esc(kid.name)}</label>
+            <textarea id="ka-note" class="textarea" placeholder="e.g., Covers your groceries/snacks, personal hygiene items, clothes, and saving up for things you want!">${esc(kb.parentNote || '')}</textarea>
+          </div>
+          <label class="toggle-label">
+            <input id="ka-autosplit" type="checkbox" ${kb.allowanceAmount === 0 ? 'checked' : ''} />
+            <span>Auto-suggest a starter budget split across Groceries, Hygiene, Clothes &amp; Savings</span>
+          </label>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Kid Budget</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#k-allow-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canManageKidBudgetAllowance()) return;
+          const nextAmt = Math.max(0, roundMoney(body.querySelector('#ka-amount').value));
+          kb.allowanceAmount = nextAmt;
+          kb.periodType = body.querySelector('#ka-period').value;
+          kb.parentNote = body.querySelector('#ka-note').value.trim();
+          if (body.querySelector('#ka-autosplit').checked && nextAmt > 0) {
+            applyKidSmartSplit(kidId, false);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(`Set ${kid.name}’s budget to ${fmtMoney(nextAmt)} (${getPeriodLabel(kb.periodType)})`);
+        });
+      }
+    );
+  }
+
+  function applyKidSmartSplit(kidId, persistAndRender = true) {
+    const kb = getKidBudget(kidId, true);
+    const total = Math.max(0, roundMoney(kb.allowanceAmount));
+    if (total <= 0) {
+      if (persistAndRender) showToast('Ask a parent to enter a budget amount first');
+      return;
+    }
+    // 30% Groceries, 15% Hygiene, 25% Clothes, 30% Saving for Things I Want (scales if custom buckets exist)
+    const defaultPctMap = {
+      kc_groceries: 30,
+      kc_hygiene: 15,
+      kc_clothes: 25,
+      kc_savings: 30,
+    };
+    const weights = kb.categories.map((c) => {
+      if (defaultPctMap[c.id]) return defaultPctMap[c.id];
+      if (c.kind === 'savings') return 25;
+      return 15;
+    });
+    const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+    let allocated = 0;
+    kb.categories.forEach((cat, idx) => {
+      if (idx === kb.categories.length - 1) {
+        cat.plannedAmount = Math.max(0, roundMoney(total - allocated));
+      } else {
+        const share = Math.round((total * (weights[idx] / wSum)));
+        cat.plannedAmount = share;
+        allocated = roundMoney(allocated + share);
+      }
+    });
+    if (persistAndRender) {
+      persistState();
+      renderApp();
+      showToast('Applied Smart Split! Feel free to customize each bucket.');
+    }
+  }
+
+  function openKidPlanAllModal(kidId) {
+    if (!guardKidBudgetEdit(kidId)) return;
+    const kid = getMemberById(kidId);
+    const kb = getKidBudget(kidId, true);
+    if (!kid || !kb) return;
+    const cur = appState.data.currency || '$';
+    const allowance = roundMoney(kb.allowanceAmount);
+
+    openModal(
+      `Plan ${kid.name}’s Budget Buckets`,
+      `
+        <form id="k-plan-all-form" class="form-grid">
+          <div id="kp-live-banner" class="budget-check-preview"></div>
+          <div class="stack" style="gap:10px;">
+            ${kb.categories.map((c) => `
+              <div class="row-between" style="padding:10px 12px;border:1px solid var(--border-light);border-radius:var(--radius-sm);background:#fcfbf8;">
+                <div>
+                  <div style="font-weight:700;">${esc(c.icon)} ${esc(c.name)}</div>
+                  <div style="font-size:0.76rem;color:var(--text-secondary);">${esc(c.description || (c.kind === 'savings' ? 'Savings bucket' : 'Spending bucket'))}</div>
+                </div>
+                <div class="row" style="gap:6px;">
+                  <span style="font-size:0.84rem;color:var(--text-muted);">${esc(cur)}</span>
+                  <input type="number" min="0" step="1" class="budget-inline-input kp-cat-input" data-cat-id="${esc(c.id)}" value="${roundMoney(c.plannedAmount)}" />
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="form-actions" style="justify-content:space-between;">
+            <button type="button" class="btn btn-secondary" id="kp-smart-btn">✨ Smart Split</button>
+            <div class="row">
+              <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Budget Plan</button>
+            </div>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const inputs = Array.from(body.querySelectorAll('.kp-cat-input'));
+        const banner = body.querySelector('#kp-live-banner');
+
+        function updateBanner() {
+          const sum = roundMoney(inputs.reduce((s, inp) => s + Math.max(0, roundMoney(inp.value)), 0));
+          const diff = roundMoney(allowance - sum);
+          if (diff < 0) {
+            banner.classList.add('is-over');
+            banner.innerHTML = `⚠️ Planned <strong>${fmtMoney(sum)}</strong> out of <strong>${fmtMoney(allowance)}</strong> — Over budget by <strong>${fmtMoney(Math.abs(diff))}</strong>! Lower a bucket to fit.`;
+          } else if (diff === 0 && allowance > 0) {
+            banner.classList.remove('is-over');
+            banner.innerHTML = `🎉 Perfect! Every dollar of your <strong>${fmtMoney(allowance)}</strong> budget has a job!`;
+          } else {
+            banner.classList.remove('is-over');
+            banner.innerHTML = `Planned <strong>${fmtMoney(sum)}</strong> of <strong>${fmtMoney(allowance)}</strong> · <strong>${fmtMoney(diff)}</strong> still unassigned.`;
+          }
+        }
+        inputs.forEach((inp) => inp.addEventListener('input', updateBanner));
+        updateBanner();
+
+        body.querySelector('#kp-smart-btn').addEventListener('click', () => {
+          if (allowance <= 0) return showToast('Ask a parent to set your budget amount first');
+          const defaultPctMap = { kc_groceries: 30, kc_hygiene: 15, kc_clothes: 25, kc_savings: 30 };
+          const weights = kb.categories.map((c) => defaultPctMap[c.id] || (c.kind === 'savings' ? 25 : 15));
+          const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+          let acc = 0;
+          inputs.forEach((inp, i) => {
+            if (i === inputs.length - 1) {
+              inp.value = Math.max(0, roundMoney(allowance - acc));
+            } else {
+              const v = Math.round(allowance * (weights[i] / wSum));
+              inp.value = v;
+              acc = roundMoney(acc + v);
+            }
+          });
+          updateBanner();
+        });
+
+        body.querySelector('#k-plan-all-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardKidBudgetEdit(kidId)) return;
+          for (const inp of inputs) {
+            const cat = kb.categories.find((c) => c.id === inp.dataset.catId);
+            if (cat) cat.plannedAmount = Math.max(0, roundMoney(inp.value));
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Budget plan saved!');
+        });
+      }
+    );
+  }
+
+  function openKidBucketModal(kidId, existingCat = null) {
+    if (!guardKidBudgetEdit(kidId)) return;
+    const kb = getKidBudget(kidId, true);
+    if (!kb) return;
+    const isEdit = Boolean(existingCat);
+    const cur = appState.data.currency || '$';
+
+    openModal(
+      isEdit ? 'Edit Budget Bucket' : 'Add Custom Budget Bucket',
+      `
+        <form id="k-cat-form" class="form-grid">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="kc-name">Bucket Name</label>
+              <input id="kc-name" class="input" required value="${esc(existingCat?.name || '')}" placeholder="e.g., School Lunches, Hobbies, Gifts" />
+            </div>
+            <div class="field">
+              <label for="kc-icon">Emoji Icon</label>
+              <input id="kc-icon" class="input" maxlength="4" value="${esc(existingCat?.icon || '⭐')}" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="kc-kind">Bucket Type</label>
+              <select id="kc-kind" class="select-input" ${existingCat?.kind === 'savings' ? 'disabled' : ''}>
+                <option value="need" ${(!existingCat || existingCat.kind === 'need') ? 'selected' : ''}>Need / Essential</option>
+                <option value="want" ${existingCat?.kind === 'want' ? 'selected' : ''}>Want / Fun &amp; Extras</option>
+                ${existingCat?.kind === 'savings' ? `<option value="savings" selected>Saving for Things I Want</option>` : ''}
+              </select>
+            </div>
+            <div class="field">
+              <label for="kc-plan">Planned Amount (${esc(cur)})</label>
+              <input id="kc-plan" type="number" min="0" step="1" class="input" value="${existingCat ? roundMoney(existingCat.plannedAmount) : 0}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="kc-desc">What goes in this bucket?</label>
+            <input id="kc-desc" class="input" value="${esc(existingCat?.description || '')}" placeholder="e.g., Snacks with friends, art supplies, etc." />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Bucket' : 'Add Bucket'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#k-cat-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardKidBudgetEdit(kidId)) return;
+          const payload = {
+            id: existingCat?.id || uid('kc'),
+            name: body.querySelector('#kc-name').value.trim(),
+            icon: body.querySelector('#kc-icon').value.trim() || '⭐',
+            kind: existingCat?.kind === 'savings' ? 'savings' : body.querySelector('#kc-kind').value,
+            description: body.querySelector('#kc-desc').value.trim(),
+            plannedAmount: Math.max(0, roundMoney(body.querySelector('#kc-plan').value)),
+          };
+          if (isEdit) {
+            const idx = kb.categories.findIndex((c) => c.id === existingCat.id);
+            if (idx >= 0) kb.categories[idx] = payload;
+          } else {
+            // Insert before savings bucket so Savings stays nicely grouped
+            const savIdx = kb.categories.findIndex((c) => c.kind === 'savings');
+            if (savIdx >= 0) kb.categories.splice(savIdx, 0, payload);
+            else kb.categories.push(payload);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Bucket updated' : 'Bucket added');
+        });
+      }
+    );
+  }
+
+  function openKidPurchaseModal(kidId, defaultCatId = null, existingPurchase = null) {
+    if (!guardKidBudgetEdit(kidId)) return;
+    const kid = getMemberById(kidId);
+    const ks = computeKidBudgetSummary(kidId);
+    if (!kid || !ks) return;
+    const spendBuckets = ks.categoryRows.filter((c) => c.kind !== 'savings');
+    if (spendBuckets.length === 0) return showToast('Add a spending bucket first');
+    const cur = appState.data.currency || '$';
+    const isEdit = Boolean(existingPurchase);
+    const chosenCatId = existingPurchase?.categoryId || defaultCatId || spendBuckets[0].id;
+
+    openModal(
+      isEdit ? `Edit Purchase — ${kid.name}` : `Log a Purchase — ${kid.name}`,
+      `
+        <form id="k-buy-form" class="form-grid">
+          <div class="field">
+            <label for="kbu-title">What did you buy?</label>
+            <input id="kbu-title" class="input" required value="${esc(existingPurchase?.title || '')}" placeholder="e.g., Shampoo & face wash, Fruit & snacks, Hoodie" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="kbu-cat">Which Budget Bucket?</label>
+              <select id="kbu-cat" class="select-input">
+                ${spendBuckets.map((c) => `<option value="${esc(c.id)}" ${c.id === chosenCatId ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)} (${fmtMoney(c.remaining)} left)</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="kbu-amount">Cost (${esc(cur)})</label>
+              <input id="kbu-amount" type="number" min="0.01" step="0.01" class="input" required value="${existingPurchase ? roundMoney(existingPurchase.amount) : ''}" placeholder="e.g., 14.50" />
+            </div>
+          </div>
+          <div id="kbu-check-box" class="budget-check-preview"></div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="kbu-nw">Was this a Need or a Want?</label>
+              <select id="kbu-nw" class="select-input">
+                <option value="need" ${(!existingPurchase || existingPurchase.needOrWant === 'need') ? 'selected' : ''}>✅ Need (Essential / Everyday)</option>
+                <option value="want" ${existingPurchase?.needOrWant === 'want' ? 'selected' : ''}>✨ Want (Nice to have / Treat)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="kbu-date">Date</label>
+              <input id="kbu-date" type="date" class="input" value="${esc(existingPurchase?.date || localTodayIso())}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="kbu-notes">Quick Reflection (optional)</label>
+            <input id="kbu-notes" class="input" value="${esc(existingPurchase?.reflection || '')}" placeholder="e.g., Found it on sale! / Glad I budgeted for this" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Purchase' : 'Log Purchase'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const catSel = body.querySelector('#kbu-cat');
+        const amtInp = body.querySelector('#kbu-amount');
+        const checkBox = body.querySelector('#kbu-check-box');
+
+        function updateCheck() {
+          const cat = spendBuckets.find((c) => c.id === catSel.value);
+          const cost = Math.max(0, roundMoney(amtInp.value));
+          if (!cat) return;
+          const prevOwn = (isEdit && existingPurchase.categoryId === cat.id) ? roundMoney(existingPurchase.amount) : 0;
+          const availBefore = roundMoney(cat.remaining + prevOwn);
+          const after = roundMoney(availBefore - cost);
+          if (after < 0) {
+            checkBox.classList.add('is-over');
+            checkBox.innerHTML = `⚠️ <strong>Before You Buy Check:</strong> ${esc(cat.icon)} ${esc(cat.name)} has <strong>${fmtMoney(availBefore)}</strong> left. This purchase puts the bucket over by <strong>${fmtMoney(Math.abs(after))}</strong>!`;
+          } else {
+            checkBox.classList.remove('is-over');
+            checkBox.innerHTML = `💡 <strong>Before You Buy Check:</strong> ${esc(cat.icon)} ${esc(cat.name)} has <strong>${fmtMoney(availBefore)}</strong> left → After this purchase: <strong>${fmtMoney(after)}</strong> remaining.`;
+          }
+        }
+        catSel.addEventListener('change', updateCheck);
+        amtInp.addEventListener('input', updateCheck);
+        updateCheck();
+
+        body.querySelector('#k-buy-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardKidBudgetEdit(kidId)) return;
+          const kb = getKidBudget(kidId, true);
+          const entry = {
+            id: existingPurchase?.id || uid('kpur'),
+            title: body.querySelector('#kbu-title').value.trim(),
+            categoryId: catSel.value,
+            amount: Math.max(0, roundMoney(amtInp.value)),
+            needOrWant: body.querySelector('#kbu-nw').value === 'want' ? 'want' : 'need',
+            date: body.querySelector('#kbu-date').value || localTodayIso(),
+            reflection: body.querySelector('#kbu-notes').value.trim(),
+          };
+          if (isEdit) {
+            const idx = kb.purchases.findIndex((p) => p.id === existingPurchase.id);
+            if (idx >= 0) kb.purchases[idx] = entry;
+          } else {
+            kb.purchases.unshift(entry);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Purchase updated' : 'Purchase logged in budget');
+        });
+      }
+    );
+  }
+
+  function openKidWishGoalModal(kidId, existingGoal = null) {
+    if (!guardKidBudgetEdit(kidId)) return;
+    const kid = getMemberById(kidId);
+    const kb = getKidBudget(kidId, true);
+    if (!kid || !kb) return;
+    const cur = appState.data.currency || '$';
+    const isEdit = Boolean(existingGoal);
+    const chosenIcon = existingGoal?.icon || '🎧';
+
+    openModal(
+      isEdit ? 'Edit Wish Goal' : `Add Something ${kid.name} Wants to Save For`,
+      `
+        <form id="k-wish-form" class="form-grid">
+          <div class="field">
+            <label for="kw-title">What are you saving up for?</label>
+            <input id="kw-title" class="input" required value="${esc(existingGoal?.title || '')}" placeholder="e.g., Wireless Headphones, New Sneakers, Art Kit, Video Game" />
+          </div>
+          <div class="field">
+            <label>Pick an Icon</label>
+            <div class="row" style="gap:6px;">
+              ${KID_WISH_ICONS.map((ic) => `
+                <label style="cursor:pointer;">
+                  <input type="radio" name="kw-icon" value="${esc(ic)}" ${ic === chosenIcon ? 'checked' : ''} style="display:none;" />
+                  <span class="badge ${ic === chosenIcon ? 'badge-pine' : 'badge-neutral'} kw-icon-chip" style="font-size:1.15rem;padding:6px 10px;">${esc(ic)}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="kw-target">Price / Target Amount (${esc(cur)})</label>
+              <input id="kw-target" type="number" min="1" step="0.01" class="input" required value="${existingGoal ? roundMoney(existingGoal.targetAmount) : ''}" placeholder="e.g., 65" />
+            </div>
+            <div class="field">
+              <label for="kw-saved">Already Saved (${esc(cur)})</label>
+              <input id="kw-saved" type="number" min="0" step="0.01" class="input" value="${existingGoal ? roundMoney(existingGoal.savedAmount) : 0}" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="kw-notes">Why do you want this? (optional)</label>
+            <input id="kw-notes" class="input" value="${esc(existingGoal?.notes || '')}" placeholder="e.g., For listening to music & drawing" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Save Goal' : 'Add Wish Goal'}</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelectorAll('.kw-icon-chip').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            body.querySelectorAll('.kw-icon-chip').forEach((c) => {
+              c.classList.remove('badge-pine');
+              c.classList.add('badge-neutral');
+            });
+            chip.classList.remove('badge-neutral');
+            chip.classList.add('badge-pine');
+          });
+        });
+
+        body.querySelector('#k-wish-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardKidBudgetEdit(kidId)) return;
+          const icon = body.querySelector('input[name="kw-icon"]:checked')?.value || '✨';
+          const entry = {
+            id: existingGoal?.id || uid('kwish'),
+            title: body.querySelector('#kw-title').value.trim(),
+            icon,
+            targetAmount: Math.max(1, roundMoney(body.querySelector('#kw-target').value)),
+            savedAmount: Math.max(0, roundMoney(body.querySelector('#kw-saved').value)),
+            notes: body.querySelector('#kw-notes').value.trim(),
+            purchased: Boolean(existingGoal?.purchased),
+            purchasedAt: existingGoal?.purchasedAt || null,
+          };
+          if (isEdit) {
+            const idx = kb.savingsGoals.findIndex((g) => g.id === existingGoal.id);
+            if (idx >= 0) kb.savingsGoals[idx] = entry;
+          } else {
+            kb.savingsGoals.unshift(entry);
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Wish goal updated' : 'Added to Saving for Things I Want!');
+        });
+      }
+    );
+  }
+
+  function openKidSaveTransferModal(kidId, defaultGoalId = null) {
+    if (!guardKidBudgetEdit(kidId)) return;
+    const ks = computeKidBudgetSummary(kidId);
+    const activeGoals = ks.kb.savingsGoals.filter((g) => !g.purchased);
+    if (activeGoals.length === 0) {
+      showToast('Add a wish goal first to put your savings toward it!');
+      return openKidWishGoalModal(kidId);
+    }
+    const cur = appState.data.currency || '$';
+    const avail = ks.availableSavingsToAssign;
+    const chosenGoalId = defaultGoalId || activeGoals[0].id;
+
+    openModal(
+      'Put Money Into a Wish Goal',
+      `
+        <form id="k-save-tr-form" class="form-grid">
+          <div class="budget-check-preview ${avail <= 0 ? 'is-over' : ''}">
+            ${avail > 0
+              ? `🐷 You have <strong>${fmtMoney(avail)}</strong> available in your <strong>Saving for Things I Want</strong> bucket right now.`
+              : `⚠️ Your <strong>Saving for Things I Want</strong> bucket currently has <strong>${fmtMoney(0)}</strong> unassigned. Increase your Savings bucket plan first (or enter an extra amount saved).`
+            }
+          </div>
+          <div class="field">
+            <label for="kst-goal">Which Wish Goal?</label>
+            <select id="kst-goal" class="select-input">
+              ${activeGoals.map((g) => {
+                const need = Math.max(0, roundMoney(g.targetAmount - g.savedAmount));
+                return `<option value="${esc(g.id)}" ${g.id === chosenGoalId ? 'selected' : ''}>${esc(g.icon)} ${esc(g.title)} (${fmtMoney(g.savedAmount)} / ${fmtMoney(g.targetAmount)} · ${fmtMoney(need)} to go)</option>`;
+              }).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="kst-amount">Amount to Save (${esc(cur)})</label>
+            <input id="kst-amount" type="number" min="0.01" step="0.01" class="input" required value="${avail > 0 ? roundMoney(Math.min(avail, Math.max(1, roundMoney((activeGoals.find((g) => g.id === chosenGoalId)?.targetAmount || avail) - (activeGoals.find((g) => g.id === chosenGoalId)?.savedAmount || 0))))) : ''}" placeholder="e.g., 20" />
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">🐷 Move Into Wish Goal</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#k-save-tr-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!guardKidBudgetEdit(kidId)) return;
+          const goalId = body.querySelector('#kst-goal').value;
+          const amt = Math.max(0, roundMoney(body.querySelector('#kst-amount').value));
+          const goal = ks.kb.savingsGoals.find((g) => g.id === goalId);
+          if (!goal || amt <= 0) return;
+          goal.savedAmount = roundMoney((Number(goal.savedAmount) || 0) + amt);
+          ks.kb.savingsTransfers.push({
+            id: uid('ktr'),
+            goalId: goal.id,
+            amount: amt,
+            date: localTodayIso(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          if (goal.savedAmount >= goal.targetAmount) {
+            showToast(`🎉 You reached your savings goal for ${goal.title}!`);
+          } else {
+            showToast(`🐷 Saved ${fmtMoney(amt)} toward ${goal.title}!`);
+          }
+        });
+      }
+    );
+  }
+
+  function openKidNewPeriodModal(kidId) {
+    if (!canManageKidBudgetAllowance()) {
+      return showToast('Only Parents / Guardians or Admin can start a new kid budget period');
+    }
+    const kid = getMemberById(kidId);
+    const ks = computeKidBudgetSummary(kidId);
+    if (!kid || !ks) return;
+    const leftover = Math.max(0, roundMoney(ks.cashRemaining));
+
+    openModal(
+      `Start New Budget Period — ${kid.name}`,
+      `
+        <form id="k-new-period-form" class="form-grid">
+          <div class="budget-check-preview">
+            <strong>Current Period Recap:</strong><br />
+            Budget Given: <strong>${fmtMoney(ks.allowance)}</strong> · Spent: <strong>${fmtMoney(ks.totalSpent)}</strong> · Moved to Wish Goals: <strong>${fmtMoney(ks.movedToGoalsThisPeriod)}</strong> · Unspent Leftover: <strong>${fmtMoney(leftover)}</strong>
+          </div>
+          <label class="toggle-label">
+            <input id="knp-rollover" type="checkbox" ${leftover > 0 ? 'checked' : ''} />
+            <span>Roll over <strong>${fmtMoney(leftover)}</strong> unspent money into ${esc(kid.name)}’s Savings Jar for the next period</span>
+          </label>
+          <p style="margin:0;font-size:0.82rem;color:var(--text-secondary);">
+            Starting a new period saves a summary snapshot to History, resets this period’s purchase log to $0, and keeps ${esc(kid.name)}’s budget amount, bucket plan, and wish goal progress intact.
+          </p>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">↻ Start Fresh Period</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#k-new-period-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canManageKidBudgetAllowance()) return;
+          const kb = getKidBudget(kidId, true);
+          const roll = body.querySelector('#knp-rollover').checked;
+          kb.periodHistory.unshift({
+            id: uid('kph'),
+            startedAt: kb.periodStartedAt || localTodayIso(),
+            endedAt: localTodayIso(),
+            periodType: kb.periodType,
+            allowanceAmount: ks.allowance,
+            totalSpent: ks.totalSpent,
+            totalSavedToGoals: ks.movedToGoalsThisPeriod,
+            rolledOver: roll ? leftover : 0,
+          });
+          kb.rolloverSavings = roll ? leftover : 0;
+          kb.purchases = [];
+          kb.savingsTransfers = [];
+          kb.periodStartedAt = localTodayIso();
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(`Started a new budget period for ${kid.name}${roll && leftover > 0 ? ` (${fmtMoney(leftover)} rolled into savings!)` : ''}`);
+        });
+      }
+    );
+  }
+
+  function openFinanceModal(defaultMemberId = null, defaultType = 'expense') {
+    if (isChildMember(currentMember())) {
+      return openKidPurchaseModal(currentMemberId());
+    }
+    if (defaultMemberId && isChildMember(getMemberById(defaultMemberId))) {
+      return openKidPurchaseModal(defaultMemberId);
+    }
+    if (defaultType === 'income') return openParentIncomeModal();
+    return openParentExpenseModal();
+  }
+
   function openQuickLogModal() {
     const ownSuffix = isAdmin() ? '' : ' (My Profile)';
     const hasPartnerAccess = canAccessPartnerSpace();
+    const isParent = isParentSession();
+    const kids = getChildMembers();
+    const me = currentMember();
+    const isKid = isChildMember(me);
+
     openModal(
       isAdmin() ? 'Quick Log Action' : `Quick Log — ${getMemberName(currentMemberId())}`,
       `
@@ -6759,7 +7800,14 @@
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="chore">🧹 ${isAdmin() ? 'Assign Chore / Work' : 'Add My Task / Chore'}</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="need">🌱 Add Personal Need${ownSuffix}</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="goal">🎯 Add Goal / Achievement${ownSuffix}</button>
-          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="finance">💰 Log Income / Resource${ownSuffix}</button>
+          ${isParent ? `
+            <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="parent-expense">🧾 Log Parent Budget Expense</button>
+            <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="parent-income">💵 Add Parent Budget Income</button>
+            ${kids.length > 0 ? `<button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="kid-purchase">🎒 Log Kid Budget Purchase</button>` : ''}
+          ` : isKid ? `
+            <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="kid-purchase">🎒 Log My Budget Purchase</button>
+            <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="kid-save">🐷 Save Toward Something I Want</button>
+          ` : ''}
           ${hasPartnerAccess ? `
             <button class="btn btn-rose" style="justify-content:flex-start;padding:14px;grid-column:1 / -1;" data-quick="partner-moment">💞 Log Private Partner Intimacy &amp; Connection (Knot &amp; Weave)</button>
           ` : ''}
@@ -6776,7 +7824,16 @@
           else if (act === 'chore') openChoreModal();
           else if (act === 'need') openNeedModal();
           else if (act === 'goal') openGoalModal();
-          else if (act === 'finance') openFinanceModal();
+          else if (act === 'parent-expense') openParentExpenseModal();
+          else if (act === 'parent-income') openParentIncomeModal();
+          else if (act === 'kid-purchase') {
+            const targetKid = isKid ? currentMemberId() : (appState.budgetSelectedKidId || kids[0]?.id);
+            if (targetKid) openKidPurchaseModal(targetKid);
+          }
+          else if (act === 'kid-save') {
+            const targetKid = isKid ? currentMemberId() : (appState.budgetSelectedKidId || kids[0]?.id);
+            if (targetKid) openKidSaveTransferModal(targetKid);
+          }
           else if (act === 'partner-moment') {
             const pairs = getAccessiblePartnerPairs();
             const targetKey = (appState.selectedPartnerPairKey && canAccessPairKey(appState.selectedPartnerPairKey))
