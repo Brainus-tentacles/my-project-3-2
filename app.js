@@ -81,6 +81,8 @@
     memberTab: 'profile',
     partnerTab: 'moments',
     partnerAriaExpanded: false,
+    adviceChatMounted: false,
+    adviceChatExpanded: false,
     partnerVaultFilter: 'all', // 'all' | 'for-partner' | 'together-videos' | 'photo-shoots'
     partnerNotesFilter: 'all', // 'all' | 'available-tokens' | 'redeemed-tokens' | 'notes-only'
     selectedPartnerPairKey: null,
@@ -2518,6 +2520,7 @@
   function signOut() {
     closeModal();
     closeMobileSidebar();
+    unmountAdviceChatHost();
     saveSession(null);
     appState.authMode = 'pick';
     appState.authTarget = null;
@@ -7179,19 +7182,28 @@
               <span class="badge badge-ochre">Reference Tool Only · Not Therapy</span>
             </div>
             <p class="card-subtitle" style="margin-top:5px;">
-              Looking for ideas, reflection prompts, or perspective on <strong>personal or family matters</strong>? Visit
-              <a href="${ADVICE_RESOURCE_URL}" target="_blank" rel="noopener noreferrer" class="advice-inline-link">freeainotatherapist.com</a>
-              for AI-guided guidance you can use as a starting point.
+              Looking for ideas, reflection prompts, or perspective on <strong>personal or family matters</strong>? Chat with
+              <button type="button" class="advice-inline-link advice-inline-btn" data-open-advice-chat>freeainotatherapist.com</button>
+              directly inside HearthScale without leaving the app.
             </p>
           </div>
-          <a
-            href="${ADVICE_RESOURCE_URL}"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn ${sanctuary ? 'btn-rose' : 'btn-primary'} advice-cta-btn"
-          >
-            Open Advice Tool ↗
-          </a>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <button
+              type="button"
+              class="btn ${sanctuary ? 'btn-rose' : 'btn-primary'} advice-cta-btn"
+              data-open-advice-chat
+            >
+              💬 Chat in App
+            </button>
+            <a
+              href="${ADVICE_RESOURCE_URL}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-secondary advice-cta-btn"
+            >
+              Browser ↗
+            </a>
+          </div>
         </div>
 
         <div class="advice-advisory-box" role="note" aria-label="Important Advisory">
@@ -7199,7 +7211,7 @@
           <div class="advice-advisory-body">
             <div class="advice-advisory-title">Important Advisory — For Reference Only (Not a Real Therapist)</div>
             <p class="advice-advisory-text">
-              This external link is provided <strong>strictly for reference</strong> and is <strong>only a supportive tool</strong> to help think through personal and family matters.
+              This embedded tool is provided <strong>strictly for reference</strong> and is <strong>only a supportive tool</strong> to help think through personal and family matters.
               It is <strong>not</strong> a licensed therapist, counselor, or medical service and must <strong>never replace a real therapist</strong> or qualified professional when real therapeutic or clinical help is needed.
               If you or a family member are facing serious emotional distress, trauma, or a mental health emergency, please reach out to a licensed therapist or qualified professional (or call/text <strong>988</strong> in the US &amp; Canada for immediate crisis support).
             </p>
@@ -7207,6 +7219,92 @@
         </div>
       </section>
     `;
+  }
+
+  function setAdviceChatExpanded(expanded) {
+    appState.adviceChatExpanded = Boolean(expanded);
+    const card = document.getElementById('advice-embed-card');
+    if (card) {
+      card.classList.toggle('is-expanded', appState.adviceChatExpanded);
+      const btn = card.querySelector('[data-advice-toggle-expand]');
+      if (btn) {
+        btn.textContent = appState.adviceChatExpanded ? '✕ Exit Full Screen' : '⛶ Full Screen';
+      }
+    }
+  }
+
+  function mountAdviceChatHost() {
+    const host = document.getElementById('advice-chat-host');
+    if (!host || appState.adviceChatMounted) return;
+    host.innerHTML = `
+      <section class="card advice-embed-card ${appState.adviceChatExpanded ? 'is-expanded' : ''}" id="advice-embed-card" aria-label="Embedded Free AI (not a) Therapist Chat">
+        <div class="advice-embed-toolbar">
+          <div style="min-width:0;flex:1;">
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <h3 class="card-title" style="margin:0;">🧭 Free AI (not a) Therapist</h3>
+              <span class="badge badge-ochre">Reference Tool Only · Not Therapy</span>
+            </div>
+            <p class="card-subtitle" style="margin-top:3px;">
+              Chat directly inside HearthScale — your conversation stays open while you switch tabs. If sign-in pop-ups or cookies are restricted in the frame, use <strong>Open in Browser</strong>.
+            </p>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" data-advice-reload title="Reload chat">↻ Reload</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-advice-toggle-expand>${appState.adviceChatExpanded ? '✕ Exit Full Screen' : '⛶ Full Screen'}</button>
+            <a href="${ADVICE_RESOURCE_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary advice-cta-btn">Open in Browser ↗</a>
+          </div>
+        </div>
+        <div class="advice-embed-frame-wrap">
+          <div id="advice-embed-loading" class="advice-embed-loading" role="status" aria-live="polite">
+            <div class="advice-embed-spinner" aria-hidden="true"></div>
+            <div>Loading Free AI (not a) Therapist…</div>
+          </div>
+          <iframe
+            id="advice-chat-iframe"
+            class="advice-embed-iframe"
+            src="${ADVICE_RESOURCE_URL}"
+            title="Free AI (not a) Therapist — Personal and Family Advice Chat"
+            allow="clipboard-read; clipboard-write; microphone; fullscreen"
+            referrerpolicy="no-referrer-when-downgrade"
+          ></iframe>
+        </div>
+        <div class="advice-embed-footer-note" role="note">
+          <span>⚠️ <strong>Reference tool only — not a licensed therapist.</strong> Never replaces qualified professional care.</span>
+          <span>Need immediate crisis support? Call or text <strong>988</strong> (US &amp; Canada).</span>
+        </div>
+      </section>
+
+      <div class="advice-advisory-box" role="note" aria-label="Important Advisory">
+        <div class="advice-advisory-icon" aria-hidden="true">⚠️</div>
+        <div class="advice-advisory-body">
+          <div class="advice-advisory-title">Important Advisory — For Reference Only (Not a Real Therapist)</div>
+          <p class="advice-advisory-text">
+            This embedded chat is provided <strong>strictly for reference</strong> and is <strong>only a supportive tool</strong> to help think through personal and family matters.
+            It is <strong>not</strong> a licensed therapist, counselor, or medical service and must <strong>never replace a real therapist</strong> or qualified professional when real therapeutic or clinical help is needed.
+            If you or a family member are facing serious emotional distress, trauma, or a mental health emergency, please reach out to a licensed therapist or qualified professional (or call/text <strong>988</strong> in the US &amp; Canada for immediate crisis support).
+          </p>
+        </div>
+      </div>
+    `;
+
+    const frame = document.getElementById('advice-chat-iframe');
+    const loading = document.getElementById('advice-embed-loading');
+    if (frame && loading) {
+      frame.addEventListener('load', () => {
+        loading.classList.add('is-hidden');
+      });
+    }
+    appState.adviceChatMounted = true;
+  }
+
+  function unmountAdviceChatHost() {
+    const host = document.getElementById('advice-chat-host');
+    if (host) {
+      host.innerHTML = '';
+      host.classList.add('hidden');
+    }
+    appState.adviceChatMounted = false;
+    appState.adviceChatExpanded = false;
   }
 
   /* =========================
