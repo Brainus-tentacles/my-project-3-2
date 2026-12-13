@@ -10234,15 +10234,60 @@
         ? `Chores ${focused.choreRate}% · Responsibilities ${focused.respConsistency}% · Helped others ${focused.othersFulfilledCount}×`
         : `${summary.completedChores}/${summary.totalChores} chores done · ${summary.metNeeds}/${summary.totalNeeds} member needs fully met`;
 
-    // Scale 3: Overall Value (Income vs Resources Used)
-    const valLeftVal = focused ? focused.effectiveValueIn : summary.totalEffectiveValueIn;
-    const valRightVal = focused ? focused.resourceTotal : summary.totalResources;
-    const valNet = valLeftVal - valRightVal;
-    const valCoverage = focused ? focused.coverageRatio : summary.familyCoverageRatio;
-    const valTitle = focused ? `${focused.member.name}’s Value Scale` : 'Income vs. Resources Used Scale';
-    const valSubtitle = valLeftVal === 0 && valRightVal === 0
-      ? 'Add monthly income and resource entries to calculate value'
-      : `${appState.data.includeHouseholdLaborInValue ? 'Income + Est. Care Value' : 'Monthly Income'} covers ${valCoverage}% of resources (${fmtSignedMoney(valNet)}/mo)`;
+    // Scale 3: Family Budget Balance (Parents Real-Life Budget vs Kids Budget Planner)
+    const viewerIsParent = isParentSession();
+    const viewerMe = currentMember();
+    const focusedIsChild = Boolean(focused && isChildMember(focused.member));
+    const showKidOverviewScale = focusedIsChild || (!viewerIsParent && isChildMember(viewerMe));
+    const kidScaleId = focusedIsChild ? focused.member.id : (isChildMember(viewerMe) ? viewerMe.id : null);
+    const kidScaleSummary = showKidOverviewScale && kidScaleId ? computeKidBudgetSummary(kidScaleId) : null;
+    const parentBudget = summary.parentBudget;
+
+    let valLeftVal = 0;
+    let valRightVal = 0;
+    let valNet = 0;
+    let valTitle = 'Household Budget Scale';
+    let valSubtitle = '';
+    let valLeftLabel = 'Monthly Income';
+    let valRightLabel = 'Spent & Paid';
+    let valKpiLabel = 'Monthly Budget Balance';
+    let valKpiSub = '';
+    let valUnitSuffix = '/mo';
+
+    if (showKidOverviewScale && kidScaleSummary) {
+      const kName = getMemberName(kidScaleId);
+      valLeftVal = kidScaleSummary.allowance;
+      valRightVal = kidScaleSummary.totalSpent;
+      valNet = kidScaleSummary.cashRemaining;
+      valTitle = `${kName}’s Kid Budget Scale`;
+      valLeftLabel = 'Budget Given';
+      valRightLabel = 'Spent';
+      valUnitSuffix = '';
+      valKpiLabel = `${kName}’s Budget Left`;
+      valKpiSub = kidScaleSummary.allowance > 0
+        ? `${fmtMoney(kidScaleSummary.totalSpent)} spent · ${fmtMoney(kidScaleSummary.savingsPlanned)} planned to save`
+        : 'Parents haven’t set a budget amount yet';
+      valSubtitle = kidScaleSummary.allowance === 0
+        ? 'Parents can enter a budget amount in the Kids Budget Planner'
+        : `${fmtMoney(kidScaleSummary.allowance)} (${getPeriodLabel(kidScaleSummary.kb.periodType)}) · ${fmtMoney(kidScaleSummary.cashRemaining)} remaining`;
+    } else if (viewerIsParent) {
+      valLeftVal = parentBudget.totalIncome;
+      valRightVal = parentBudget.totalSpent;
+      valNet = parentBudget.netCashFlow;
+      valTitle = `Parents Budget (${fmtMonthLabel(appState.budgetMonth)})`;
+      valLeftLabel = 'Monthly Income';
+      valRightLabel = 'Spent & Paid';
+      valKpiLabel = 'Monthly Cash Flow';
+      valKpiSub = `${fmtMoney(valLeftVal)} income vs. ${fmtMoney(valRightVal)} spent`;
+      valSubtitle = valLeftVal === 0 && valRightVal === 0
+        ? 'Open Budget Planner to set income, bills, and spending categories'
+        : `${parentBudget.spentPctOfIncome}% of income spent · ${fmtSignedMoney(valNet)} remaining`;
+    } else {
+      valTitle = 'Family Budget Planner';
+      valKpiLabel = 'Budget Planner';
+      valKpiSub = 'Parents & Kids budgets separated';
+      valSubtitle = 'Open Budget Planner to view your personal budget';
+    }
 
     return `
       <div class="stack">
@@ -10264,9 +10309,9 @@
             <div class="kpi-sub">${focused ? `${focused.othersFulfilledCount} needs fulfilled for others` : `${summary.partialNeeds} partially met · ${appState.data.needFulfillments.length} care acts`}</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">Monthly Net Value</div>
-            <div class="kpi-value tabular" style="color:${valNet >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${fmtSignedMoney(valNet)}</div>
-            <div class="kpi-sub">${fmtMoney(valLeftVal)} in vs. ${fmtMoney(valRightVal)} resources</div>
+            <div class="kpi-label">${esc(valKpiLabel)}</div>
+            <div class="kpi-value tabular" style="color:${valNet >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${(viewerIsParent || showKidOverviewScale) ? fmtSignedMoney(valNet) : '—'}</div>
+            <div class="kpi-sub">${esc(valKpiSub)}</div>
           </div>
         </div>
 
@@ -10330,26 +10375,23 @@
                 <h2 class="card-title">${esc(valTitle)}</h2>
                 <p class="card-subtitle">${esc(valSubtitle)}</p>
               </div>
-              <button class="btn btn-sm btn-secondary" data-action="add-finance">+ Entry</button>
+              <button class="btn btn-sm btn-secondary" data-action="${showKidOverviewScale ? 'add-kid-purchase-overview' : 'add-finance'}" ${kidScaleId ? `data-kid-id="${esc(kidScaleId)}"` : ''}>+ Log</button>
             </div>
             <div class="scale-svg-wrap">
               ${renderBalanceScaleSvg({
-                leftLabel: appState.data.includeHouseholdLaborInValue ? 'Income + Labor' : 'Income Brought In',
-                leftDisplay: `${fmtMoney(valLeftVal)}/mo`,
-                rightLabel: 'Resources Used',
-                rightDisplay: `${fmtMoney(valRightVal)}/mo`,
+                leftLabel: valLeftLabel,
+                leftDisplay: `${fmtMoney(valLeftVal)}${valUnitSuffix}`,
+                rightLabel: valRightLabel,
+                rightDisplay: `${fmtMoney(valRightVal)}${valUnitSuffix}`,
                 leftValue: valLeftVal,
                 rightValue: valRightVal,
-                leftColor: '#3b5b8a',
+                leftColor: showKidOverviewScale ? '#2c6e63' : '#3b5b8a',
                 rightColor: '#c68b2c',
               })}
             </div>
             <div class="row-between" style="margin-top:12px;">
-              <label class="toggle-label" title="${isAdmin() ? '' : 'Managed by Household Admin'}">
-                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'} />
-                <span>Include est. care labor</span>
-              </label>
-              <button class="btn btn-sm btn-ghost" data-goto-view="finances">Ledger →</button>
+              <span class="badge ${showKidOverviewScale ? 'badge-ochre' : 'badge-indigo'}">${showKidOverviewScale ? '🎒 Kids Budget Coach' : '💼 Parents Real-Life Budget'}</span>
+              <button class="btn btn-sm btn-ghost" data-goto-view="finances">Budget Planner →</button>
             </div>
           </section>
         </div>
@@ -10359,7 +10401,7 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Member-by-Member Family Scale Breakdown</h2>
-              <p class="card-subtitle">Compare every member’s role, obligations, emotional give/take, household fulfillment share, rewards, and income vs. resources.</p>
+              <p class="card-subtitle">Compare every member’s role, obligations, emotional give/take, household fulfillment share, rewards, and budget status.</p>
             </div>
             ${isAdmin() ? `<button class="btn btn-sm btn-primary" data-action="add-member">+ Add Member</button>` : ''}
           </div>
@@ -10371,7 +10413,7 @@
                   <th>Obligations</th>
                   <th>Emotional (Given / Taken)</th>
                   <th>Family Fulfillment</th>
-                  <th>Income vs. Resources</th>
+                  <th>Budget Status</th>
                   <th>Points</th>
                   <th></th>
                 </tr>
@@ -10381,6 +10423,34 @@
                   const hasEmo = m.emotionalTotal > 0;
                   const emoLeftPct = hasEmo ? Math.round(m.emotionalRatio * 100) : 0;
                   const emoRightPct = hasEmo ? 100 - emoLeftPct : 0;
+                  const isKidRow = isChildMember(m.member);
+                  let budgetCellHtml = '';
+                  if (isKidRow) {
+                    const ks = computeKidBudgetSummary(m.member.id);
+                    budgetCellHtml = ks.allowance > 0
+                      ? `
+                        <div style="font-weight:700;color:${ks.cashRemaining >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">
+                          ${fmtMoney(ks.cashRemaining)} left
+                        </div>
+                        <div style="font-size:0.76rem;color:var(--text-secondary);">
+                          Budget ${fmtMoney(ks.allowance)} · Spent ${fmtMoney(ks.totalSpent)}
+                        </div>
+                        <div style="font-size:0.74rem;color:var(--text-muted);">Saved plan ${fmtMoney(ks.savingsPlanned)} (${getPeriodLabel(ks.kb.periodType)})</div>
+                      `
+                      : `<span class="badge badge-neutral">🎒 Kid Budget · Not Set</span>`;
+                  } else if (viewerIsParent) {
+                    budgetCellHtml = `
+                      <div style="font-weight:700;color:${m.netValue >= 0 ? 'var(--indigo)' : 'var(--terracotta)'};">
+                        ${fmtSignedMoney(m.netValue)}
+                      </div>
+                      <div style="font-size:0.76rem;color:var(--text-secondary);">
+                        In ${fmtMoney(m.incomeTotal)} · Logged ${fmtMoney(m.resourceTotal)}
+                      </div>
+                      <div style="font-size:0.74rem;color:var(--text-muted);">Parents Budget (${esc(fmtMonthLabel(appState.budgetMonth))})</div>
+                    `;
+                  } else {
+                    budgetCellHtml = `<span class="badge badge-neutral">🔒 Parents Budget</span>`;
+                  }
                   return `
                     <tr>
                       <td>
@@ -10420,13 +10490,7 @@
                         </div>
                       </td>
                       <td class="tabular" style="min-width:165px;">
-                        <div style="font-weight:700;color:${m.netValue >= 0 ? 'var(--indigo)' : 'var(--terracotta)'};">
-                          ${fmtSignedMoney(m.netValue)}/mo
-                        </div>
-                        <div style="font-size:0.76rem;color:var(--text-secondary);">
-                          In ${fmtMoney(m.effectiveValueIn)} · Used ${fmtMoney(m.resourceTotal)}
-                        </div>
-                        <div style="font-size:0.74rem;color:var(--text-muted);">Covers ${m.coverageRatio}% of resources</div>
+                        ${budgetCellHtml}
                       </td>
                       <td class="tabular">
                         <span class="badge badge-ochre">★ ${m.availablePoints} pts</span>
