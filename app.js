@@ -7291,6 +7291,7 @@
     const loading = document.getElementById('advice-embed-loading');
     if (frame && loading) {
       frame.addEventListener('load', () => {
+        if (frame.getAttribute('src') === 'about:blank') return;
         loading.classList.add('is-hidden');
       });
     }
@@ -10135,7 +10136,10 @@
           const loading = document.getElementById('advice-embed-loading');
           if (frame) {
             if (loading) loading.classList.remove('is-hidden');
-            frame.setAttribute('src', ADVICE_RESOURCE_URL);
+            frame.setAttribute('src', 'about:blank');
+            requestAnimationFrame(() => {
+              frame.setAttribute('src', ADVICE_RESOURCE_URL);
+            });
             showToast('Reloading AI Advice Chat…');
           }
           return;
