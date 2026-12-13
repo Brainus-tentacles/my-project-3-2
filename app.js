@@ -4,6 +4,7 @@
   const STORAGE_KEY = 'hearthscale_family_state_v3';
   const SESSION_KEY = 'hearthscale_active_session_v1';
   const CLOUD_CONFIG_KEY = 'hearthscale_cloud_sync_v1';
+  const SEEN_ALERTS_KEY = 'hearthscale_seen_partner_alerts_v1';
   const APK_DOWNLOAD_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases/latest/download/HearthScale.apk';
   const GITHUB_RELEASES_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases';
   const LIVE_WEB_APP_URL = 'https://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/';
@@ -69,6 +70,34 @@
     { id: 'def_qa_24', category: 'Gratitude', text: 'What is one way I have shown up for our family or partnership recently that meant a lot to you?' },
   ];
 
+  const PARTNER_MOOD_PRESETS = [
+    { label: 'Affectionate', emoji: '🥰' },
+    { label: 'Flirty', emoji: '🔥' },
+    { label: 'Playful', emoji: '😈' },
+    { label: 'Craving Cuddles', emoji: '🥺' },
+    { label: 'Relaxed', emoji: '😌' },
+    { label: 'Happy', emoji: '😊' },
+    { label: 'Missing You', emoji: '💭' },
+    { label: 'Energized', emoji: '✨' },
+    { label: 'Tired', emoji: '😴' },
+    { label: 'Stressed', emoji: '😮‍💨' },
+    { label: 'Need Comfort', emoji: '🤍' },
+  ];
+
+  const HORNINESS_LEVELS = [
+    { level: 0, emoji: '🧊', title: 'Not in the mood', detail: 'Zero spark right now', tier: 'cool' },
+    { level: 1, emoji: '🌙', title: 'Very Low', detail: 'Quiet & resting', tier: 'cool' },
+    { level: 2, emoji: '🌤️', title: 'Low', detail: 'Subtle warmth', tier: 'cool' },
+    { level: 3, emoji: '✨', title: 'Warming Up', detail: 'Open to affection', tier: 'warm' },
+    { level: 4, emoji: '💫', title: 'Mildly Turned On', detail: 'Could be convinced', tier: 'warm' },
+    { level: 5, emoji: '💗', title: 'In the Mood', detail: 'Feeling the chemistry', tier: 'medium' },
+    { level: 6, emoji: '💋', title: 'Definitely Interested', detail: 'Thinking about you', tier: 'medium' },
+    { level: 7, emoji: '🔥', title: 'High', detail: 'Really wanting you', tier: 'hot' },
+    { level: 8, emoji: '🔥', title: 'Very High', detail: 'Hands-on energy', tier: 'hot' },
+    { level: 9, emoji: '🌶️', title: 'Super Horny', detail: 'Barely holding back', tier: 'blazing' },
+    { level: 10, emoji: '💥', title: 'Off the Charts', detail: 'Come get me right now!', tier: 'blazing' },
+  ];
+
   const appState = {
     data: null,
     session: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
@@ -89,6 +118,8 @@
     partnerQaAdminAs: {}, // { [pairKey]: memberId }
     partnerQaDrafts: {}, // { [`${pairKey}|${date}|${memberId}`]: string }
     partnerQaEditing: {}, // { [`${pairKey}|${date}|${memberId}`]: boolean }
+    partnerNotificationPermission: typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+    pendingOpenPartnersView: false,
     choresFilterStatus: 'all',
     networkMode: 'local', // 'local' | 'lan' | 'cloud'
     networkInfo: null,
@@ -139,6 +170,22 @@
     const d = new Date(isoTs);
     if (Number.isNaN(d.getTime())) return '';
     return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function fmtRelativeTime(isoTs) {
+    if (!isoTs) return 'Not updated yet';
+    const d = new Date(isoTs);
+    if (Number.isNaN(d.getTime())) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (diffSec < 45) return 'just now';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    const diffDays = Math.floor(diffHr / 24);
+    if (diffDays === 1) return 'Yesterday';
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return fmtPrettyDate(isoTs.slice(0, 10));
   }
 
   function escMultiline(str) {
