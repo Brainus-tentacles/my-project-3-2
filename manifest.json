@@ -1,7 +1,7 @@
 {
-  "name": "HearthScale — Family Scale & Partner Sanctuary",
+  "name": "HearthScale — Family Scale & Knot & Weave",
   "short_name": "HearthScale",
-  "description": "Shared family balance scales, chores, needs, rewards, and private Partner Sanctuary with live cloud sync.",
+  "description": "Shared family balance scales, chores, needs, rewards, and private Knot & Weave partner space with live cloud sync.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

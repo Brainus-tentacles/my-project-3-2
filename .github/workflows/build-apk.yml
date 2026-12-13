@@ -36,7 +36,7 @@ jobs:
         run: npm run build:web
 
       - name: Install Capacitor Android toolchain
-        run: npm install --no-save @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0
+        run: npm install --no-save @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 @capacitor/local-notifications@6.1.1
 
       - name: Generate & configure Android project
         run: |
@@ -114,6 +114,6 @@ jobs:
             ### How to Connect Your Family Live Across Phones
             1. Install **HearthScale.apk** (allow *Install unknown apps* when prompted by Android).
             2. On the Sign-In screen, tap **☁️ Join Family Cloud Sync** and paste the **Family Sync Code** (`HS-SYNC:...`) shared from **Cloud Sync & App**.
-            3. Everyone’s profiles, scales, chores, Partner Sanctuary, and Daily Random Q&A will stay synced live over Wi-Fi and cellular!
+            3. Everyone’s profiles, scales, chores, Knot & Weave, and Daily Random Q&A will stay synced live over Wi-Fi and cellular!
           files: |
             HearthScale.apk

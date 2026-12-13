@@ -14,7 +14,7 @@ if (!fs.existsSync(MAIN_DIR)) {
   process.exit(1);
 }
 
-// 1. Patch AndroidManifest.xml (cleartext LAN support + network state permission)
+// 1. Patch AndroidManifest.xml (cleartext LAN support + network state + notification permissions)
 const manifestPath = path.join(MAIN_DIR, 'AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let xml = fs.readFileSync(manifestPath, 'utf8');
@@ -22,6 +22,18 @@ if (fs.existsSync(manifestPath)) {
     xml = xml.replace(
       '<uses-permission android:name="android.permission.INTERNET" />',
       '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'
+    );
+  }
+  if (!xml.includes('android.permission.POST_NOTIFICATIONS')) {
+    xml = xml.replace(
+      '<uses-permission android:name="android.permission.INTERNET" />',
+      '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'
+    );
+  }
+  if (!xml.includes('android.permission.VIBRATE')) {
+    xml = xml.replace(
+      '<uses-permission android:name="android.permission.INTERNET" />',
+      '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.VIBRATE" />'
     );
   }
   if (!xml.includes('android:usesCleartextTraffic')) {

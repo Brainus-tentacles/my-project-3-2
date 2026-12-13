@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hearthscale-pwa-v2';
+const CACHE_NAME = 'hearthscale-pwa-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -46,5 +46,30 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification?.data || {};
+  const targetUrl = './#view=partners';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.postMessage({
+            type: 'open-knot-weave',
+            pairKey: data.pairKey || null,
+            alertId: data.alertId || null,
+          });
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
   );
 });

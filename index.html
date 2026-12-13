@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="HearthScale" />
-  <title>HearthScale — Family Scale &amp; Partner Sanctuary</title>
+  <title>HearthScale — Family Scale &amp; Knot &amp; Weave</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
@@ -86,7 +86,8 @@
         </button>
         <button id="nav-partner-space" class="nav-item nav-partner hidden" data-view="partners">
           <span class="nav-icon" aria-hidden="true">💞</span>
-          <span>Partner Sanctuary</span>
+          <span>Knot &amp; Weave</span>
+          <span id="partner-alert-badge" class="nav-alert-badge hidden" aria-label="New partner alerts"></span>
         </button>
         <div class="nav-divider"></div>
         <button class="nav-item" data-view="access">
@@ -126,6 +127,7 @@
         </div>
       </header>
 
+      <div id="partner-alert-banner-host" class="partner-alert-banner-host hidden" aria-live="assertive"></div>
       <main id="app-content" class="content-area" tabindex="-1"></main>
       <section id="advice-chat-host" class="content-area advice-chat-host hidden" aria-label="AI Advice Chat" tabindex="-1"></section>
     </div>
