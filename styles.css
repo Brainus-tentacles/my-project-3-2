@@ -3229,6 +3229,540 @@ table.data-table tbody tr:hover {
   flex-shrink: 0;
 }
 
+/* =========================
+   Budget Planner (Parents & Kids)
+   ========================= */
+
+.budget-mode-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.budget-mode-card {
+  text-align: left;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease, background 0.16s ease;
+}
+
+.budget-mode-card:hover {
+  border-color: var(--pine);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.budget-mode-card.active.parents-mode {
+  background: linear-gradient(135deg, #f3f7fb 0%, #eef5f3 100%);
+  border-color: var(--indigo);
+  box-shadow: 0 4px 16px rgba(59, 91, 138, 0.12);
+}
+
+.budget-mode-card.active.kids-mode {
+  background: linear-gradient(135deg, #fdf8ee 0%, #f1f8f4 100%);
+  border-color: var(--pine);
+  box-shadow: 0 4px 16px rgba(44, 110, 99, 0.12);
+}
+
+.budget-mode-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.45rem;
+  flex-shrink: 0;
+  background: var(--bg-subtle);
+}
+
+.budget-mode-card.active.parents-mode .budget-mode-icon {
+  background: var(--indigo-soft);
+}
+
+.budget-mode-card.active.kids-mode .budget-mode-icon {
+  background: var(--ochre-soft);
+}
+
+.budget-mode-title {
+  font-family: var(--font-serif);
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.budget-mode-desc {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.budget-month-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.budget-month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.budget-month-label {
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
+  font-weight: 700;
+  min-width: 142px;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.budget-month-picker {
+  padding: 6px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  font-size: 0.84rem;
+  color: var(--text-primary);
+}
+
+.budget-rule-row {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #fcfbf8;
+}
+
+.budget-cat-group-title {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin: 14px 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.budget-cat-group-title:first-child {
+  margin-top: 0;
+}
+
+.budget-cat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #fcfbf8;
+  transition: border-color 0.15s ease;
+}
+
+.budget-cat-row:hover {
+  border-color: var(--border-strong);
+}
+
+.budget-cat-row.is-over {
+  border-color: #e6b7aa;
+  background: #fff8f6;
+}
+
+.budget-cat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.budget-cat-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.budget-cat-numbers {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+}
+
+.budget-inline-input {
+  width: 96px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: right;
+}
+
+.budget-inline-input:focus {
+  outline: 2px solid rgba(44, 110, 99, 0.22);
+  border-color: var(--pine);
+}
+
+.bill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #fcfbf8;
+}
+
+.bill-row.is-paid {
+  background: #f4faf7;
+  border-color: #c5e3d6;
+}
+
+.bill-check-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 2px solid var(--border-strong);
+  background: #ffffff;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bill-row.is-paid .bill-check-btn {
+  background: var(--pine);
+  border-color: var(--pine);
+}
+
+.budget-savings-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #fcfbf8;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Kids Budget Planner */
+.kid-selector-strip {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kid-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-light);
+  background: var(--bg-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.kid-pill-btn:hover {
+  border-color: var(--pine);
+}
+
+.kid-pill-btn.active {
+  border-color: var(--pine);
+  background: var(--pine-soft);
+  box-shadow: 0 3px 12px rgba(44, 110, 99, 0.12);
+}
+
+.kid-hero-banner {
+  background: linear-gradient(135deg, #1f3d37 0%, #2c6e63 58%, #3c8274 100%);
+  color: #f7f5f0;
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.kid-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.kid-hero-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.38rem;
+  line-height: 1.2;
+  color: #ffffff;
+}
+
+.kid-hero-sub {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: rgba(247, 245, 240, 0.85);
+}
+
+.kid-hero-note {
+  padding: 9px 13px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 0.86rem;
+  color: #fdf9ef;
+}
+
+.kid-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kid-hero-stat {
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+}
+
+.kid-hero-stat-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(247, 245, 240, 0.78);
+  font-weight: 600;
+}
+
+.kid-hero-stat-val {
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: #ffffff;
+  margin-top: 2px;
+}
+
+.kid-hero-stat-sub {
+  font-size: 0.75rem;
+  color: rgba(247, 245, 240, 0.8);
+  margin-top: 2px;
+}
+
+.kid-hero-btn {
+  background: #f2d08b;
+  color: #1f2b2a;
+  border: none;
+  font-weight: 700;
+}
+
+.kid-hero-btn:hover {
+  background: #f7dc9f;
+}
+
+.kid-hero-btn-ghost {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.kid-hero-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.kid-coach-card {
+  border-left: 4px solid var(--ochre);
+  background: linear-gradient(180deg, #fffdf8 0%, #ffffff 100%);
+}
+
+.kid-coach-checklist {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kid-coach-step {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #faf8f3;
+  font-size: 0.82rem;
+}
+
+.kid-coach-step.done {
+  background: #eef8f3;
+  border-color: #bee0cf;
+}
+
+.kid-coach-step-title {
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+}
+
+.kid-coach-tip {
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--ochre-soft);
+  border: 1px solid #eed9ae;
+  color: #5c3f0c;
+  font-size: 0.86rem;
+}
+
+.kid-coach-tip.is-warn {
+  background: var(--terracotta-soft);
+  border-color: #ebc3b7;
+  color: #7c2d1a;
+}
+
+.kid-coach-tip.is-good {
+  background: var(--sage-soft);
+  border-color: #bfe0cf;
+  color: #1f513d;
+}
+
+.kid-bucket-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-light);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kid-bucket-card.is-savings {
+  background: linear-gradient(180deg, #fcfaf3 0%, #ffffff 100%);
+  border-color: #e6d5af;
+}
+
+.kid-bucket-card.is-over {
+  border-color: #e5b2a4;
+  background: #fff8f6;
+}
+
+.kid-bucket-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kid-bucket-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+
+.kid-bucket-card.is-savings .kid-bucket-icon {
+  background: var(--ochre-soft);
+}
+
+.kid-bucket-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-light);
+}
+
+.kid-bucket-slider-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--pine);
+}
+
+.kid-wish-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-light);
+  background: #fcfbf8;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kid-wish-card.is-ready {
+  border-color: var(--sage);
+  background: #f2faf6;
+}
+
+.kid-wish-card.is-purchased {
+  border-color: #d6d0c4;
+  background: #f6f4ef;
+  opacity: 0.88;
+}
+
+.tri-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.tri-bar-seg {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.budget-check-preview {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--pine-soft);
+  border: 1px solid #c2dfd9;
+  font-size: 0.85rem;
+  color: #1f4f47;
+}
+
+.budget-check-preview.is-over {
+  background: var(--terracotta-soft);
+  border-color: #eabfb3;
+  color: #84301c;
+}
+
 /* Mobile Responsive */
 .mobile-only {
   display: none;
