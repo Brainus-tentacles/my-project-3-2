@@ -10894,58 +10894,159 @@
             </div>
 
             <div class="card scale-card value">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title">Income vs. Resources</h3>
-                  <p class="card-subtitle">Net ${fmtSignedMoney(active.netValue)}/mo (${active.coverageRatio}%)</p>
-                </div>
-                ${canEdit ? `<button class="btn btn-sm btn-secondary" data-add-fin-for="${esc(mem.id)}">+ Entry</button>` : ''}
-              </div>
-              <div class="scale-svg-wrap">
-                ${renderBalanceScaleSvg({
-                  leftLabel: appState.data.includeHouseholdLaborInValue ? 'Income + Care' : 'Income',
-                  leftDisplay: `${fmtMoney(active.effectiveValueIn)}/mo`,
-                  rightLabel: 'Resources',
-                  rightDisplay: `${fmtMoney(active.resourceTotal)}/mo`,
-                  leftValue: active.effectiveValueIn,
-                  rightValue: active.resourceTotal,
-                  leftColor: '#3b5b8a',
-                  rightColor: '#c68b2c',
-                })}
-              </div>
+              ${(() => {
+                const memIsKid = isChildMember(mem);
+                const viewerIsParent = isParentSession();
+                if (memIsKid) {
+                  const ks = computeKidBudgetSummary(mem.id);
+                  return `
+                    <div class="card-header">
+                      <div>
+                        <h3 class="card-title">Kid Budget Balance</h3>
+                        <p class="card-subtitle">${ks.allowance > 0 ? `${fmtMoney(ks.cashRemaining)} left of ${fmtMoney(ks.allowance)}` : 'No budget amount set yet'}</p>
+                      </div>
+                      <button class="btn btn-sm btn-secondary" data-open-kid-budget="${esc(mem.id)}">Open →</button>
+                    </div>
+                    <div class="scale-svg-wrap">
+                      ${renderBalanceScaleSvg({
+                        leftLabel: 'Budget Given',
+                        leftDisplay: fmtMoney(ks.allowance),
+                        rightLabel: 'Spent',
+                        rightDisplay: fmtMoney(ks.totalSpent),
+                        leftValue: ks.allowance,
+                        rightValue: ks.totalSpent,
+                        leftColor: '#2c6e63',
+                        rightColor: '#c68b2c',
+                      })}
+                    </div>
+                  `;
+                }
+                if (!viewerIsParent) {
+                  return `
+                    <div class="card-header">
+                      <div>
+                        <h3 class="card-title">Parents Real-Life Budget</h3>
+                        <p class="card-subtitle">Managed privately by Parents &amp; Admin</p>
+                      </div>
+                      <span class="badge badge-neutral">🔒 Private</span>
+                    </div>
+                    <div class="empty-state" style="margin-top:8px;">
+                      Parents’ real-life budget details are visible to Parent / Guardian &amp; Admin profiles.
+                    </div>
+                  `;
+                }
+                return `
+                  <div class="card-header">
+                    <div>
+                      <h3 class="card-title">Parent Budget Activity</h3>
+                      <p class="card-subtitle">${esc(fmtMonthLabel(appState.budgetMonth))} · Net ${fmtSignedMoney(active.netValue)}</p>
+                    </div>
+                    <button class="btn btn-sm btn-secondary" data-open-parent-budget>Open →</button>
+                  </div>
+                  <div class="scale-svg-wrap">
+                    ${renderBalanceScaleSvg({
+                      leftLabel: 'Income Logged',
+                      leftDisplay: fmtMoney(active.incomeTotal),
+                      rightLabel: 'Expenses Logged',
+                      rightDisplay: fmtMoney(active.resourceTotal),
+                      leftValue: active.incomeTotal,
+                      rightValue: active.resourceTotal,
+                      leftColor: '#3b5b8a',
+                      rightColor: '#c68b2c',
+                    })}
+                  </div>
+                `;
+              })()}
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">${esc(mem.name)}’s Monthly Income &amp; Resource Entries</h3>
-                <p class="card-subtitle">Income ${fmtMoney(active.incomeTotal)} vs. Resources Used ${fmtMoney(active.resourceTotal)} (Est. household labor: ${active.estLaborHoursMonthly}h ≈ ${fmtMoney(active.estLaborValue)})</p>
-              </div>
-              ${canEdit ? `<button class="btn btn-sm btn-primary" data-add-fin-for="${esc(mem.id)}">+ Add Line Item</button>` : ''}
-            </div>
-            ${memFin.length === 0
-              ? `<div class="empty-state">No financial entries recorded for ${esc(mem.name)}.</div>`
-              : `<div class="item-list">
-                  ${memFin.map((f) => `
-                    <div class="item-row">
-                      <div>
-                        <div class="row" style="gap:6px;">
-                          <span class="badge ${f.type === 'income' ? 'badge-indigo' : 'badge-ochre'}">${f.type === 'income' ? 'Income' : 'Resource Used'}</span>
-                          <span class="item-title">${esc(f.title)}</span>
-                          <span class="badge badge-neutral">${esc(f.category)}</span>
-                        </div>
-                        ${f.notes ? `<div class="item-meta">${esc(f.notes)}</div>` : ''}
-                      </div>
-                      <div class="row">
-                        <strong class="tabular" style="color:${f.type === 'income' ? 'var(--indigo)' : 'var(--terracotta)'};">${f.type === 'income' ? '+' : '-'}${fmtMoney(f.monthlyAmount)}/mo</strong>
-                        ${canEdit ? `<button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button>` : ''}
-                      </div>
+          ${(() => {
+            const memIsKid = isChildMember(mem);
+            const viewerIsParent = isParentSession();
+            if (memIsKid) {
+              const ks = computeKidBudgetSummary(mem.id);
+              return `
+                <div class="card">
+                  <div class="card-header">
+                    <div>
+                      <h3 class="card-title">🎒 ${esc(mem.name)}’s Kid Budget Planner Summary</h3>
+                      <p class="card-subtitle">
+                        Budget Given by Parents: <strong>${fmtMoney(ks.allowance)}</strong> (${getPeriodLabel(ks.kb.periodType)}) · Spent ${fmtMoney(ks.totalSpent)} · Planned Savings ${fmtMoney(ks.savingsPlanned)}
+                      </p>
                     </div>
-                  `).join('')}
-                </div>`
+                    <div class="row">
+                      ${canManageKidBudgetAllowance() ? `<button class="btn btn-sm btn-secondary" data-kid-set-allowance="${esc(mem.id)}">✎ Set Amount</button>` : ''}
+                      <button class="btn btn-sm btn-primary" data-open-kid-budget="${esc(mem.id)}">Open Kid Budget →</button>
+                    </div>
+                  </div>
+                  <div class="grid grid-2">
+                    ${ks.categoryRows.map((c) => `
+                      <div style="padding:12px;border:1px solid var(--border-light);border-radius:var(--radius-md);background:#fcfbf8;">
+                        <div class="row-between" style="margin-bottom:6px;">
+                          <strong>${esc(c.icon)} ${esc(c.name)}</strong>
+                          <span class="tabular" style="font-size:0.82rem;font-weight:700;color:${c.overBudget ? 'var(--terracotta)' : 'var(--pine)'};">
+                            ${c.kind === 'savings' ? `${fmtMoney(c.pool)} pool` : `${fmtMoney(c.spent)} / ${fmtMoney(c.planned)}`}
+                          </span>
+                        </div>
+                        <div class="meter-track">
+                          <div class="meter-fill ${c.overBudget ? 'terracotta' : (c.kind === 'savings' ? 'ochre' : 'pine')}" style="width:${Math.min(100, c.pct)}%;"></div>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
             }
-          </div>
+            if (!viewerIsParent) return '';
+            const mData = getParentMonthData(appState.budgetMonth, false);
+            const myIncomes = mData ? mData.incomes.filter((i) => i.memberId === mem.id) : [];
+            const myExpenses = mData ? mData.expenses.filter((e) => e.memberId === mem.id) : [];
+            const catMap = Object.fromEntries((appState.data.budgetPlanner?.parent?.categories || []).map((c) => [c.id, c]));
+            return `
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title">💼 ${esc(mem.name)}’s Parents Budget Entries (${esc(fmtMonthLabel(appState.budgetMonth))})</h3>
+                    <p class="card-subtitle">Income ${fmtMoney(active.incomeTotal)} · Logged Expenses ${fmtMoney(active.resourceTotal)}</p>
+                  </div>
+                  <button class="btn btn-sm btn-primary" data-open-parent-budget>Open Parents Budget →</button>
+                </div>
+                ${myIncomes.length === 0 && myExpenses.length === 0
+                  ? `<div class="empty-state">No entries attributed directly to ${esc(mem.name)} for ${esc(fmtMonthLabel(appState.budgetMonth))}. Check Shared Household entries in the Parents Budget Planner.</div>`
+                  : `<div class="item-list">
+                      ${myIncomes.map((inc) => `
+                        <div class="item-row">
+                          <div>
+                            <div class="row" style="gap:6px;">
+                              <span class="badge badge-indigo">Income</span>
+                              <span class="item-title">${esc(inc.title)}</span>
+                            </div>
+                            ${inc.notes ? `<div class="item-meta">${esc(inc.notes)}</div>` : ''}
+                          </div>
+                          <strong class="tabular" style="color:var(--indigo);">+${fmtMoney(inc.monthlyAmount ?? inc.amount)}</strong>
+                        </div>
+                      `).join('')}
+                      ${myExpenses.map((exp) => {
+                        const cat = catMap[exp.categoryId];
+                        return `
+                          <div class="item-row">
+                            <div>
+                              <div class="row" style="gap:6px;">
+                                <span class="badge badge-ochre">Expense</span>
+                                <span class="item-title">${esc(exp.title)}</span>
+                                ${cat ? `<span class="badge badge-neutral">${esc(cat.icon)} ${esc(cat.name)}</span>` : ''}
+                              </div>
+                              ${exp.notes ? `<div class="item-meta">${esc(exp.notes)}</div>` : ''}
+                            </div>
+                            <strong class="tabular" style="color:var(--terracotta);">-${fmtMoney(exp.amount)}</strong>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>`
+                }
+              </div>
+            `;
+          })()}
           ${(() => {
             const partner = getMutualPartnerFor(mem.id);
             if (!partner) return '';
@@ -11021,8 +11122,14 @@
                   <div class="mini-stat-value tabular">${m.fulfillmentScore}%</div>
                 </div>
                 <div>
-                  <div class="mini-stat-label">Net/Mo</div>
-                  <div class="mini-stat-value tabular" style="color:${m.netValue >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${fmtSignedMoney(m.netValue)}</div>
+                  <div class="mini-stat-label">Budget</div>
+                  ${isChildMember(m.member)
+                    ? `<div class="mini-stat-value tabular" style="color:${m.netValue >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${fmtMoney(Math.max(0, m.netValue))}</div>`
+                    : (isParentSession()
+                      ? `<div class="mini-stat-value tabular" style="color:${m.netValue >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${fmtSignedMoney(m.netValue)}</div>`
+                      : `<div class="mini-stat-value" style="color:var(--text-muted);">🔒</div>`
+                    )
+                  }
                 </div>
               </div>
             </div>
@@ -11482,130 +11589,950 @@
   }
 
   /* =========================
-     VIEW 6: Income vs Resources Value Scale
+     VIEW 6: Budget Planner (Parents Real-Life Budget & Kids Budget Coach)
      ========================= */
 
-  function renderFinancesView() {
-    const summary = computeFamilySummary();
-    const items = appState.focusMemberId === 'all'
-      ? appState.data.financialItems
-      : appState.data.financialItems.filter((f) => f.memberId === appState.focusMemberId);
+  function renderParentsBudgetView() {
+    const pb = computeParentBudgetSummary(appState.budgetMonth);
+    const cur = appState.data.currency || '$';
+    const sub = appState.budgetParentSubtab || 'overview';
+    const catMap = Object.fromEntries(pb.categoryRows.map((c) => [c.id, c]));
+    const unpaidBillsCount = pb.billsCount - pb.billsPaidCount;
 
-    const metricsList = appState.focusMemberId === 'all'
-      ? summary.metrics
-      : summary.metrics.filter((m) => m.member.id === appState.focusMemberId);
+    const prevMonthKey = shiftMonthIso(appState.budgetMonth, -1);
+    const prevMonthData = getParentMonthData(prevMonthKey, false);
+    const hasPrevData = Boolean(
+      prevMonthData && (prevMonthData.incomes.length > 0 || prevMonthData.bills.length > 0 || Object.keys(prevMonthData.categoryBudgets).length > 0)
+    );
 
-    return `
-      <div class="stack">
-        <section class="card scale-card value">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Household Value Scale: Income Brought In vs. Resources Used</h2>
-              <p class="card-subtitle">Compare each member’s financial intake against the monthly household resources they use.</p>
+    const groupMeta = [
+      { key: 'needs', title: 'Needs (Essentials)', badge: 'badge-pine', target: 'Target ~50%' },
+      { key: 'wants', title: 'Wants (Lifestyle & Fun)', badge: 'badge-ochre', target: 'Target ~30%' },
+      { key: 'savings', title: 'Savings & Debt Payoff', badge: 'badge-indigo', target: 'Target ~20%' },
+    ];
+
+    let subBodyHtml = '';
+
+    if (sub === 'overview') {
+      subBodyHtml = `
+        <div class="grid grid-2" style="align-items:start;">
+          <!-- Monthly Income Streams -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">💵 Monthly Take-Home Income</h3>
+                <p class="card-subtitle">${pb.mData.incomes.length} source${pb.mData.incomes.length === 1 ? '' : 's'} · Received ${fmtMoney(pb.receivedIncome)} of ${fmtMoney(pb.totalIncome)}</p>
+              </div>
+              <button class="btn btn-sm btn-primary" data-p-add-income>+ Add Income</button>
             </div>
-            <div class="row">
-              <label class="toggle-label" title="${isAdmin() ? '' : 'Managed by Household Admin'}">
-                <input type="checkbox" data-toggle-labor ${appState.data.includeHouseholdLaborInValue ? 'checked' : ''} ${isAdmin() ? '' : 'disabled'} />
-                <span>Include est. unpaid care/chore labor (${esc(appState.data.currency)}${appState.data.hourlyHouseholdRate}/hr)</span>
-              </label>
-              <button class="btn btn-primary" data-action="add-finance">${isAdmin() ? '+ Add Entry' : '+ Add My Entry'}</button>
-            </div>
-          </div>
-
-          <div class="grid grid-2" style="align-items:center;">
-            <div class="scale-svg-wrap">
-              ${renderBalanceScaleSvg({
-                leftLabel: appState.data.includeHouseholdLaborInValue ? 'Total Income + Care Value' : 'Total Monthly Income',
-                leftDisplay: `${fmtMoney(summary.totalEffectiveValueIn)}/mo`,
-                rightLabel: 'Total Resources Used',
-                rightDisplay: `${fmtMoney(summary.totalResources)}/mo`,
-                leftValue: summary.totalEffectiveValueIn,
-                rightValue: summary.totalResources,
-                leftColor: '#3b5b8a',
-                rightColor: '#c68b2c',
-              })}
-            </div>
-
-            <div class="stack" style="gap:12px;">
-              ${metricsList.map((m) => {
-                const rawTotal = m.effectiveValueIn + m.resourceTotal;
-                const inPct = rawTotal > 0 ? Math.round((m.effectiveValueIn / rawTotal) * 100) : 0;
-                const outPct = rawTotal > 0 ? 100 - inPct : 0;
-                return `
-                  <div style="padding:12px;border:1px solid var(--border-light);border-radius:var(--radius-md);background:#fcfbf8;">
-                    <div class="row-between" style="margin-bottom:6px;">
-                      <div class="row">
-                        ${renderMemberAvatar(m.member, { size: 'sm' })}
-                        <div>
-                          <strong>${esc(m.member.name)}</strong>
-                          <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:6px;">${esc(m.member.role)}</span>
+            ${pb.mData.incomes.length === 0
+              ? `<div class="empty-state">
+                  Add your real-life paychecks, side income, or benefits for ${esc(fmtMonthLabel(appState.budgetMonth))} to start your monthly budget.
+                  <div style="margin-top:10px;"><button class="btn btn-sm btn-primary" data-p-add-income>+ Add First Income</button></div>
+                </div>`
+              : `<div class="item-list">
+                  ${pb.mData.incomes.map((inc) => {
+                    const who = inc.memberId === 'shared' ? 'Shared Household' : getMemberName(inc.memberId);
+                    const freqBadge = inc.frequency === 'biweekly' ? 'Bi-Weekly' : inc.frequency === 'weekly' ? 'Weekly' : inc.frequency === 'onetime' ? 'One-Time' : 'Monthly';
+                    return `
+                      <div class="item-row">
+                        <div class="row" style="gap:10px;align-items:flex-start;flex-wrap:nowrap;">
+                          <button type="button" class="bill-check-btn" style="${inc.received ? 'background:var(--pine);border-color:var(--pine);' : ''}" data-p-toggle-income-rec="${esc(inc.id)}" title="${inc.received ? 'Received' : 'Mark as received'}">
+                            ${inc.received ? '✓' : ''}
+                          </button>
+                          <div>
+                            <div class="row" style="gap:6px;">
+                              <span class="item-title">${esc(inc.title)}</span>
+                              <span class="badge badge-indigo">${freqBadge}</span>
+                              <span class="badge ${inc.received ? 'badge-sage' : 'badge-neutral'}">${inc.received ? 'Received' : 'Expected'}</span>
+                            </div>
+                            <div class="item-meta">
+                              ${esc(who)}${inc.frequency === 'biweekly' || inc.frequency === 'weekly' ? ` · ${fmtMoney(inc.amount)} per pay` : ''}${inc.notes ? ` · ${esc(inc.notes)}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <div class="row" style="gap:6px;">
+                          <strong class="tabular" style="color:var(--indigo);">+${fmtMoney(inc.monthlyAmount ?? inc.amount)}</strong>
+                          <button class="icon-btn" data-p-edit-income="${esc(inc.id)}" title="Edit">✎</button>
+                          <button class="icon-btn" data-p-del-income="${esc(inc.id)}" title="Delete">✕</button>
                         </div>
                       </div>
-                      <strong class="tabular" style="color:${m.netValue >= 0 ? 'var(--indigo)' : 'var(--terracotta)'};">
-                        ${fmtSignedMoney(m.netValue)}/mo (${m.coverageRatio}%)
-                      </strong>
+                    `;
+                  }).join('')}
+                </div>`
+            }
+          </section>
+
+          <!-- 50/30/20 Real-Life Guideline & Zero-Based Health -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">📊 Real-Life 50 / 30 / 20 Breakdown</h3>
+                <p class="card-subtitle">Compare your planned &amp; actual spending against a healthy household benchmark.</p>
+              </div>
+              <span class="badge ${pb.leftToBudget === 0 && pb.totalIncome > 0 ? 'badge-sage' : (pb.leftToBudget < 0 ? 'badge-danger' : 'badge-ochre')}">
+                ${pb.leftToBudget === 0 && pb.totalIncome > 0
+                  ? '✓ Zero-Based Balanced'
+                  : pb.leftToBudget < 0
+                    ? `Over-Planned ${fmtMoney(Math.abs(pb.leftToBudget))}`
+                    : `${fmtMoney(pb.leftToBudget)} Left to Plan`
+                }
+              </span>
+            </div>
+            <div class="stack" style="gap:10px;">
+              ${groupMeta.map((gm) => {
+                const g = pb.groups[gm.key];
+                const barPct = pb.totalIncome > 0 ? Math.min(100, Math.round((g.spent / pb.totalIncome) * 100)) : 0;
+                return `
+                  <div class="budget-rule-row">
+                    <div class="row-between" style="margin-bottom:5px;">
+                      <div class="row" style="gap:6px;">
+                        <strong>${esc(gm.title)}</strong>
+                        <span class="badge badge-neutral" style="font-size:0.7rem;">${gm.target}</span>
+                      </div>
+                      <span class="tabular" style="font-size:0.84rem;">
+                        <strong>${g.spentPct}%</strong> spent (${g.plannedPct}% planned)
+                      </span>
                     </div>
-                    <div class="dual-bar">
-                      <div class="dual-bar-left" style="width:${inPct}%;background:var(--indigo);"></div>
-                      <div class="dual-bar-right" style="width:${outPct}%;background:var(--ochre);"></div>
+                    <div class="meter-track">
+                      <div class="meter-fill ${g.color}" style="width:${barPct}%;"></div>
                     </div>
-                    <div class="row-between" style="font-size:0.78rem;color:var(--text-secondary);margin-top:5px;">
-                      <span>Income: ${fmtMoney(m.incomeTotal)}${appState.data.includeHouseholdLaborInValue ? ` + Care ~${fmtMoney(m.estLaborValue)}` : ''}</span>
-                      <span>Resources Used: ${fmtMoney(m.resourceTotal)}</span>
+                    <div class="row-between" style="font-size:0.77rem;color:var(--text-secondary);margin-top:4px;">
+                      <span>Actual: <strong class="tabular">${fmtMoney(g.spent)}</strong></span>
+                      <span>Planned: <strong class="tabular">${fmtMoney(g.planned)}</strong></span>
                     </div>
                   </div>
                 `;
               }).join('')}
             </div>
-          </div>
-        </section>
+            <div class="row-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-light);">
+              <label class="toggle-label">
+                <input type="checkbox" data-toggle-include-kids-allowance ${pb.includeKids ? 'checked' : ''} />
+                <span>Include kids’ monthly budgets (${fmtMoney(pb.kidsAllowanceMonthly)}/mo) in Needs</span>
+              </label>
+              <button class="btn btn-sm btn-ghost" data-budget-tab="kids">Kids Budgets →</button>
+            </div>
+          </section>
+        </div>
 
+        <!-- Monthly Budget Categories (Planned vs Actual) -->
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Monthly Income &amp; Resource Line Items</h2>
-              <p class="card-subtitle">${items.length} entries recorded</p>
+              <h3 class="card-title">🗂️ Monthly Budget Categories — Planned vs. Actual</h3>
+              <p class="card-subtitle">Set your monthly limit for each category and track real-life spending as the month unfolds.</p>
             </div>
             <div class="row">
-              <button class="btn btn-sm btn-secondary" data-action="add-finance-resource">+ Resource Used</button>
-              <button class="btn btn-sm btn-primary" data-action="add-finance-income">+ Income</button>
+              <button class="btn btn-sm btn-secondary" data-p-add-cat>+ Add Category</button>
+              <button class="btn btn-sm btn-primary" data-p-add-expense>+ Log Expense</button>
             </div>
           </div>
-          ${items.length === 0
-            ? `<div class="empty-state">No financial items recorded yet.</div>`
+
+          ${groupMeta.map((gm) => {
+            const rows = pb.categoryRows.filter((r) => r.group === gm.key);
+            if (rows.length === 0) return '';
+            const grpSpent = roundMoney(rows.reduce((s, r) => s + r.spent, 0));
+            const grpPlanned = roundMoney(rows.reduce((s, r) => s + r.planned, 0));
+            return `
+              <div class="budget-cat-group-title">
+                <span>${esc(gm.title)}</span>
+                <span class="tabular">${fmtMoney(grpSpent)} spent / ${fmtMoney(grpPlanned)} planned</span>
+              </div>
+              <div class="stack" style="gap:8px;">
+                ${rows.map((cat) => {
+                  const fillColor = cat.overBudget ? 'terracotta' : (cat.pct >= 85 ? 'ochre' : (cat.group === 'savings' ? 'indigo' : 'pine'));
+                  return `
+                    <div class="budget-cat-row ${cat.overBudget ? 'is-over' : ''}">
+                      <div class="budget-cat-top">
+                        <div class="budget-cat-name">
+                          <span>${esc(cat.icon)}</span>
+                          <span>${esc(cat.name)}</span>
+                          ${cat.overBudget ? `<span class="badge badge-danger">Over by ${fmtMoney(Math.abs(cat.remaining))}</span>` : ''}
+                        </div>
+                        <div class="budget-cat-numbers tabular">
+                          <span style="color:var(--text-secondary);">Spent: <strong style="color:${cat.overBudget ? 'var(--terracotta)' : 'var(--text-primary)'};">${fmtMoney(cat.spent)}</strong></span>
+                          <span style="color:var(--text-muted);">/</span>
+                          <label class="row" style="gap:4px;" title="Monthly planned budget limit">
+                            <span style="font-size:0.78rem;color:var(--text-muted);">Plan ${esc(cur)}</span>
+                            <input type="number" min="0" step="5" class="budget-inline-input" data-p-cat-limit="${esc(cat.id)}" value="${roundMoney(cat.planned)}" aria-label="Planned limit for ${esc(cat.name)}" />
+                          </label>
+                          <span style="min-width:86px;text-align:right;font-weight:700;color:${cat.remaining < 0 ? 'var(--terracotta)' : 'var(--pine)'};">
+                            ${cat.remaining < 0 ? `-${fmtMoney(Math.abs(cat.remaining))}` : `${fmtMoney(cat.remaining)} left`}
+                          </span>
+                          <button class="btn btn-sm btn-secondary" data-p-add-expense-cat="${esc(cat.id)}" title="Log expense in ${esc(cat.name)}">+ Expense</button>
+                          <button class="icon-btn" data-p-edit-cat="${esc(cat.id)}" title="Edit category">✎</button>
+                          <button class="icon-btn" data-p-del-cat="${esc(cat.id)}" title="Delete category">✕</button>
+                        </div>
+                      </div>
+                      <div class="meter-track">
+                        <div class="meter-fill ${fillColor}" style="width:${Math.min(100, cat.pct)}%;"></div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `;
+          }).join('')}
+
+          ${pb.includeKids && pb.kidsAllowanceMonthly > 0 ? `
+            <div class="budget-cat-group-title">
+              <span>Linked Kids’ Budgets</span>
+              <span class="tabular">${fmtMoney(pb.kidsAllowanceMonthly)}/mo</span>
+            </div>
+            <div class="budget-cat-row">
+              <div class="budget-cat-top">
+                <div class="budget-cat-name">
+                  <span>🎒</span>
+                  <span>Kids’ Monthly Budget Allowances (Auto-Linked)</span>
+                  <span class="badge badge-pine">Needs</span>
+                </div>
+                <div class="budget-cat-numbers tabular">
+                  <strong>${fmtMoney(pb.kidsAllowanceMonthly)}/mo</strong>
+                  <button class="btn btn-sm btn-secondary" data-budget-tab="kids">Manage Kids’ Budgets →</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </section>
+      `;
+    } else if (sub === 'expenses') {
+      const searchQ = (appState.budgetExpenseSearch || '').trim().toLowerCase();
+      const filteredExpenses = pb.mData.expenses.filter((exp) => {
+        if (appState.budgetExpenseFilterCat !== 'all' && exp.categoryId !== appState.budgetExpenseFilterCat) return false;
+        if (searchQ) {
+          const catName = catMap[exp.categoryId]?.name || '';
+          const hay = `${exp.title} ${exp.notes || ''} ${catName}`.toLowerCase();
+          if (!hay.includes(searchQ)) return false;
+        }
+        return true;
+      });
+      const filteredSum = roundMoney(filteredExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+
+      subBodyHtml = `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">🧾 Expense Ledger — ${esc(fmtMonthLabel(appState.budgetMonth))}</h3>
+              <p class="card-subtitle">${filteredExpenses.length} transaction${filteredExpenses.length === 1 ? '' : 's'} shown · Total <strong class="tabular">${fmtMoney(filteredSum)}</strong></p>
+            </div>
+            <div class="row">
+              <select id="p-exp-filter-cat" class="select-input compact" style="width:auto;min-width:170px;">
+                <option value="all" ${appState.budgetExpenseFilterCat === 'all' ? 'selected' : ''}>All Categories</option>
+                ${pb.categoryRows.map((c) => `<option value="${esc(c.id)}" ${appState.budgetExpenseFilterCat === c.id ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)}</option>`).join('')}
+              </select>
+              <input id="p-exp-search" class="input" style="width:175px;padding:6px 10px;" value="${esc(appState.budgetExpenseSearch || '')}" placeholder="Search expenses…" />
+              <button class="btn btn-sm btn-primary" data-p-add-expense>+ Log Expense</button>
+            </div>
+          </div>
+          ${filteredExpenses.length === 0
+            ? `<div class="empty-state">No expenses logged for ${esc(fmtMonthLabel(appState.budgetMonth))} matching this filter.</div>`
             : `<div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Member</th>
-                      <th>Type</th>
-                      <th>Category</th>
+                      <th>Date</th>
                       <th>Description</th>
-                      <th>Monthly Amount</th>
+                      <th>Category</th>
+                      <th>Paid By</th>
+                      <th>Amount</th>
                       <th></th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${items.map((f) => `
-                      <tr>
-                        <td><strong>${esc(getMemberName(f.memberId))}</strong></td>
-                        <td><span class="badge ${f.type === 'income' ? 'badge-indigo' : 'badge-ochre'}">${f.type === 'income' ? 'Income' : 'Resource Used'}</span></td>
-                        <td>${esc(f.category)}</td>
-                        <td>
-                          <div>${esc(f.title)}</div>
-                          ${f.notes ? `<div style="font-size:0.76rem;color:var(--text-muted);">${esc(f.notes)}</div>` : ''}
-                        </td>
-                        <td class="tabular" style="font-weight:700;color:${f.type === 'income' ? 'var(--indigo)' : 'var(--terracotta)'};">
-                          ${f.type === 'income' ? '+' : '-'}${fmtMoney(f.monthlyAmount)}
-                        </td>
-                        <td>${canEditMember(f.memberId) ? `<button class="icon-btn" data-del-fin="${esc(f.id)}" title="Delete">✕</button>` : ''}</td>
-                      </tr>
-                    `).join('')}
+                    ${filteredExpenses.map((exp) => {
+                      const cat = catMap[exp.categoryId];
+                      const who = exp.memberId === 'shared' ? 'Shared' : getMemberName(exp.memberId);
+                      return `
+                        <tr>
+                          <td class="tabular" style="white-space:nowrap;font-size:0.84rem;color:var(--text-secondary);">${esc(exp.date || '')}</td>
+                          <td>
+                            <div style="font-weight:600;">${esc(exp.title)}</div>
+                            ${exp.notes ? `<div style="font-size:0.76rem;color:var(--text-muted);">${esc(exp.notes)}</div>` : ''}
+                          </td>
+                          <td>${cat ? `<span class="badge badge-neutral">${esc(cat.icon)} ${esc(cat.name)}</span>` : '<span class="badge badge-neutral">Uncategorized</span>'}</td>
+                          <td style="font-size:0.84rem;">${esc(who)}</td>
+                          <td class="tabular" style="font-weight:700;color:var(--terracotta);">-${fmtMoney(exp.amount)}</td>
+                          <td style="white-space:nowrap;">
+                            <button class="icon-btn" data-p-edit-expense="${esc(exp.id)}" title="Edit">✎</button>
+                            <button class="icon-btn" data-p-del-expense="${esc(exp.id)}" title="Delete">✕</button>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
                   </tbody>
                 </table>
               </div>`
           }
         </section>
+      `;
+    } else if (sub === 'bills') {
+      const sortedBills = [...pb.mData.bills].sort((a, b) => (Number(a.dueDay) || 1) - (Number(b.dueDay) || 1));
+      subBodyHtml = `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">📅 Monthly Bills &amp; Due Dates — ${esc(fmtMonthLabel(appState.budgetMonth))}</h3>
+              <p class="card-subtitle">
+                ${pb.billsPaidCount} of ${pb.billsCount} bills paid · Paid <strong class="tabular">${fmtMoney(pb.billsPaidTotal)}</strong> / Total Due <strong class="tabular">${fmtMoney(pb.billsTotal)}</strong>
+                (Checking a bill as Paid automatically updates its category’s actual spending)
+              </p>
+            </div>
+            <button class="btn btn-sm btn-primary" data-p-add-bill>+ Add Bill</button>
+          </div>
+          ${sortedBills.length === 0
+            ? `<div class="empty-state">
+                Track fixed monthly bills like Mortgage/Rent, Electric, Internet, Car Payment, and Insurance here so nothing slips through the cracks.
+                <div style="margin-top:10px;"><button class="btn btn-sm btn-primary" data-p-add-bill>+ Add First Bill</button></div>
+              </div>`
+            : `<div class="stack" style="gap:8px;">
+                ${sortedBills.map((b) => {
+                  const cat = catMap[b.categoryId];
+                  return `
+                    <div class="bill-row ${b.paid ? 'is-paid' : ''}">
+                      <div class="row" style="gap:12px;">
+                        <button type="button" class="bill-check-btn" data-p-toggle-bill="${esc(b.id)}" aria-label="Toggle paid status for ${esc(b.title)}">
+                          ${b.paid ? '✓' : ''}
+                        </button>
+                        <div>
+                          <div class="row" style="gap:6px;">
+                            <strong style="${b.paid ? 'text-decoration:line-through;color:var(--text-secondary);' : ''}">${esc(b.title)}</strong>
+                            <span class="badge ${b.paid ? 'badge-sage' : 'badge-ochre'}">Due ${ordinalDay(b.dueDay)}</span>
+                            ${b.autopay ? `<span class="badge badge-indigo">Auto-Pay</span>` : ''}
+                            ${cat ? `<span class="badge badge-neutral">${esc(cat.icon)} ${esc(cat.name)}</span>` : ''}
+                          </div>
+                          <div style="font-size:0.76rem;color:var(--text-muted);margin-top:2px;">
+                            ${b.paid ? `Paid${b.paidDate ? ` on ${b.paidDate}` : ''}` : 'Unpaid — check off once paid'}
+                          </div>
+                        </div>
+                      </div>
+                      <div class="row" style="gap:8px;">
+                        <strong class="tabular" style="font-size:1rem;">${fmtMoney(b.amount)}</strong>
+                        <button class="icon-btn" data-p-edit-bill="${esc(b.id)}" title="Edit bill">✎</button>
+                        <button class="icon-btn" data-p-del-bill="${esc(b.id)}" title="Delete bill">✕</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </section>
+      `;
+    } else if (sub === 'savings') {
+      subBodyHtml = `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">🏦 Household Savings Goals &amp; Sinking Funds</h3>
+              <p class="card-subtitle">Total saved: <strong class="tabular">${fmtMoney(pb.totalSavingsSaved)}</strong> of <strong class="tabular">${fmtMoney(pb.totalSavingsTarget)}</strong> across ${pb.savingsGoals.length} fund${pb.savingsGoals.length === 1 ? '' : 's'}</p>
+            </div>
+            <button class="btn btn-sm btn-primary" data-p-add-sav>+ New Savings Fund</button>
+          </div>
+          ${pb.savingsGoals.length === 0
+            ? `<div class="empty-state">
+                Create real-life sinking funds for your Emergency Fund, Car Repairs, Holidays, or Family Vacations.
+                <div style="margin-top:10px;"><button class="btn btn-sm btn-primary" data-p-add-sav>+ Create First Savings Fund</button></div>
+              </div>`
+            : `<div class="grid grid-2">
+                ${pb.savingsGoals.map((g) => {
+                  const pct = g.targetAmount > 0 ? Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100)) : 0;
+                  const rem = Math.max(0, roundMoney(g.targetAmount - g.currentAmount));
+                  const monthsEta = g.monthlyTarget > 0 && rem > 0 ? Math.ceil(rem / g.monthlyTarget) : null;
+                  return `
+                    <div class="budget-savings-card">
+                      <div class="row-between">
+                        <div class="row" style="gap:10px;">
+                          <span style="font-size:1.45rem;">${esc(g.icon || '🛡️')}</span>
+                          <div>
+                            <div style="font-weight:700;font-size:0.98rem;">${esc(g.title)}</div>
+                            ${g.notes ? `<div style="font-size:0.77rem;color:var(--text-secondary);">${esc(g.notes)}</div>` : ''}
+                          </div>
+                        </div>
+                        <div class="row" style="gap:4px;">
+                          <button class="icon-btn" data-p-edit-sav="${esc(g.id)}" title="Edit">✎</button>
+                          <button class="icon-btn" data-p-del-sav="${esc(g.id)}" title="Delete">✕</button>
+                        </div>
+                      </div>
+                      <div class="row-between tabular" style="font-size:0.88rem;">
+                        <span><strong>${fmtMoney(g.currentAmount)}</strong> saved</span>
+                        <span style="color:var(--text-secondary);">Goal: <strong>${fmtMoney(g.targetAmount)}</strong> (${pct}%)</span>
+                      </div>
+                      <div class="meter-track">
+                        <div class="meter-fill ${pct >= 100 ? 'sage' : 'indigo'}" style="width:${pct}%;"></div>
+                      </div>
+                      <div class="row-between" style="font-size:0.78rem;color:var(--text-secondary);">
+                        <span>
+                          ${rem === 0
+                            ? '🎉 Goal fully funded!'
+                            : `${fmtMoney(rem)} to go${monthsEta ? ` · ~${monthsEta} mo at ${fmtMoney(g.monthlyTarget)}/mo` : ''}`
+                          }
+                        </span>
+                        <button class="btn btn-sm btn-primary" data-p-contrib-sav="${esc(g.id)}">+ Add Funds</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </section>
+      `;
+    }
+
+    return `
+      <div class="stack">
+        <!-- Month Selector & Quick Actions Bar -->
+        <div class="budget-month-bar">
+          <div class="budget-month-nav">
+            <button class="btn btn-sm btn-secondary" data-budget-month-shift="-1" title="Previous month">‹ Prev</button>
+            <div class="budget-month-label">${esc(fmtMonthLabel(appState.budgetMonth))}</div>
+            <button class="btn btn-sm btn-secondary" data-budget-month-shift="1" title="Next month">Next ›</button>
+            <input type="month" id="budget-month-picker" class="budget-month-picker" value="${esc(appState.budgetMonth)}" aria-label="Choose budget month" />
+            ${appState.budgetMonth !== localCurrentMonthIso() ? `<button class="btn btn-sm btn-ghost" data-budget-month-today>This Month</button>` : ''}
+          </div>
+          <div class="row">
+            ${hasPrevData ? `<button class="btn btn-sm btn-secondary" data-copy-prev-month title="Copy income, category plans, and bills from ${esc(fmtMonthLabel(prevMonthKey))}">📋 Copy ${esc(fmtMonthLabel(prevMonthKey).split(' ')[0])}</button>` : ''}
+            <button class="btn btn-sm btn-secondary" data-p-add-bill>+ Bill</button>
+            <button class="btn btn-sm btn-secondary" data-p-add-income>+ Income</button>
+            <button class="btn btn-sm btn-primary" data-p-add-expense>+ Expense</button>
+          </div>
+        </div>
+
+        <!-- KPI Summary Row -->
+        <div class="grid grid-4">
+          <div class="kpi-card">
+            <div class="kpi-label">Monthly Income</div>
+            <div class="kpi-value tabular" style="color:var(--indigo);">${fmtMoney(pb.totalIncome)}</div>
+            <div class="kpi-sub">${fmtMoney(pb.receivedIncome)} received · ${pb.mData.incomes.length} source${pb.mData.incomes.length === 1 ? '' : 's'}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Planned Budget</div>
+            <div class="kpi-value tabular">${fmtMoney(pb.totalPlanned)}</div>
+            <div class="kpi-sub" style="color:${pb.leftToBudget < 0 ? 'var(--terracotta)' : 'var(--text-secondary)'};">
+              ${pb.leftToBudget >= 0 ? `${fmtMoney(pb.leftToBudget)} left to assign` : `Over income by ${fmtMoney(Math.abs(pb.leftToBudget))}`}
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Actual Spent &amp; Paid</div>
+            <div class="kpi-value tabular" style="color:var(--terracotta);">${fmtMoney(pb.totalSpent)}</div>
+            <div class="kpi-sub">${pb.spentPctOfIncome}% of income · ${pb.billsPaidCount}/${pb.billsCount} bills paid</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Net Cash Flow</div>
+            <div class="kpi-value tabular" style="color:${pb.netCashFlow >= 0 ? 'var(--pine)' : 'var(--terracotta)'};">${fmtSignedMoney(pb.netCashFlow)}</div>
+            <div class="kpi-sub">${pb.netCashFlow >= 0 ? 'Positive monthly balance' : 'Spending exceeds income'}</div>
+          </div>
+        </div>
+
+        <!-- Parents Sub-Navigation Tabs -->
+        <div class="tabs">
+          <button class="tab-btn ${sub === 'overview' ? 'active' : ''}" data-parent-subtab="overview">📊 Categories &amp; Income</button>
+          <button class="tab-btn ${sub === 'expenses' ? 'active' : ''}" data-parent-subtab="expenses">🧾 Expenses (${pb.mData.expenses.length})</button>
+          <button class="tab-btn ${sub === 'bills' ? 'active' : ''}" data-parent-subtab="bills">📅 Bills &amp; Due Dates ${unpaidBillsCount > 0 ? `(${unpaidBillsCount} unpaid)` : `(${pb.billsCount})`}</button>
+          <button class="tab-btn ${sub === 'savings' ? 'active' : ''}" data-parent-subtab="savings">🏦 Savings &amp; Sinking Funds (${pb.savingsGoals.length})</button>
+        </div>
+
+        ${subBodyHtml}
+      </div>
+    `;
+  }
+
+  function renderKidsBudgetView() {
+    const kids = getChildMembers();
+    const viewerMe = currentMember();
+    const viewerIsKid = isChildMember(viewerMe);
+    const isParent = canManageKidBudgetAllowance();
+
+    if (kids.length === 0) {
+      return `
+        <section class="card">
+          <div class="empty-state">
+            <div style="font-size:2rem;margin-bottom:8px;">🎒</div>
+            <strong>No Kid Profiles Yet</strong>
+            <p style="margin:6px 0 14px;color:var(--text-secondary);">
+              Add a Child family member (Daughter, Son, etc.) in <strong>Members &amp; Roles</strong> to create their personal Kids Budget Planner!
+            </p>
+            ${isAdmin() ? `<button class="btn btn-primary" data-action="add-member">+ Add Child Member</button>` : ''}
+          </div>
+        </section>
+      `;
+    }
+
+    let selectedKidId = viewerIsKid ? viewerMe.id : appState.budgetSelectedKidId;
+    if (!selectedKidId || !kids.some((k) => k.id === selectedKidId)) {
+      selectedKidId = kids[0].id;
+      appState.budgetSelectedKidId = selectedKidId;
+    }
+
+    const kid = getMemberById(selectedKidId);
+    const ks = computeKidBudgetSummary(selectedKidId);
+    const canEdit = canEditKidBudget(selectedKidId);
+    const cur = appState.data.currency || '$';
+    const catMap = Object.fromEntries(ks.categoryRows.map((c) => [c.id, c]));
+
+    // Needs vs Wants vs Savings proportions for visual learning bar
+    const totalActivity = roundMoney(ks.needsSpent + ks.wantsSpent + ks.savingsPlanned);
+    const needsPct = totalActivity > 0 ? Math.round((ks.needsSpent / totalActivity) * 100) : 0;
+    const wantsPct = totalActivity > 0 ? Math.round((ks.wantsSpent / totalActivity) * 100) : 0;
+    const savePct = totalActivity > 0 ? Math.max(0, 100 - needsPct - wantsPct) : 0;
+
+    const purchaseFilter = appState.budgetKidPurchaseFilter || 'all';
+    const visiblePurchases = ks.kb.purchases.filter((p) => {
+      if (purchaseFilter === 'need') return p.needOrWant !== 'want';
+      if (purchaseFilter === 'want') return p.needOrWant === 'want';
+      return true;
+    });
+
+    const activeWishGoals = ks.kb.savingsGoals.filter((g) => !g.purchased);
+    const purchasedWishGoals = ks.kb.savingsGoals.filter((g) => g.purchased);
+
+    return `
+      <div class="stack">
+        <!-- Kid Selector Strip (visible to Parents/Admin when managing kids) -->
+        ${isParent ? `
+          <div class="kid-selector-strip">
+            ${kids.map((k) => {
+              const s = computeKidBudgetSummary(k.id);
+              return `
+                <button type="button" class="kid-pill-btn ${k.id === selectedKidId ? 'active' : ''}" data-select-kid-budget="${esc(k.id)}">
+                  ${renderMemberAvatar(k, { size: 'sm' })}
+                  <div>
+                    <div style="font-weight:700;font-size:0.92rem;">${esc(k.name)}</div>
+                    <div class="tabular" style="font-size:0.76rem;color:var(--text-secondary);">
+                      ${s.allowance > 0 ? `${fmtMoney(s.allowance)} ${getPeriodLabel(s.kb.periodType)} · ${fmtMoney(s.cashRemaining)} left` : 'Tap to set budget amount'}
+                    </div>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        <!-- Kid Budget Hero Banner -->
+        <section class="kid-hero-banner">
+          <div class="kid-hero-top">
+            <div class="row" style="gap:14px;">
+              ${renderMemberAvatar(kid, { size: 'lg' })}
+              <div>
+                <h2 class="kid-hero-title">🎒 ${esc(kid.name)}’s Budget Planner</h2>
+                <p class="kid-hero-sub">
+                  ${getPeriodLabel(ks.kb.periodType)} Budget · Started ${esc(fmtPrettyDate(ks.kb.periodStartedAt) || ks.kb.periodStartedAt)}
+                  ${ks.rolloverSavings > 0 ? ` · +${fmtMoney(ks.rolloverSavings)} bonus rolled-over savings` : ''}
+                </p>
+              </div>
+            </div>
+            <div class="row" style="gap:8px;">
+              ${isParent ? `
+                <button class="btn btn-sm kid-hero-btn" data-kid-set-allowance="${esc(kid.id)}">✎ ${ks.allowance > 0 ? 'Change Budget Amount' : 'Enter Kid Budget Amount'}</button>
+                <button class="btn btn-sm kid-hero-btn-ghost" data-kid-new-period="${esc(kid.id)}">↻ New Period</button>
+              ` : `
+                <span class="badge" style="background:rgba(255,255,255,0.16);color:#ffffff;">🔒 Budget Amount Set by Parents</span>
+              `}
+            </div>
+          </div>
+
+          ${ks.kb.parentNote ? `
+            <div class="kid-hero-note">
+              💬 <strong>From Parents:</strong> ${esc(ks.kb.parentNote)}
+            </div>
+          ` : ''}
+
+          <div class="kid-hero-stats tabular">
+            <div class="kid-hero-stat">
+              <div class="kid-hero-stat-label">Budget Given</div>
+              <div class="kid-hero-stat-val">${fmtMoney(ks.allowance)}</div>
+              <div class="kid-hero-stat-sub">${getPeriodLabel(ks.kb.periodType)} amount</div>
+            </div>
+            <div class="kid-hero-stat">
+              <div class="kid-hero-stat-label">Spent So Far</div>
+              <div class="kid-hero-stat-val">${fmtMoney(ks.totalSpent)}</div>
+              <div class="kid-hero-stat-sub">${ks.kb.purchases.length} purchase${ks.kb.purchases.length === 1 ? '' : 's'} logged</div>
+            </div>
+            <div class="kid-hero-stat">
+              <div class="kid-hero-stat-label">Saving for Wants</div>
+              <div class="kid-hero-stat-val">${fmtMoney(ks.totalSavingsPool)}</div>
+              <div class="kid-hero-stat-sub">${fmtMoney(ks.availableSavingsToAssign)} ready for goals</div>
+            </div>
+            <div class="kid-hero-stat">
+              <div class="kid-hero-stat-label">Still Available</div>
+              <div class="kid-hero-stat-val">${fmtMoney(ks.cashRemaining)}</div>
+              <div class="kid-hero-stat-sub">${ks.unassignedToPlan > 0 ? `${fmtMoney(ks.unassignedToPlan)} left to plan` : (ks.overPlanned > 0 ? `Over-planned ${fmtMoney(ks.overPlanned)}` : 'Every dollar planned!')}</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Educational Budget Coach Card -->
+        <section class="card kid-coach-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">🌟 Budget Coach — Learn as You Go</h3>
+              <p class="card-subtitle">Complete all 4 budgeting habits to master managing your own money!</p>
+            </div>
+            <span class="badge ${ks.completedSteps === 4 ? 'badge-sage' : 'badge-ochre'}">
+              ${ks.completedSteps}/4 Habits On Track
+            </span>
+          </div>
+
+          <div class="kid-coach-checklist">
+            ${ks.coachSteps.map((st) => `
+              <div class="kid-coach-step ${st.done ? 'done' : ''}">
+                <div class="kid-coach-step-title">${st.done ? '✅' : '⭕'} ${esc(st.title)}</div>
+                <div style="color:var(--text-secondary);font-size:0.78rem;">${esc(st.detail)}</div>
+              </div>
+            `).join('')}
+          </div>
+
+          ${ks.tips.length > 0 ? `
+            <div class="stack" style="gap:8px;margin-top:12px;">
+              ${ks.tips.map((t) => `
+                <div class="kid-coach-tip ${t.tone === 'warn' ? 'is-warn' : (t.tone === 'good' ? 'is-good' : '')}">
+                  ${t.tone === 'warn' ? '⚠️' : (t.tone === 'good' ? '🎉' : '💡')} ${esc(t.text)}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${totalActivity > 0 ? `
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-light);">
+              <div class="row-between" style="font-size:0.8rem;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                <strong>Where Your Money Is Going (Needs vs. Wants vs. Savings)</strong>
+                <div class="row tabular" style="gap:10px;font-size:0.78rem;">
+                  <span style="color:var(--pine);font-weight:700;">● Needs Spent: ${fmtMoney(ks.needsSpent)} (${needsPct}%)</span>
+                  <span style="color:var(--terracotta);font-weight:700;">● Wants Spent: ${fmtMoney(ks.wantsSpent)} (${wantsPct}%)</span>
+                  <span style="color:var(--ochre);font-weight:700;">● Planned Savings: ${fmtMoney(ks.savingsPlanned)} (${savePct}%)</span>
+                </div>
+              </div>
+              <div class="tri-bar">
+                <div class="tri-bar-seg" style="width:${needsPct}%;background:var(--pine);"></div>
+                <div class="tri-bar-seg" style="width:${wantsPct}%;background:var(--terracotta);"></div>
+                <div class="tri-bar-seg" style="width:${savePct}%;background:var(--ochre);"></div>
+              </div>
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- Step 1 & 2: Budget Buckets (Groceries, Personal Hygiene, Clothes, Saving for Things I Want) -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">📦 Step 1 &amp; 2: Plan Your Buckets &amp; Track Spending</h3>
+              <p class="card-subtitle">
+                Divide your <strong>${fmtMoney(ks.allowance)}</strong> across Groceries, Personal Hygiene, Clothes, and Saving for Things I Want.
+                Planned: <strong class="tabular">${fmtMoney(ks.totalPlanned)}</strong> ·
+                ${ks.overPlanned > 0
+                  ? `<span style="color:var(--terracotta);font-weight:700;">Over-planned by ${fmtMoney(ks.overPlanned)}!</span>`
+                  : `<span style="color:var(--pine);font-weight:700;">${fmtMoney(Math.max(0, ks.unassignedToPlan))} left to plan</span>`
+                }
+              </p>
+            </div>
+            ${canEdit ? `
+              <div class="row">
+                <button class="btn btn-sm btn-secondary" data-kid-smart-split="${esc(kid.id)}" title="Auto-fill a balanced starter budget">✨ Smart Split</button>
+                <button class="btn btn-sm btn-secondary" data-kid-plan-all="${esc(kid.id)}">✎ Plan All</button>
+                <button class="btn btn-sm btn-secondary" data-kid-add-bucket="${esc(kid.id)}">+ Bucket</button>
+                <button class="btn btn-sm btn-primary" data-kid-add-purchase="${esc(kid.id)}">+ Log Purchase</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="grid grid-2">
+            ${ks.categoryRows.map((cat) => {
+              const isSavings = cat.kind === 'savings';
+              const maxSlider = Math.max(ks.allowance, cat.planned, 20);
+              const fillColor = cat.overBudget ? 'terracotta' : (isSavings ? 'ochre' : (cat.pct >= 85 ? 'ochre' : 'pine'));
+              return `
+                <div class="kid-bucket-card ${isSavings ? 'is-savings' : ''} ${cat.overBudget ? 'is-over' : ''}">
+                  <div class="kid-bucket-head">
+                    <div class="row" style="gap:10px;align-items:flex-start;">
+                      <div class="kid-bucket-icon">${esc(cat.icon)}</div>
+                      <div>
+                        <div class="row" style="gap:6px;">
+                          <strong style="font-size:0.98rem;">${esc(cat.name)}</strong>
+                          <span class="badge ${isSavings ? 'badge-ochre' : (cat.kind === 'want' ? 'badge-plum' : 'badge-pine')}">
+                            ${isSavings ? 'Savings' : (cat.kind === 'want' ? 'Want' : 'Need')}
+                          </span>
+                        </div>
+                        ${cat.description ? `<div style="font-size:0.78rem;color:var(--text-secondary);margin-top:2px;">${esc(cat.description)}</div>` : ''}
+                      </div>
+                    </div>
+                    ${canEdit ? `
+                      <div class="row" style="gap:4px;">
+                        <button class="icon-btn" data-kid-edit-bucket="${esc(kid.id)}|${esc(cat.id)}" title="Edit bucket">✎</button>
+                        ${!isSavings && !['kc_groceries', 'kc_hygiene', 'kc_clothes'].includes(cat.id) ? `<button class="icon-btn" data-kid-del-bucket="${esc(kid.id)}|${esc(cat.id)}" title="Delete bucket">✕</button>` : ''}
+                      </div>
+                    ` : ''}
+                  </div>
+
+                  ${canEdit ? `
+                    <div class="kid-bucket-slider-row">
+                      <span style="font-size:0.76rem;font-weight:700;color:var(--text-secondary);">Plan:</span>
+                      <input
+                        type="range"
+                        min="0"
+                        max="${Math.ceil(maxSlider)}"
+                        step="1"
+                        value="${Math.round(cat.planned)}"
+                        data-kid-bucket-slider="${esc(kid.id)}|${esc(cat.id)}"
+                        aria-label="Planned dollars for ${esc(cat.name)}"
+                      />
+                      <span style="font-size:0.8rem;color:var(--text-muted);">${esc(cur)}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        class="budget-inline-input"
+                        style="width:78px;"
+                        value="${roundMoney(cat.planned)}"
+                        data-kid-bucket-plan="${esc(kid.id)}|${esc(cat.id)}"
+                        aria-label="Planned amount for ${esc(cat.name)}"
+                      />
+                    </div>
+                  ` : ''}
+
+                  <div>
+                    <div class="row-between tabular" style="font-size:0.84rem;margin-bottom:5px;">
+                      ${isSavings
+                        ? `<span>Moved to Wishes: <strong>${fmtMoney(cat.spent)}</strong></span>
+                           <span style="font-weight:700;color:var(--pine);">${fmtMoney(cat.remaining)} ready to save</span>`
+                        : `<span>Spent: <strong>${fmtMoney(cat.spent)}</strong> of <strong>${fmtMoney(cat.planned)}</strong></span>
+                           <span style="font-weight:700;color:${cat.overBudget ? 'var(--terracotta)' : 'var(--pine)'};">
+                             ${cat.overBudget ? `Over by ${fmtMoney(Math.abs(cat.remaining))}!` : `${fmtMoney(cat.remaining)} left`}
+                           </span>`
+                      }
+                    </div>
+                    <div class="meter-track">
+                      <div class="meter-fill ${fillColor}" style="width:${Math.min(100, cat.pct)}%;"></div>
+                    </div>
+                    ${isSavings && ks.rolloverSavings > 0 ? `
+                      <div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">
+                        Includes +${fmtMoney(ks.rolloverSavings)} rolled over from last period (Total pool: ${fmtMoney(cat.pool)})
+                      </div>
+                    ` : ''}
+                  </div>
+
+                  ${canEdit ? `
+                    <div class="row-between" style="margin-top:2px;">
+                      <span style="font-size:0.75rem;color:var(--text-muted);">
+                        ${ks.allowance > 0 ? `${Math.round((cat.planned / ks.allowance) * 100)}% of budget` : 'Set budget amount to begin'}
+                      </span>
+                      ${isSavings
+                        ? `<button class="btn btn-sm btn-primary" data-kid-save-transfer="${esc(kid.id)}">🐷 Put Into Wish Goal</button>`
+                        : `<button class="btn btn-sm btn-secondary" data-kid-add-purchase="${esc(kid.id)}|${esc(cat.id)}">+ Log Purchase</button>`
+                      }
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        <!-- Step 3: Saving for Things I Want (Wish Goals & Savings Jars) -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">🐷 Step 3: Saving for Things I Want</h3>
+              <p class="card-subtitle">
+                Available in Savings Bucket: <strong class="tabular" style="color:var(--pine);">${fmtMoney(ks.availableSavingsToAssign)}</strong> ·
+                Total saved in active wishes: <strong class="tabular">${fmtMoney(ks.totalSavedInGoals)}</strong>
+              </p>
+            </div>
+            ${canEdit ? `
+              <div class="row">
+                ${activeWishGoals.length > 0 ? `<button class="btn btn-sm btn-secondary" data-kid-save-transfer="${esc(kid.id)}">🐷 Move Savings</button>` : ''}
+                <button class="btn btn-sm btn-primary" data-kid-add-wish="${esc(kid.id)}">+ Add Something I Want</button>
+              </div>
+            ` : ''}
+          </div>
+
+          ${ks.kb.savingsGoals.length === 0
+            ? `<div class="empty-state">
+                What is something fun you want to save up for? Add a wish item (like headphones, sneakers, art supplies, or a game) and watch your savings jar fill up!
+                ${canEdit ? `<div style="margin-top:10px;"><button class="btn btn-sm btn-primary" data-kid-add-wish="${esc(kid.id)}">+ Add My First Wish Goal</button></div>` : ''}
+              </div>`
+            : `<div class="grid grid-2">
+                ${[...activeWishGoals, ...purchasedWishGoals].map((g) => {
+                  const pct = g.targetAmount > 0 ? Math.min(100, Math.round((g.savedAmount / g.targetAmount) * 100)) : 0;
+                  const toGo = Math.max(0, roundMoney(g.targetAmount - g.savedAmount));
+                  const isReady = !g.purchased && toGo <= 0;
+                  const periodsToGo = !g.purchased && toGo > 0 && ks.savingsPlanned > 0
+                    ? Math.ceil(toGo / ks.savingsPlanned)
+                    : null;
+                  const unitWord = ks.kb.periodType === 'weekly' ? 'week' : (ks.kb.periodType === 'biweekly' ? 'pay period' : 'month');
+                  return `
+                    <div class="kid-wish-card ${g.purchased ? 'is-purchased' : (isReady ? 'is-ready' : '')}">
+                      <div class="row-between">
+                        <div class="row" style="gap:10px;">
+                          <span style="font-size:1.55rem;">${esc(g.icon || '✨')}</span>
+                          <div>
+                            <div class="row" style="gap:6px;">
+                              <strong style="font-size:0.98rem;">${esc(g.title)}</strong>
+                              ${g.purchased ? `<span class="badge badge-sage">🎉 Bought!</span>` : (isReady ? `<span class="badge badge-pine">✓ Ready to Buy!</span>` : '')}
+                            </div>
+                            ${g.notes ? `<div style="font-size:0.78rem;color:var(--text-secondary);">${esc(g.notes)}</div>` : ''}
+                          </div>
+                        </div>
+                        ${canEdit ? `
+                          <div class="row" style="gap:4px;">
+                            <button class="icon-btn" data-kid-edit-wish="${esc(kid.id)}|${esc(g.id)}" title="Edit wish">✎</button>
+                            <button class="icon-btn" data-kid-del-wish="${esc(kid.id)}|${esc(g.id)}" title="Delete wish">✕</button>
+                          </div>
+                        ` : ''}
+                      </div>
+
+                      <div class="row-between tabular" style="font-size:0.86rem;">
+                        <span>Saved: <strong>${fmtMoney(g.savedAmount)}</strong></span>
+                        <span style="color:var(--text-secondary);">Price: <strong>${fmtMoney(g.targetAmount)}</strong> (${pct}%)</span>
+                      </div>
+                      <div class="meter-track">
+                        <div class="meter-fill ${g.purchased || isReady ? 'sage' : 'ochre'}" style="width:${pct}%;"></div>
+                      </div>
+
+                      <div class="row-between" style="font-size:0.78rem;color:var(--text-secondary);">
+                        <span>
+                          ${g.purchased
+                            ? `Achieved${g.purchasedAt ? ` on ${g.purchasedAt}` : ''}!`
+                            : isReady
+                              ? 'You saved the full price!'
+                              : `${fmtMoney(toGo)} to go${periodsToGo ? ` · ~${periodsToGo} ${unitWord}${periodsToGo === 1 ? '' : 's'} at ${fmtMoney(ks.savingsPlanned)}/${unitWord}` : ''}`
+                          }
+                        </span>
+                        ${canEdit && !g.purchased ? `
+                          <div class="row" style="gap:6px;">
+                            ${isReady
+                              ? `<button class="btn btn-sm btn-primary" data-kid-buy-wish="${esc(kid.id)}|${esc(g.id)}">🎉 Mark Purchased</button>`
+                              : `<button class="btn btn-sm btn-primary" data-kid-save-transfer="${esc(kid.id)}|${esc(g.id)}">+ Add Savings</button>`
+                            }
+                          </div>
+                        ` : ''}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+          }
+        </section>
+
+        <!-- Step 4: Purchase Log & Spending Diary -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">🧾 Purchases &amp; Spending Diary</h3>
+              <p class="card-subtitle">
+                ${ks.kb.purchases.length} purchase${ks.kb.purchases.length === 1 ? '' : 's'} this period ·
+                Needs: <strong class="tabular">${fmtMoney(ks.needsSpent)}</strong> · Wants: <strong class="tabular">${fmtMoney(ks.wantsSpent)}</strong>
+              </p>
+            </div>
+            <div class="row">
+              <div class="tabs" style="margin:0;">
+                <button class="tab-btn ${purchaseFilter === 'all' ? 'active' : ''}" data-kid-purchase-filter="all">All</button>
+                <button class="tab-btn ${purchaseFilter === 'need' ? 'active' : ''}" data-kid-purchase-filter="need">Needs</button>
+                <button class="tab-btn ${purchaseFilter === 'want' ? 'active' : ''}" data-kid-purchase-filter="want">Wants</button>
+              </div>
+              ${canEdit ? `<button class="btn btn-sm btn-primary" data-kid-add-purchase="${esc(kid.id)}">+ Log Purchase</button>` : ''}
+            </div>
+          </div>
+
+          ${visiblePurchases.length === 0
+            ? `<div class="empty-state">No purchases logged yet for this period. Whenever you buy groceries, hygiene items, or clothes, log them here to see how much is left in each bucket!</div>`
+            : `<div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Item</th>
+                      <th>Bucket</th>
+                      <th>Need / Want</th>
+                      <th>Cost</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${visiblePurchases.map((p) => {
+                      const cat = catMap[p.categoryId];
+                      return `
+                        <tr>
+                          <td class="tabular" style="white-space:nowrap;font-size:0.84rem;color:var(--text-secondary);">${esc(p.date || '')}</td>
+                          <td>
+                            <div style="font-weight:600;">${esc(p.title)}</div>
+                            ${p.reflection ? `<div style="font-size:0.76rem;color:var(--text-muted);">“${esc(p.reflection)}”</div>` : ''}
+                          </td>
+                          <td>${cat ? `<span class="badge badge-neutral">${esc(cat.icon)} ${esc(cat.name)}</span>` : '<span class="badge badge-neutral">Other</span>'}</td>
+                          <td><span class="badge ${p.needOrWant === 'want' ? 'badge-ochre' : 'badge-sage'}">${p.needOrWant === 'want' ? '✨ Want' : '✅ Need'}</span></td>
+                          <td class="tabular" style="font-weight:700;color:var(--terracotta);">-${fmtMoney(p.amount)}</td>
+                          <td style="white-space:nowrap;">
+                            ${canEdit ? `
+                              <button class="icon-btn" data-kid-edit-purchase="${esc(kid.id)}|${esc(p.id)}" title="Edit">✎</button>
+                              <button class="icon-btn" data-kid-del-purchase="${esc(kid.id)}|${esc(p.id)}" title="Delete">✕</button>
+                            ` : ''}
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>`
+          }
+        </section>
+
+        ${ks.kb.periodHistory.length > 0 ? `
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">📚 Past Budget Periods</h3>
+                <p class="card-subtitle">Track how ${esc(kid.name)}’s budgeting habits grow over time.</p>
+              </div>
+            </div>
+            <div class="item-list">
+              ${ks.kb.periodHistory.slice(0, 6).map((h) => `
+                <div class="item-row">
+                  <div>
+                    <div class="item-title">${esc(h.startedAt)} → ${esc(h.endedAt)} <span class="badge badge-neutral">${getPeriodLabel(h.periodType)}</span></div>
+                    <div class="item-meta">Budget: ${fmtMoney(h.allowanceAmount)} · Spent: ${fmtMoney(h.totalSpent)} · Saved to Wishes: ${fmtMoney(h.totalSavedToGoals)}</div>
+                  </div>
+                  ${h.rolledOver > 0 ? `<span class="badge badge-sage">+${fmtMoney(h.rolledOver)} rolled to savings</span>` : `<span class="badge badge-neutral">Completed</span>`}
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderFinancesView() {
+    ensureBudgetSchema(appState.data);
+    const viewerIsParent = canManageParentBudget();
+    const activeTab = viewerIsParent ? (appState.budgetTab === 'kids' ? 'kids' : 'parents') : 'kids';
+    const kids = getChildMembers();
+    const pb = viewerIsParent ? computeParentBudgetSummary(appState.budgetMonth) : null;
+
+    return `
+      <div class="stack">
+        ${viewerIsParent ? `
+          <div class="budget-mode-switcher" role="tablist" aria-label="Budget Planner Mode">
+            <button type="button" role="tab" aria-selected="${activeTab === 'parents'}" class="budget-mode-card parents-mode ${activeTab === 'parents' ? 'active' : ''}" data-budget-tab="parents">
+              <div class="budget-mode-icon">💼</div>
+              <div style="min-width:0;flex:1;">
+                <div class="budget-mode-title">
+                  <span>Parents Budget Planner</span>
+                  ${pb ? `<span class="badge ${pb.netCashFlow >= 0 ? 'badge-indigo' : 'badge-danger'} tabular">${fmtSignedMoney(pb.netCashFlow)}</span>` : ''}
+                </div>
+                <div class="budget-mode-desc">Real-life monthly income, 50/30/20 categories, bills, expenses &amp; sinking funds</div>
+              </div>
+            </button>
+            <button type="button" role="tab" aria-selected="${activeTab === 'kids'}" class="budget-mode-card kids-mode ${activeTab === 'kids' ? 'active' : ''}" data-budget-tab="kids">
+              <div class="budget-mode-icon">🎒</div>
+              <div style="min-width:0;flex:1;">
+                <div class="budget-mode-title">
+                  <span>Kids Budget Planner</span>
+                  <span class="badge badge-pine">${kids.length} kid${kids.length === 1 ? '' : 's'}</span>
+                </div>
+                <div class="budget-mode-desc">Enter kid budget amounts &amp; teach groceries, personal hygiene, clothes &amp; saving for wants</div>
+              </div>
+            </button>
+          </div>
+        ` : ''}
+
+        ${activeTab === 'parents' && viewerIsParent ? renderParentsBudgetView() : renderKidsBudgetView()}
       </div>
     `;
   }
@@ -11666,7 +12593,7 @@
                 <div class="item-row">
                   <div>
                     <div class="item-title">✓ What You Can Update</div>
-                    <div class="item-meta">Your own profile details, responsibilities, obligations, personal needs, self-added tasks, checking off your assigned chores, your goals, your monthly income/resources, redeeming your own points, and logging your own care &amp; emotional exchanges.</div>
+                    <div class="item-meta">Your own profile details, responsibilities, obligations, personal needs, self-added tasks, checking off your assigned chores, your goals, your budget planner, redeeming your own points, and logging your own care &amp; emotional exchanges.</div>
                   </div>
                 </div>
                 <div class="item-row">
@@ -12691,12 +13618,12 @@
      ========================= */
 
   const VIEW_META = {
-    overview: { title: 'Family Scales', subtitle: 'Emotional balance, household fulfillment, and financial value across the family' },
+    overview: { title: 'Family Scales', subtitle: 'Emotional balance, household fulfillment, and family budget planning' },
     members: { title: 'Members & Roles', subtitle: 'Each member’s role, responsibilities, obligations, needs, chores, goals & personal scales' },
     chores: { title: 'Chores & Work', subtitle: 'Assign tasks, verify completion, and award points that feed the fulfillment scale' },
     needs: { title: 'Needs & Emotional Care', subtitle: 'Track personal needs, how members fulfill each other’s needs, and emotional given/taken' },
     rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
-    finances: { title: 'Income & Resources Scale', subtitle: 'Compare monthly income brought in against resources used by each member' },
+    finances: { title: 'Budget Planner', subtitle: 'Real-life household budget planning for Parents & hands-on budgeting practice for Kids' },
     advice: { title: 'AI Advice Chat', subtitle: 'Chat with Free AI (not a) Therapist right inside HearthScale — reference tool only, not licensed therapy' },
     partners: { title: 'Knot & Weave', subtitle: 'Private space for mutually linked partners & Admin — live mood, horniness, pokes & purrs, intimacy, trust, happiness, and love' },
     access: { title: 'Profiles & Access', subtitle: 'Admin controls, personal member profiles, and sign-in PIN security' },
@@ -12820,8 +13747,13 @@
 
     // Header
     const meta = VIEW_META[appState.currentView] || VIEW_META.overview;
-    document.getElementById('page-title').textContent = meta.title;
-    document.getElementById('page-subtitle').textContent = meta.subtitle;
+    if (appState.currentView === 'finances' && !canManageParentBudget()) {
+      document.getElementById('page-title').textContent = 'Kids Budget Planner';
+      document.getElementById('page-subtitle').textContent = 'Practice budgeting for groceries, personal hygiene, clothes, and saving for things you want';
+    } else {
+      document.getElementById('page-title').textContent = meta.title;
+      document.getElementById('page-subtitle').textContent = meta.subtitle;
+    }
 
     // Content (preserve active Daily Q&A typing state across live sync re-renders)
     const content = document.getElementById('app-content');
@@ -13504,8 +14436,285 @@
       if (action === 'add-chore') return openChoreModal();
       if (action === 'add-goal') return openGoalModal();
       if (action === 'add-reward') return openRewardModal();
-      if (action === 'add-finance' || action === 'add-finance-income') return openFinanceModal(null, 'income');
-      if (action === 'add-finance-resource') return openFinanceModal(null, 'resource');
+      if (action === 'add-finance') return openFinanceModal(null, 'expense');
+      if (action === 'add-finance-income') return openFinanceModal(null, 'income');
+      if (action === 'add-finance-resource') return openFinanceModal(null, 'expense');
+      if (action === 'add-kid-purchase-overview') {
+        const kidId = target.dataset.kidId || currentMemberId();
+        if (kidId) return openKidPurchaseModal(kidId);
+        return;
+      }
+
+      // Budget Planner navigation & Parents Budget actions
+      if (target.dataset.budgetTab) {
+        if (target.dataset.budgetTab === 'parents' && !canManageParentBudget()) {
+          showToast('Parents Budget Planner is restricted to Parents / Guardians & Admin');
+          return;
+        }
+        appState.budgetTab = target.dataset.budgetTab === 'kids' ? 'kids' : 'parents';
+        return renderApp();
+      }
+      if (target.hasAttribute('data-open-parent-budget')) {
+        if (!canManageParentBudget()) return showToast('Parents Budget Planner is for Parents & Admin');
+        appState.budgetTab = 'parents';
+        return switchView('finances');
+      }
+      if (target.dataset.openKidBudget) {
+        appState.budgetTab = 'kids';
+        appState.budgetSelectedKidId = target.dataset.openKidBudget;
+        return switchView('finances');
+      }
+      if (target.dataset.parentSubtab) {
+        appState.budgetParentSubtab = target.dataset.parentSubtab;
+        return renderApp();
+      }
+      if (target.dataset.budgetMonthShift) {
+        const delta = Number(target.dataset.budgetMonthShift) || 0;
+        appState.budgetMonth = shiftMonthIso(appState.budgetMonth, delta);
+        return renderApp();
+      }
+      if (target.hasAttribute('data-budget-month-today')) {
+        appState.budgetMonth = localCurrentMonthIso();
+        return renderApp();
+      }
+      if (target.hasAttribute('data-copy-prev-month')) {
+        if (!guardParentBudget('copying last month’s budget')) return;
+        const prevKey = shiftMonthIso(appState.budgetMonth, -1);
+        const prev = getParentMonthData(prevKey, false);
+        if (!prev) return showToast('No previous month budget found to copy');
+        const curMonth = getParentMonthData(appState.budgetMonth, true);
+        if ((curMonth.incomes.length > 0 || curMonth.bills.length > 0) && !confirm(`Copy income sources, category plans, and unpaid bills from ${fmtMonthLabel(prevKey)} into ${fmtMonthLabel(appState.budgetMonth)}?`)) {
+          return;
+        }
+        curMonth.categoryBudgets = { ...curMonth.categoryBudgets, ...prev.categoryBudgets };
+        for (const inc of prev.incomes) {
+          if (inc.frequency === 'onetime') continue;
+          curMonth.incomes.push({
+            ...inc,
+            id: uid('inc'),
+            received: false,
+            date: `${appState.budgetMonth}-01`,
+          });
+        }
+        for (const b of prev.bills) {
+          curMonth.bills.push({
+            ...b,
+            id: uid('bill'),
+            paid: false,
+            paidDate: null,
+          });
+        }
+        persistState();
+        renderApp();
+        showToast(`Copied plan & recurring bills from ${fmtMonthLabel(prevKey)}`);
+        return;
+      }
+
+      if (target.hasAttribute('data-p-add-income')) return openParentIncomeModal();
+      if (target.dataset.pEditIncome) {
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        const inc = mData?.incomes.find((x) => x.id === target.dataset.pEditIncome);
+        if (inc) return openParentIncomeModal(inc);
+        return;
+      }
+      if (target.dataset.pDelIncome) {
+        if (!guardParentBudget('deleting income')) return;
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        if (mData) mData.incomes = mData.incomes.filter((x) => x.id !== target.dataset.pDelIncome);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.pToggleIncomeRec) {
+        if (!guardParentBudget('updating income status')) return;
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        const inc = mData?.incomes.find((x) => x.id === target.dataset.pToggleIncomeRec);
+        if (inc) {
+          inc.received = !inc.received;
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+
+      if (target.hasAttribute('data-p-add-cat')) return openParentCategoryModal();
+      if (target.dataset.pEditCat) {
+        const cat = appState.data.budgetPlanner?.parent?.categories?.find((c) => c.id === target.dataset.pEditCat);
+        if (cat) return openParentCategoryModal(cat);
+        return;
+      }
+      if (target.dataset.pDelCat) {
+        if (!guardParentBudget('deleting a budget category')) return;
+        const catId = target.dataset.pDelCat;
+        const cats = appState.data.budgetPlanner?.parent?.categories || [];
+        if (cats.length <= 1) return showToast('Keep at least one budget category');
+        const cat = cats.find((c) => c.id === catId);
+        if (!cat || !confirm(`Delete category "${cat.name}"? Existing expenses will remain in your ledger.`)) return;
+        appState.data.budgetPlanner.parent.categories = cats.filter((c) => c.id !== catId);
+        persistState();
+        return renderApp();
+      }
+
+      if (target.hasAttribute('data-p-add-expense')) return openParentExpenseModal();
+      if (target.dataset.pAddExpenseCat) return openParentExpenseModal(target.dataset.pAddExpenseCat);
+      if (target.dataset.pEditExpense) {
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        const exp = mData?.expenses.find((x) => x.id === target.dataset.pEditExpense);
+        if (exp) return openParentExpenseModal(exp.categoryId, exp);
+        return;
+      }
+      if (target.dataset.pDelExpense) {
+        if (!guardParentBudget('deleting an expense')) return;
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        if (mData) mData.expenses = mData.expenses.filter((x) => x.id !== target.dataset.pDelExpense);
+        persistState();
+        return renderApp();
+      }
+
+      if (target.hasAttribute('data-p-add-bill')) return openParentBillModal();
+      if (target.dataset.pEditBill) {
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        const b = mData?.bills.find((x) => x.id === target.dataset.pEditBill);
+        if (b) return openParentBillModal(b);
+        return;
+      }
+      if (target.dataset.pDelBill) {
+        if (!guardParentBudget('deleting a bill')) return;
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        if (mData) mData.bills = mData.bills.filter((x) => x.id !== target.dataset.pDelBill);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.pToggleBill) {
+        if (!guardParentBudget('updating bill status')) return;
+        const mData = getParentMonthData(appState.budgetMonth, false);
+        const b = mData?.bills.find((x) => x.id === target.dataset.pToggleBill);
+        if (b) {
+          b.paid = !b.paid;
+          b.paidDate = b.paid ? localTodayIso() : null;
+          persistState();
+          renderApp();
+          showToast(b.paid ? `✓ Marked "${b.title}" paid` : `Marked "${b.title}" unpaid`);
+        }
+        return;
+      }
+
+      if (target.hasAttribute('data-p-add-sav')) return openParentSavingsGoalModal();
+      if (target.dataset.pEditSav) {
+        const g = appState.data.budgetPlanner?.parent?.savingsGoals?.find((x) => x.id === target.dataset.pEditSav);
+        if (g) return openParentSavingsGoalModal(g);
+        return;
+      }
+      if (target.dataset.pDelSav) {
+        if (!guardParentBudget('deleting a savings fund')) return;
+        const list = appState.data.budgetPlanner?.parent?.savingsGoals || [];
+        const g = list.find((x) => x.id === target.dataset.pDelSav);
+        if (!g || !confirm(`Remove savings fund "${g.title}"?`)) return;
+        appState.data.budgetPlanner.parent.savingsGoals = list.filter((x) => x.id !== g.id);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.pContribSav) return openParentSavingsContributionModal(target.dataset.pContribSav);
+
+      // Kids Budget Planner actions
+      if (target.dataset.selectKidBudget) {
+        appState.budgetSelectedKidId = target.dataset.selectKidBudget;
+        return renderApp();
+      }
+      if (target.dataset.kidSetAllowance) return openKidAllowanceModal(target.dataset.kidSetAllowance);
+      if (target.dataset.kidNewPeriod) return openKidNewPeriodModal(target.dataset.kidNewPeriod);
+      if (target.dataset.kidPlanAll) return openKidPlanAllModal(target.dataset.kidPlanAll);
+      if (target.dataset.kidSmartSplit) {
+        const kidId = target.dataset.kidSmartSplit;
+        if (!guardKidBudgetEdit(kidId)) return;
+        return applyKidSmartSplit(kidId, true);
+      }
+      if (target.dataset.kidAddBucket) return openKidBucketModal(target.dataset.kidAddBucket);
+      if (target.dataset.kidEditBucket) {
+        const [kidId, catId] = target.dataset.kidEditBucket.split('|');
+        const kb = getKidBudget(kidId, false);
+        const cat = kb?.categories.find((c) => c.id === catId);
+        if (cat) return openKidBucketModal(kidId, cat);
+        return;
+      }
+      if (target.dataset.kidDelBucket) {
+        const [kidId, catId] = target.dataset.kidDelBucket.split('|');
+        if (!guardKidBudgetEdit(kidId)) return;
+        const kb = getKidBudget(kidId, false);
+        const cat = kb?.categories.find((c) => c.id === catId);
+        if (!cat || cat.kind === 'savings') return;
+        if (!confirm(`Remove bucket "${cat.name}"?`)) return;
+        kb.categories = kb.categories.filter((c) => c.id !== catId);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.kidAddPurchase) {
+        const [kidId, catId] = target.dataset.kidAddPurchase.split('|');
+        return openKidPurchaseModal(kidId, catId || null);
+      }
+      if (target.dataset.kidEditPurchase) {
+        const [kidId, pid] = target.dataset.kidEditPurchase.split('|');
+        const kb = getKidBudget(kidId, false);
+        const p = kb?.purchases.find((x) => x.id === pid);
+        if (p) return openKidPurchaseModal(kidId, p.categoryId, p);
+        return;
+      }
+      if (target.dataset.kidDelPurchase) {
+        const [kidId, pid] = target.dataset.kidDelPurchase.split('|');
+        if (!guardKidBudgetEdit(kidId)) return;
+        const kb = getKidBudget(kidId, false);
+        if (kb) kb.purchases = kb.purchases.filter((x) => x.id !== pid);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.kidPurchaseFilter) {
+        appState.budgetKidPurchaseFilter = target.dataset.kidPurchaseFilter;
+        return renderApp();
+      }
+      if (target.dataset.kidAddWish) return openKidWishGoalModal(target.dataset.kidAddWish);
+      if (target.dataset.kidEditWish) {
+        const [kidId, gid] = target.dataset.kidEditWish.split('|');
+        const kb = getKidBudget(kidId, false);
+        const g = kb?.savingsGoals.find((x) => x.id === gid);
+        if (g) return openKidWishGoalModal(kidId, g);
+        return;
+      }
+      if (target.dataset.kidDelWish) {
+        const [kidId, gid] = target.dataset.kidDelWish.split('|');
+        if (!guardKidBudgetEdit(kidId)) return;
+        const kb = getKidBudget(kidId, false);
+        const g = kb?.savingsGoals.find((x) => x.id === gid);
+        if (!g || !confirm(`Remove wish goal "${g.title}"?`)) return;
+        if (!g.purchased && g.savedAmount > 0) {
+          // Return saved money from this period's transfers or rollover so kid doesn't lose saved dollars
+          const periodSavedForGoal = roundMoney(
+            kb.savingsTransfers.filter((tr) => tr.goalId === gid).reduce((s, tr) => s + (Number(tr.amount) || 0), 0)
+          );
+          kb.savingsTransfers = kb.savingsTransfers.filter((tr) => tr.goalId !== gid);
+          const olderSaved = Math.max(0, roundMoney(g.savedAmount - periodSavedForGoal));
+          if (olderSaved > 0) kb.rolloverSavings = roundMoney(kb.rolloverSavings + olderSaved);
+        }
+        kb.savingsGoals = kb.savingsGoals.filter((x) => x.id !== gid);
+        persistState();
+        return renderApp();
+      }
+      if (target.dataset.kidSaveTransfer) {
+        const [kidId, gid] = target.dataset.kidSaveTransfer.split('|');
+        return openKidSaveTransferModal(kidId, gid || null);
+      }
+      if (target.dataset.kidBuyWish) {
+        const [kidId, gid] = target.dataset.kidBuyWish.split('|');
+        if (!guardKidBudgetEdit(kidId)) return;
+        const kb = getKidBudget(kidId, false);
+        const g = kb?.savingsGoals.find((x) => x.id === gid);
+        if (g) {
+          g.purchased = true;
+          g.purchasedAt = localTodayIso();
+          persistState();
+          renderApp();
+          showToast(`🎉 Congrats! You saved up and achieved "${g.title}"!`);
+        }
+        return;
+      }
 
       // Member-scoped add/edit/delete
       if (target.dataset.editAvatar) return openMainAvatarModal({ type: 'member', memberId: target.dataset.editAvatar });
@@ -13527,6 +14736,8 @@
         appState.data.chores = appState.data.chores.filter((c) => c.assignedTo !== m.id);
         appState.data.goals = appState.data.goals.filter((g) => g.memberId !== m.id);
         appState.data.financialItems = appState.data.financialItems.filter((f) => f.memberId !== m.id);
+        if (appState.data.budgetPlanner?.kids) delete appState.data.budgetPlanner.kids[m.id];
+        if (appState.budgetSelectedKidId === m.id) appState.budgetSelectedKidId = null;
         appState.data.emotionalLogs = appState.data.emotionalLogs.filter((el) => el.giverId !== m.id && el.receiverId !== m.id);
         appState.data.needFulfillments = appState.data.needFulfillments.filter((nf) => nf.helperId !== m.id && nf.recipientId !== m.id);
         appState.data.redemptions = appState.data.redemptions.filter((rd) => rd.memberId !== m.id);
@@ -13857,6 +15068,57 @@
         return;
       }
 
+      if (t.id === 'budget-month-picker' && t.value) {
+        appState.budgetMonth = t.value;
+        renderApp();
+        return;
+      }
+
+      if (t.hasAttribute('data-toggle-include-kids-allowance')) {
+        if (!guardParentBudget('updating budget settings')) {
+          t.checked = Boolean(appState.data.budgetPlanner?.includeKidsAllowanceInParentBudget);
+          return;
+        }
+        ensureBudgetSchema(appState.data);
+        appState.data.budgetPlanner.includeKidsAllowanceInParentBudget = t.checked;
+        persistState();
+        renderApp();
+        return;
+      }
+
+      if (t.dataset.pCatLimit) {
+        if (!guardParentBudget('updating category budget limit')) return renderApp();
+        const catId = t.dataset.pCatLimit;
+        const val = Math.max(0, roundMoney(t.value));
+        const mObj = getParentMonthData(appState.budgetMonth, true);
+        mObj.categoryBudgets[catId] = val;
+        const cat = appState.data.budgetPlanner?.parent?.categories?.find((c) => c.id === catId);
+        if (cat && cat.defaultMonthlyLimit === 0) cat.defaultMonthlyLimit = val;
+        persistState();
+        renderApp();
+        return;
+      }
+
+      if (t.id === 'p-exp-filter-cat') {
+        appState.budgetExpenseFilterCat = t.value || 'all';
+        renderApp();
+        return;
+      }
+
+      if (t.dataset.kidBucketPlan || t.dataset.kidBucketSlider) {
+        const key = t.dataset.kidBucketPlan || t.dataset.kidBucketSlider;
+        const [kidId, catId] = key.split('|');
+        if (!guardKidBudgetEdit(kidId)) return renderApp();
+        const kb = getKidBudget(kidId, true);
+        const cat = kb?.categories.find((c) => c.id === catId);
+        if (cat) {
+          cat.plannedAmount = Math.max(0, roundMoney(t.value));
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+
       if (t.dataset.needStatus) {
         const [mid, nid] = t.dataset.needStatus.split('|');
         if (!guardMemberEdit(mid)) return renderApp();
@@ -13934,11 +15196,27 @@
       }
     });
 
-    // Delegated input (preserve Daily Q&A drafts & live-preview Horniness slider)
+    // Delegated input (preserve Daily Q&A drafts, live-preview sliders & budget expense search)
     content.addEventListener('input', (e) => {
       const t = e.target;
       if (t?.dataset?.qaDraftKey) {
         appState.partnerQaDrafts[t.dataset.qaDraftKey] = t.value;
+      }
+      if (t?.id === 'p-exp-search') {
+        appState.budgetExpenseSearch = t.value;
+        const pos = t.selectionStart;
+        renderApp();
+        const nextInp = document.getElementById('p-exp-search');
+        if (nextInp) {
+          nextInp.focus();
+          if (typeof pos === 'number') nextInp.setSelectionRange(pos, pos);
+        }
+        return;
+      }
+      if (t?.dataset?.kidBucketSlider) {
+        const key = t.dataset.kidBucketSlider;
+        const numInp = content.querySelector(`input[data-kid-bucket-plan="${CSS.escape(key)}"]`);
+        if (numInp) numInp.value = t.value;
       }
       if (t?.dataset?.quickHorniness) {
         const [, memberId] = t.dataset.quickHorniness.split('|');
