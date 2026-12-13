@@ -4306,18 +4306,36 @@
     const lifetimePoints = earnedFromChores + earnedFromGoals;
     const availablePoints = Math.max(0, lifetimePoints - pointsSpent);
 
-    // 4. Overall Value to the Family: Income vs Resources Used
-    const incomeTotal = data.financialItems
-      .filter((f) => f.memberId === id && f.type === 'income')
-      .reduce((s, f) => s + (Number(f.monthlyAmount) || 0), 0);
-    const resourceTotal = data.financialItems
-      .filter((f) => f.memberId === id && f.type === 'resource')
-      .reduce((s, f) => s + (Number(f.monthlyAmount) || 0), 0);
+    // 4. Budget Summary (Parents Real-Life Budget vs Kids Budget Planner)
+    const bp = ensureBudgetSchema(data).budgetPlanner;
+    let incomeTotal = 0;
+    let resourceTotal = 0;
+    let budgetMode = isChildMember(member) ? 'kid' : 'parent';
+    if (budgetMode === 'kid') {
+      const kb = getKidBudget(id);
+      const ks = computeKidBudgetSummary(id);
+      incomeTotal = kb ? ks.allowance : 0;
+      resourceTotal = kb ? ks.totalSpent : 0;
+    } else {
+      const mData = getParentMonthData(appState.budgetMonth, false);
+      if (mData) {
+        incomeTotal = roundMoney(
+          mData.incomes
+            .filter((inc) => inc.memberId === id)
+            .reduce((s, inc) => s + (Number(inc.monthlyAmount ?? inc.amount) || 0), 0)
+        );
+        resourceTotal = roundMoney(
+          mData.expenses
+            .filter((exp) => exp.memberId === id)
+            .reduce((s, exp) => s + (Number(exp.amount) || 0), 0)
+        );
+      }
+    }
     const estLaborHoursMonthly = Math.round((choreEffortDone * 0.75 + respEffectivePoints * 1.1 + othersFulfilledImpact * 0.5) * 4);
     const estLaborValue = Math.round(estLaborHoursMonthly * (Number(data.hourlyHouseholdRate) || 20));
-    const effectiveValueIn = incomeTotal + (data.includeHouseholdLaborInValue ? estLaborValue : 0);
-    const netValue = effectiveValueIn - resourceTotal;
-    const coverageRatio = resourceTotal > 0 ? Math.round((effectiveValueIn / resourceTotal) * 100) : (effectiveValueIn > 0 ? 100 : 0);
+    const effectiveValueIn = incomeTotal;
+    const netValue = roundMoney(effectiveValueIn - resourceTotal);
+    const coverageRatio = incomeTotal > 0 ? Math.round((resourceTotal / incomeTotal) * 100) : 0;
 
     return {
       member,
@@ -4350,6 +4368,7 @@
       lifetimePoints,
       pointsSpent,
       availablePoints,
+      budgetMode,
       incomeTotal,
       resourceTotal,
       estLaborHoursMonthly,
@@ -4357,6 +4376,348 @@
       effectiveValueIn,
       netValue,
       coverageRatio,
+    };
+  }
+
+  function toMonthlyEquivalent(amount, frequency = 'monthly') {
+    const num = Math.max(0, roundMoney(amount));
+    if (frequency === 'weekly') return roundMoney((num * 52) / 12);
+    if (frequency === 'biweekly') return roundMoney((num * 26) / 12);
+    return num;
+  }
+
+  function getPeriodLabel(periodType) {
+    if (periodType === 'weekly') return 'Weekly';
+    if (periodType === 'biweekly') return 'Bi-Weekly';
+    return 'Monthly';
+  }
+
+  function getParentMonthData(monthKey = appState.budgetMonth, createIfMissing = true) {
+    ensureBudgetSchema(appState.data);
+    const bp = appState.data.budgetPlanner;
+    const key = String(monthKey || localCurrentMonthIso());
+    if (!bp.parent.months[key]) {
+      if (!createIfMissing) return null;
+      const defaults = {};
+      for (const cat of bp.parent.categories) {
+        defaults[cat.id] = Math.max(0, roundMoney(cat.defaultMonthlyLimit));
+      }
+      bp.parent.months[key] = {
+        incomes: [],
+        categoryBudgets: defaults,
+        expenses: [],
+        bills: [],
+      };
+    }
+    const mObj = bp.parent.months[key];
+    if (!Array.isArray(mObj.incomes)) mObj.incomes = [];
+    if (!mObj.categoryBudgets || typeof mObj.categoryBudgets !== 'object') mObj.categoryBudgets = {};
+    if (!Array.isArray(mObj.expenses)) mObj.expenses = [];
+    if (!Array.isArray(mObj.bills)) mObj.bills = [];
+    return mObj;
+  }
+
+  function getKidBudget(kidId, createIfMissing = true) {
+    if (!kidId || !appState.data) return null;
+    ensureBudgetSchema(appState.data);
+    const bp = appState.data.budgetPlanner;
+    if (!bp.kids[kidId]) {
+      if (!createIfMissing) return null;
+      bp.kids[kidId] = createDefaultKidBudget();
+    }
+    return bp.kids[kidId];
+  }
+
+  function getKidsMonthlyAllowanceTotal() {
+    ensureBudgetSchema(appState.data);
+    const kids = getChildMembers();
+    let total = 0;
+    for (const k of kids) {
+      const kb = getKidBudget(k.id, false);
+      if (!kb) continue;
+      total += toMonthlyEquivalent(kb.allowanceAmount, kb.periodType);
+    }
+    return roundMoney(total);
+  }
+
+  function computeParentBudgetSummary(monthKey = appState.budgetMonth) {
+    ensureBudgetSchema(appState.data);
+    const bp = appState.data.budgetPlanner;
+    const mData = getParentMonthData(monthKey, false) || {
+      incomes: [],
+      categoryBudgets: {},
+      expenses: [],
+      bills: [],
+    };
+    const categories = bp.parent.categories;
+
+    const totalIncome = roundMoney(
+      mData.incomes.reduce((s, inc) => s + (Number(inc.monthlyAmount ?? inc.amount) || 0), 0)
+    );
+    const receivedIncome = roundMoney(
+      mData.incomes
+        .filter((inc) => inc.received)
+        .reduce((s, inc) => s + (Number(inc.monthlyAmount ?? inc.amount) || 0), 0)
+    );
+
+    // Map category spending from expenses + paid bills
+    const spentByCat = {};
+    for (const exp of mData.expenses) {
+      const cid = exp.categoryId || 'uncategorized';
+      spentByCat[cid] = roundMoney((spentByCat[cid] || 0) + (Number(exp.amount) || 0));
+    }
+    const billsTotal = roundMoney(mData.bills.reduce((s, b) => s + (Number(b.amount) || 0), 0));
+    const billsPaidTotal = roundMoney(
+      mData.bills.filter((b) => b.paid).reduce((s, b) => s + (Number(b.amount) || 0), 0)
+    );
+    const billsPaidCount = mData.bills.filter((b) => b.paid).length;
+    for (const b of mData.bills) {
+      if (b.paid) {
+        const cid = b.categoryId || 'uncategorized';
+        spentByCat[cid] = roundMoney((spentByCat[cid] || 0) + (Number(b.amount) || 0));
+      }
+    }
+
+    const categoryRows = categories.map((cat) => {
+      const hasOverride = Object.prototype.hasOwnProperty.call(mData.categoryBudgets, cat.id);
+      const planned = roundMoney(hasOverride ? mData.categoryBudgets[cat.id] : cat.defaultMonthlyLimit);
+      const spent = roundMoney(spentByCat[cat.id] || 0);
+      const remaining = roundMoney(planned - spent);
+      const pct = planned > 0 ? Math.round((spent / planned) * 100) : (spent > 0 ? 100 : 0);
+      const overBudget = spent > planned && (planned > 0 || spent > 0);
+      return { ...cat, planned, spent, remaining, pct, overBudget };
+    });
+
+    const knownCatIds = new Set(categories.map((c) => c.id));
+    let uncategorizedSpent = 0;
+    for (const [cid, amt] of Object.entries(spentByCat)) {
+      if (!knownCatIds.has(cid)) uncategorizedSpent = roundMoney(uncategorizedSpent + amt);
+    }
+
+    const kidsAllowanceMonthly = getKidsMonthlyAllowanceTotal();
+    const includeKids = Boolean(bp.includeKidsAllowanceInParentBudget);
+    const kidsLineAmount = includeKids ? kidsAllowanceMonthly : 0;
+
+    const categoryPlannedTotal = roundMoney(categoryRows.reduce((s, c) => s + c.planned, 0));
+    const categorySpentTotal = roundMoney(categoryRows.reduce((s, c) => s + c.spent, 0) + uncategorizedSpent);
+
+    const totalPlanned = roundMoney(categoryPlannedTotal + kidsLineAmount);
+    const totalSpent = roundMoney(categorySpentTotal + kidsLineAmount);
+    const leftToBudget = roundMoney(totalIncome - totalPlanned);
+    const netCashFlow = roundMoney(totalIncome - totalSpent);
+    const spentPctOfIncome = totalIncome > 0 ? Math.round((totalSpent / totalIncome) * 100) : 0;
+    const plannedPctOfIncome = totalIncome > 0 ? Math.round((totalPlanned / totalIncome) * 100) : 0;
+
+    const groups = {
+      needs: { label: 'Needs', targetPct: 50, planned: kidsLineAmount, spent: kidsLineAmount, color: 'pine' },
+      wants: { label: 'Wants', targetPct: 30, planned: 0, spent: 0, color: 'ochre' },
+      savings: { label: 'Savings & Debt', targetPct: 20, planned: 0, spent: 0, color: 'indigo' },
+    };
+    for (const row of categoryRows) {
+      const g = groups[row.group] || groups.needs;
+      g.planned = roundMoney(g.planned + row.planned);
+      g.spent = roundMoney(g.spent + row.spent);
+    }
+    for (const g of Object.values(groups)) {
+      g.plannedPct = totalIncome > 0 ? Math.round((g.planned / totalIncome) * 100) : 0;
+      g.spentPct = totalIncome > 0 ? Math.round((g.spent / totalIncome) * 100) : 0;
+    }
+
+    const savingsGoals = bp.parent.savingsGoals || [];
+    const totalSavingsSaved = roundMoney(savingsGoals.reduce((s, g) => s + (Number(g.currentAmount) || 0), 0));
+    const totalSavingsTarget = roundMoney(savingsGoals.reduce((s, g) => s + (Number(g.targetAmount) || 0), 0));
+
+    return {
+      monthKey,
+      mData,
+      totalIncome,
+      receivedIncome,
+      totalPlanned,
+      totalSpent,
+      leftToBudget,
+      netCashFlow,
+      spentPctOfIncome,
+      plannedPctOfIncome,
+      categoryRows,
+      uncategorizedSpent,
+      kidsAllowanceMonthly,
+      includeKids,
+      billsTotal,
+      billsPaidTotal,
+      billsPaidCount,
+      billsCount: mData.bills.length,
+      groups,
+      savingsGoals,
+      totalSavingsSaved,
+      totalSavingsTarget,
+    };
+  }
+
+  function computeKidBudgetSummary(kidId) {
+    const kb = getKidBudget(kidId, false) || createDefaultKidBudget();
+    const allowance = Math.max(0, roundMoney(kb.allowanceAmount));
+    const rolloverSavings = Math.max(0, roundMoney(kb.rolloverSavings));
+    const monthlyEquivalent = toMonthlyEquivalent(allowance, kb.periodType);
+
+    const spentByCat = {};
+    let needsSpent = 0;
+    let wantsSpent = 0;
+    for (const p of kb.purchases) {
+      const amt = Math.max(0, roundMoney(p.amount));
+      const cid = p.categoryId || 'other';
+      spentByCat[cid] = roundMoney((spentByCat[cid] || 0) + amt);
+      if (p.needOrWant === 'want') wantsSpent = roundMoney(wantsSpent + amt);
+      else needsSpent = roundMoney(needsSpent + amt);
+    }
+
+    const movedToGoalsThisPeriod = roundMoney(
+      kb.savingsTransfers.reduce((s, tr) => s + Math.max(0, roundMoney(tr.amount)), 0)
+    );
+
+    const totalPlanned = roundMoney(
+      kb.categories.reduce((s, c) => s + Math.max(0, roundMoney(c.plannedAmount)), 0)
+    );
+    const unassignedToPlan = roundMoney(allowance - totalPlanned);
+    const overPlanned = unassignedToPlan < 0 ? roundMoney(Math.abs(unassignedToPlan)) : 0;
+
+    const savingsCat = kb.categories.find((c) => c.kind === 'savings');
+    const savingsPlanned = savingsCat ? Math.max(0, roundMoney(savingsCat.plannedAmount)) : 0;
+    const totalSavingsPool = roundMoney(savingsPlanned + rolloverSavings);
+    const availableSavingsToAssign = Math.max(0, roundMoney(totalSavingsPool - movedToGoalsThisPeriod));
+
+    const categoryRows = kb.categories.map((cat) => {
+      const planned = Math.max(0, roundMoney(cat.plannedAmount));
+      if (cat.kind === 'savings') {
+        const pool = roundMoney(planned + rolloverSavings);
+        const used = movedToGoalsThisPeriod;
+        const remaining = roundMoney(pool - used);
+        const pct = pool > 0 ? Math.min(100, Math.round((used / pool) * 100)) : 0;
+        return {
+          ...cat,
+          planned,
+          pool,
+          spent: used,
+          remaining,
+          pct,
+          overBudget: false,
+        };
+      }
+      const spent = roundMoney(spentByCat[cat.id] || 0);
+      const remaining = roundMoney(planned - spent);
+      const pct = planned > 0 ? Math.round((spent / planned) * 100) : (spent > 0 ? 100 : 0);
+      const overBudget = spent > planned && spent > 0;
+      return {
+        ...cat,
+        planned,
+        pool: planned,
+        spent,
+        remaining,
+        pct,
+        overBudget,
+      };
+    });
+
+    const totalSpent = roundMoney(needsSpent + wantsSpent);
+    const totalCashOut = roundMoney(totalSpent + movedToGoalsThisPeriod);
+    const cashRemaining = roundMoney(allowance + rolloverSavings - totalCashOut);
+    const spendableRemaining = roundMoney(allowance - totalSpent - savingsPlanned);
+
+    const totalSavedInGoals = roundMoney(
+      kb.savingsGoals
+        .filter((g) => !g.purchased)
+        .reduce((s, g) => s + Math.max(0, roundMoney(g.savedAmount)), 0)
+    );
+    const savingsRatePct = allowance > 0 ? Math.round((savingsPlanned / allowance) * 100) : 0;
+
+    // Educational Coach Checklist & Tips
+    const hasAllowance = allowance > 0;
+    const stepPlannedAll = hasAllowance && overPlanned === 0 && unassignedToPlan === 0;
+    const needCats = categoryRows.filter((c) => c.kind === 'need');
+    const stepCoveredNeeds = hasAllowance && needCats.length > 0 && needCats.every((c) => c.planned > 0);
+    const stepSavingForWants = hasAllowance && savingsPlanned > 0;
+    const overBuckets = categoryRows.filter((c) => c.overBudget);
+    const stepStayedOnBudget = hasAllowance && overBuckets.length === 0;
+
+    const coachSteps = [
+      { title: '1. Give Every Dollar a Job', done: stepPlannedAll, detail: stepPlannedAll ? 'Every dollar is planned!' : (overPlanned > 0 ? `Over-planned by ${fmtMoney(overPlanned)}` : `${fmtMoney(Math.max(0, unassignedToPlan))} still unassigned`) },
+      { title: '2. Cover Needs First', done: stepCoveredNeeds, detail: stepCoveredNeeds ? 'Groceries, hygiene & clothes funded' : 'Plan dollars for each essential bucket' },
+      { title: '3. Save for Things I Want', done: stepSavingForWants, detail: stepSavingForWants ? `Saving ${savingsRatePct}% (${fmtMoney(savingsPlanned)})` : 'Set aside money in your Savings bucket' },
+      { title: '4. Stay Inside Buckets', done: stepStayedOnBudget, detail: stepStayedOnBudget ? 'All spending buckets on track' : `${overBuckets.length} bucket${overBuckets.length === 1 ? '' : 's'} over plan` },
+    ];
+    const completedSteps = coachSteps.filter((s) => s.done).length;
+
+    const tips = [];
+    if (!hasAllowance) {
+      tips.push({
+        tone: 'info',
+        text: 'Ask a parent to enter your budget amount above to kick off your budgeting plan!',
+      });
+    } else {
+      if (overPlanned > 0) {
+        tips.push({
+          tone: 'warn',
+          text: `You planned ${fmtMoney(overPlanned)} more than your ${fmtMoney(allowance)} budget. Lower one or more buckets until Unassigned is $0 — in real life you can only spend what you have!`,
+        });
+      } else if (unassignedToPlan > 0) {
+        tips.push({
+          tone: 'info',
+          text: `You have ${fmtMoney(unassignedToPlan)} without a job yet. Try assigning it to Groceries, Personal Hygiene, Clothes, or Saving for Things I Want (or click "Smart Split" to see an example!).`,
+        });
+      }
+      if (!stepCoveredNeeds) {
+        const emptyNeedNames = needCats.filter((c) => c.planned <= 0).map((c) => c.name);
+        if (emptyNeedNames.length > 0) {
+          tips.push({
+            tone: 'info',
+            text: `Needs come first! Don’t forget to plan a little money for ${emptyNeedNames.join(' & ')} before spending on extras.`,
+          });
+        }
+      }
+      if (overBuckets.length > 0) {
+        tips.push({
+          tone: 'warn',
+          text: `Heads up: ${overBuckets.map((b) => b.name).join(', ')} went over budget. That’s a great budgeting lesson — either pause buying there or shift planned dollars from another bucket to stay balanced.`,
+        });
+      }
+      if (stepPlannedAll && stepCoveredNeeds && stepSavingForWants && stepStayedOnBudget) {
+        tips.push({
+          tone: 'good',
+          text: `Awesome budgeting! You covered your needs, stayed inside every bucket, and set aside ${fmtMoney(savingsPlanned)} (${savingsRatePct}%) for things you want.`,
+        });
+      }
+      if (availableSavingsToAssign > 0 && kb.savingsGoals.filter((g) => !g.purchased).length === 0) {
+        tips.push({
+          tone: 'info',
+          text: `You have ${fmtMoney(availableSavingsToAssign)} ready in your Savings bucket! Add something you want below so you can watch your progress grow.`,
+        });
+      }
+    }
+
+    return {
+      kb,
+      allowance,
+      rolloverSavings,
+      monthlyEquivalent,
+      totalPlanned,
+      unassignedToPlan,
+      overPlanned,
+      savingsPlanned,
+      totalSavingsPool,
+      movedToGoalsThisPeriod,
+      availableSavingsToAssign,
+      categoryRows,
+      needsSpent,
+      wantsSpent,
+      totalSpent,
+      totalCashOut,
+      cashRemaining,
+      spendableRemaining,
+      totalSavedInGoals,
+      savingsRatePct,
+      coachSteps,
+      completedSteps,
+      tips,
+      overBuckets,
     };
   }
 
@@ -4389,13 +4750,12 @@
     const metNeeds = metrics.reduce((s, m) => s + m.needsMet, 0);
     const partialNeeds = metrics.reduce((s, m) => s + m.needsPartial, 0);
 
-    const totalIncome = metrics.reduce((s, m) => s + m.incomeTotal, 0);
-    const totalEffectiveValueIn = metrics.reduce((s, m) => s + m.effectiveValueIn, 0);
-    const totalResources = metrics.reduce((s, m) => s + m.resourceTotal, 0);
-    const netFamilyValue = totalEffectiveValueIn - totalResources;
-    const familyCoverageRatio = totalResources > 0
-      ? Math.round((totalEffectiveValueIn / totalResources) * 100)
-      : (totalEffectiveValueIn > 0 ? 100 : 0);
+    const parentBudget = computeParentBudgetSummary(appState.budgetMonth);
+    const totalIncome = parentBudget.totalIncome;
+    const totalEffectiveValueIn = parentBudget.totalIncome;
+    const totalResources = parentBudget.totalSpent;
+    const netFamilyValue = parentBudget.netCashFlow;
+    const familyCoverageRatio = parentBudget.spentPctOfIncome;
 
     return {
       metrics,
@@ -4411,6 +4771,7 @@
       totalNeeds,
       metNeeds,
       partialNeeds,
+      parentBudget,
       totalIncome,
       totalEffectiveValueIn,
       totalResources,
