@@ -3084,9 +3084,11 @@
     } else {
       appState.currentView = target.type === 'member' ? 'members' : 'overview';
     }
+    renderApp();
     syncNotificationPermissionState().finally(() => {
       checkIncomingPartnerAlerts({ notify: true });
-      renderApp();
+      renderPartnerAlertBanner();
+      if (appState.currentView === 'partners') renderApp();
     });
     const label = target.type === 'admin' ? getAdminName() : (getMemberName(target.memberId) || 'Member');
     showToast(`Signed in as ${label}`);
