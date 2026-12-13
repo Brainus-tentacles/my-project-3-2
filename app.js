@@ -98,6 +98,93 @@
     { level: 10, emoji: '💥', title: 'Off the Charts', detail: 'Come get me right now!', tier: 'blazing' },
   ];
 
+  const PARENT_BUDGET_DEFAULT_CATEGORIES = [
+    { id: 'pc_housing', name: 'Housing / Rent / Mortgage', group: 'needs', icon: '🏠', defaultMonthlyLimit: 0 },
+    { id: 'pc_utilities', name: 'Utilities, Water & Internet', group: 'needs', icon: '💡', defaultMonthlyLimit: 0 },
+    { id: 'pc_groceries', name: 'Household Groceries', group: 'needs', icon: '🛒', defaultMonthlyLimit: 0 },
+    { id: 'pc_transport', name: 'Gas, Car & Transportation', group: 'needs', icon: '🚗', defaultMonthlyLimit: 0 },
+    { id: 'pc_health', name: 'Insurance & Healthcare', group: 'needs', icon: '🩺', defaultMonthlyLimit: 0 },
+    { id: 'pc_phone', name: 'Phone & Essentials', group: 'needs', icon: '📱', defaultMonthlyLimit: 0 },
+    { id: 'pc_dining', name: 'Dining Out & Takeout', group: 'wants', icon: '🍽️', defaultMonthlyLimit: 0 },
+    { id: 'pc_fun', name: 'Family Fun & Subscriptions', group: 'wants', icon: '🎬', defaultMonthlyLimit: 0 },
+    { id: 'pc_personal', name: 'Clothing, Personal & Home', group: 'wants', icon: '🛍️', defaultMonthlyLimit: 0 },
+    { id: 'pc_emergency', name: 'Emergency & Savings', group: 'savings', icon: '🏦', defaultMonthlyLimit: 0 },
+    { id: 'pc_debt', name: 'Debt Payoff / Extra Payments', group: 'savings', icon: '💳', defaultMonthlyLimit: 0 },
+  ];
+
+  const KID_BUDGET_DEFAULT_CATEGORIES = [
+    {
+      id: 'kc_groceries',
+      name: 'Groceries & Snacks',
+      icon: '🛒',
+      kind: 'need',
+      description: 'Food, snacks, drinks, and meals you choose',
+      smartSplitPct: 30,
+    },
+    {
+      id: 'kc_hygiene',
+      name: 'Personal Hygiene',
+      icon: '🧴',
+      kind: 'need',
+      description: 'Soap, shampoo, toothpaste, deodorant & skincare',
+      smartSplitPct: 15,
+    },
+    {
+      id: 'kc_clothes',
+      name: 'Clothes & Shoes',
+      icon: '👕',
+      kind: 'need',
+      description: 'Everyday outfits, shoes, jackets & accessories',
+      smartSplitPct: 25,
+    },
+    {
+      id: 'kc_savings',
+      name: 'Saving for Things I Want',
+      icon: '🐷',
+      kind: 'savings',
+      description: 'Setting money aside for bigger wishes & goals',
+      smartSplitPct: 30,
+    },
+  ];
+
+  const KID_WISH_ICONS = ['🎧', '🎮', '👟', '🎨', '📱', '🎸', '🚲', '📚', '🧸', '🎟️', '💄', '✨'];
+  const PARENT_SAVINGS_ICONS = ['🛡️', '✈️', '🚗', '🏡', '🎓', '🎄', '🔧', '💍', '💰'];
+
+  function localCurrentMonthIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function shiftMonthIso(ym, deltaMonths) {
+    const [y, m] = String(ym || localCurrentMonthIso()).split('-').map(Number);
+    const d = new Date(y || new Date().getFullYear(), (m || 1) - 1 + deltaMonths, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function fmtMonthLabel(ym) {
+    const [y, m] = String(ym || localCurrentMonthIso()).split('-').map(Number);
+    if (!y || !m) return String(ym || '');
+    const d = new Date(y, m - 1, 1);
+    return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  }
+
+  function ordinalDay(n) {
+    const num = Math.max(1, Math.min(31, Number(n) || 1));
+    const mod100 = num % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+    const last = num % 10;
+    if (last === 1) return `${num}st`;
+    if (last === 2) return `${num}nd`;
+    if (last === 3) return `${num}rd`;
+    return `${num}th`;
+  }
+
+  function roundMoney(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(n * 100) / 100;
+  }
+
   const appState = {
     data: null,
     session: null, // null | { type: 'admin' } | { type: 'member', memberId: string }
@@ -121,6 +208,13 @@
     partnerNotificationPermission: typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
     pendingOpenPartnersView: false,
     choresFilterStatus: 'all',
+    budgetTab: 'parents', // 'parents' | 'kids'
+    budgetMonth: localCurrentMonthIso(),
+    budgetParentSubtab: 'overview', // 'overview' | 'expenses' | 'bills' | 'savings'
+    budgetExpenseFilterCat: 'all',
+    budgetExpenseSearch: '',
+    budgetSelectedKidId: null,
+    budgetKidPurchaseFilter: 'all', // 'all' | 'need' | 'want'
     networkMode: 'local', // 'local' | 'lan' | 'cloud'
     networkInfo: null,
     cloudConfig: null, // { dbUrl, roomKey, authToken }
@@ -375,15 +469,25 @@
   }
 
   function fmtMoney(amount, currency = appState.data?.currency || '$') {
-    const num = Number(amount) || 0;
+    const num = roundMoney(amount);
     const sign = num < 0 ? '-' : '';
-    return `${sign}${currency}${Math.abs(num).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    const abs = Math.abs(num);
+    const hasCents = Math.abs(abs - Math.round(abs)) > 0.001;
+    return `${sign}${currency}${abs.toLocaleString(undefined, {
+      minimumFractionDigits: hasCents ? 2 : 0,
+      maximumFractionDigits: 2,
+    })}`;
   }
 
   function fmtSignedMoney(amount, currency = appState.data?.currency || '$') {
-    const num = Number(amount) || 0;
+    const num = roundMoney(amount);
     const sign = num > 0 ? '+' : num < 0 ? '-' : '';
-    return `${sign}${currency}${Math.abs(num).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+    const abs = Math.abs(num);
+    const hasCents = Math.abs(abs - Math.round(abs)) > 0.001;
+    return `${sign}${currency}${abs.toLocaleString(undefined, {
+      minimumFractionDigits: hasCents ? 2 : 0,
+      maximumFractionDigits: 2,
+    })}`;
   }
 
   function showToast(message) {
@@ -536,6 +640,20 @@
 
   function isParentGuardian(member) {
     return Boolean(member && member.memberCategory === 'Adult' && member.memberSubcategory === 'Parent / Guardian');
+  }
+
+  function isChildMember(member) {
+    return Boolean(member && member.memberCategory === 'Child');
+  }
+
+  function getChildMembers() {
+    if (!appState.data?.members) return [];
+    return appState.data.members.filter(isChildMember);
+  }
+
+  function getAdultMembers() {
+    if (!appState.data?.members) return [];
+    return appState.data.members.filter((m) => !isChildMember(m));
   }
 
   function getMemberCategoryBadge(member) {
@@ -3023,6 +3141,38 @@
     if (isAdmin()) return true;
     const me = currentMemberId();
     return Boolean(me && memberId && me === memberId);
+  }
+
+  function isParentSession() {
+    if (isAdmin()) return true;
+    const me = currentMember();
+    return isParentGuardian(me);
+  }
+
+  function canManageParentBudget() {
+    return isParentSession();
+  }
+
+  function canManageKidBudgetAllowance() {
+    return isParentSession();
+  }
+
+  function canEditKidBudget(kidId) {
+    if (isParentSession()) return true;
+    const me = currentMemberId();
+    return Boolean(me && kidId && me === kidId);
+  }
+
+  function guardParentBudget(actionLabel = 'managing the parents budget') {
+    if (canManageParentBudget()) return true;
+    showToast(`Parent / Guardian or Admin profile required for ${actionLabel}`);
+    return false;
+  }
+
+  function guardKidBudgetEdit(kidId) {
+    if (canEditKidBudget(kidId)) return true;
+    showToast('You can only update your own kid budget plan');
+    return false;
   }
 
   function guardAdmin(actionLabel = 'this action') {
