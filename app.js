@@ -3405,8 +3405,18 @@
     if (target.type === 'member') {
       appState.selectedMemberId = target.memberId;
       appState.focusMemberId = 'all';
-    } else if (appState.data.members.length > 0 && !appState.selectedMemberId) {
-      appState.selectedMemberId = appState.data.members[0].id;
+      const signedInMember = getMemberById(target.memberId);
+      if (isChildMember(signedInMember)) {
+        appState.budgetTab = 'kids';
+        appState.budgetSelectedKidId = target.memberId;
+      } else {
+        appState.budgetTab = 'parents';
+      }
+    } else {
+      appState.budgetTab = 'parents';
+      if (appState.data.members.length > 0 && !appState.selectedMemberId) {
+        appState.selectedMemberId = appState.data.members[0].id;
+      }
     }
     if (appState.pendingOpenPartnersView && canAccessPartnerSpace()) {
       appState.currentView = 'partners';
@@ -3514,6 +3524,11 @@
       rewards: [],
       redemptions: [],
       financialItems: [],
+      budgetPlanner: createDefaultBudgetPlanner([
+        { id: 'm_kadee', memberCategory: 'Adult' },
+        { id: 'm_river', memberCategory: 'Child' },
+        { id: 'm_wayne', memberCategory: 'Adult' },
+      ]),
       partnerSpaces: {},
     };
   }
@@ -3540,6 +3555,7 @@
       rewards: [],
       redemptions: [],
       financialItems: [],
+      budgetPlanner: createDefaultBudgetPlanner([]),
       partnerSpaces: {},
     };
   }
