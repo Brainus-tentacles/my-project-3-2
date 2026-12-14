@@ -195,6 +195,17 @@
     focusMemberId: 'all',
     selectedMemberId: null,
     memberTab: 'profile',
+    mindspaceProfileKey: null,
+    mindspaceSubtab: 'all', // 'all' | 'braindump' | 'notepad'
+    mindspaceCategoryFilter: 'all', // 'all' | 'task' | 'want_need' | 'idea' | 'thought'
+    mindspaceHideDone: false,
+    mindspaceSearch: '',
+    mindspaceDrafts: {}, // { [profileKey]: string }
+    notepadFilter: 'all', // 'all' | 'need' | 'want' | 'done'
+    notepadSaveTimers: {}, // { [profileKey]: timeoutId }
+    notepadSaveState: {}, // { [profileKey]: 'saved' | 'saving' }
+    bdDictatingKey: null,
+    bdSpeechRec: null,
     partnerTab: 'moments',
     partnerAriaExpanded: false,
     adviceChatMounted: false,
