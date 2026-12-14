@@ -472,6 +472,18 @@
       "created_at": "2026-12-13T21:31:06.109Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "ab6303ee-3658-453a-ae85-5d3bd9bb3791",
+      "role": "user",
+      "content": "Can you add a brain dump feature to each profile that will sort through what you've dumped and sort it into tasks(by priority level), personal wants/needs, cool ideas, and random thoughts. As well as a notepad to list things that each individual needs/wants to do for themselves.",
+      "status": "pending",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-14T07:29:59.564Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
