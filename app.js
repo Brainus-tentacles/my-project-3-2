@@ -3222,6 +3222,602 @@
     return data;
   }
 
+  /* =========================
+     Profile Brain Dump & Personal Notepad
+     ========================= */
+
+  const BRAIN_DUMP_CATEGORIES = {
+    task: {
+      id: 'task',
+      label: 'Tasks',
+      shortLabel: 'Task',
+      icon: '✅',
+      badgeClass: 'badge-pine',
+      subtitle: 'Action items automatically ranked by priority level',
+    },
+    want_need: {
+      id: 'want_need',
+      label: 'Personal Wants & Needs',
+      shortLabel: 'Want / Need',
+      icon: '💛',
+      badgeClass: 'badge-rose',
+      subtitle: 'Things you personally want, crave, or need for yourself',
+    },
+    idea: {
+      id: 'idea',
+      label: 'Cool Ideas',
+      shortLabel: 'Cool Idea',
+      icon: '💡',
+      badgeClass: 'badge-ochre',
+      subtitle: 'Creative sparks, projects, plans, and "what if" brainstorms',
+    },
+    thought: {
+      id: 'thought',
+      label: 'Random Thoughts',
+      shortLabel: 'Thought',
+      icon: '💭',
+      badgeClass: 'badge-plum',
+      subtitle: 'Musings, observations, reflections, and shower thoughts',
+    },
+  };
+
+  const BRAIN_DUMP_PRIORITIES = {
+    high: { id: 'high', rank: 0, label: 'High Priority', shortLabel: 'High', emoji: '🔴', badgeClass: 'badge-terracotta' },
+    medium: { id: 'medium', rank: 1, label: 'Medium Priority', shortLabel: 'Medium', emoji: '🟠', badgeClass: 'badge-ochre' },
+    low: { id: 'low', rank: 2, label: 'Low Priority', shortLabel: 'Low', emoji: '🟢', badgeClass: 'badge-sage' },
+  };
+
+  const SAMPLE_BRAIN_DUMP_TEXT = [
+    'URGENT pay the electric bill before 5pm today!',
+    'Call the dentist to schedule a cleaning this week',
+    'Fold the laundry whenever I get a chance',
+    'I really need 30 minutes of quiet alone time to recharge',
+    'I want to get new running shoes soon',
+    'What if we set up a backyard movie projector for family nights?',
+    'Maybe start a little herb garden on the kitchen windowsill',
+    'Why do songs get stuck in your head right when you try to sleep lol',
+  ].join('\n');
+
+  function createDefaultProfileMindspace() {
+    return {
+      privateToOwner: false,
+      items: [],
+      dumpHistory: [],
+      notepad: {
+        freeform: '',
+        updatedAt: null,
+        items: [],
+      },
+    };
+  }
+
+  function normalizeProfileMindspace(ms) {
+    const base = createDefaultProfileMindspace();
+    if (!ms || typeof ms !== 'object') return base;
+    base.privateToOwner = Boolean(ms.privateToOwner);
+    if (Array.isArray(ms.items)) {
+      base.items = ms.items
+        .filter((it) => it && typeof it === 'object' && String(it.text || '').trim())
+        .map((it) => {
+          const cat = BRAIN_DUMP_CATEGORIES[it.category] ? it.category : 'thought';
+          const prio = BRAIN_DUMP_PRIORITIES[it.priority] ? it.priority : 'medium';
+          const wnType = it.wantNeedType === 'need' || it.wantNeedType === 'want' ? it.wantNeedType : 'need';
+          return {
+            id: it.id || uid('bd'),
+            text: String(it.text).trim(),
+            category: cat,
+            priority: prio,
+            wantNeedType: wnType,
+            done: Boolean(it.done),
+            pinned: Boolean(it.pinned),
+            reason: String(it.reason || '').trim(),
+            dumpId: it.dumpId || null,
+            createdAt: it.createdAt || new Date().toISOString(),
+          };
+        });
+    }
+    if (Array.isArray(ms.dumpHistory)) {
+      base.dumpHistory = ms.dumpHistory
+        .filter((d) => d && typeof d === 'object' && String(d.rawText || '').trim())
+        .slice(0, 40)
+        .map((d) => ({
+          id: d.id || uid('dump'),
+          rawText: String(d.rawText),
+          createdAt: d.createdAt || new Date().toISOString(),
+          counts: {
+            task: Number(d.counts?.task) || 0,
+            want_need: Number(d.counts?.want_need) || 0,
+            idea: Number(d.counts?.idea) || 0,
+            thought: Number(d.counts?.thought) || 0,
+          },
+        }));
+    }
+    const np = ms.notepad && typeof ms.notepad === 'object' ? ms.notepad : {};
+    base.notepad = {
+      freeform: typeof np.freeform === 'string' ? np.freeform : '',
+      updatedAt: np.updatedAt || null,
+      items: Array.isArray(np.items)
+        ? np.items
+            .filter((it) => it && typeof it === 'object' && String(it.text || '').trim())
+            .map((it) => ({
+              id: it.id || uid('np'),
+              text: String(it.text).trim(),
+              kind: it.kind === 'want' ? 'want' : 'need',
+              timeframe: ['Today', 'This Week', 'Someday'].includes(it.timeframe) ? it.timeframe : 'This Week',
+              done: Boolean(it.done),
+              createdAt: it.createdAt || new Date().toISOString(),
+            }))
+        : [],
+    };
+    return base;
+  }
+
+  function ensureBrainDumpSchema(data) {
+    if (!data || typeof data !== 'object') return data;
+    if (!data.profileMindspaces || typeof data.profileMindspaces !== 'object') {
+      data.profileMindspaces = {};
+    }
+    data.profileMindspaces.admin = normalizeProfileMindspace(data.profileMindspaces.admin);
+    if (Array.isArray(data.members)) {
+      for (const m of data.members) {
+        if (m && m.id) {
+          data.profileMindspaces[m.id] = normalizeProfileMindspace(data.profileMindspaces[m.id]);
+        }
+      }
+    }
+    return data;
+  }
+
+  function getProfileMindspace(profileKey, createIfMissing = true) {
+    if (!appState.data || !profileKey) return createDefaultProfileMindspace();
+    ensureBrainDumpSchema(appState.data);
+    if (!appState.data.profileMindspaces[profileKey]) {
+      if (!createIfMissing) return createDefaultProfileMindspace();
+      appState.data.profileMindspaces[profileKey] = createDefaultProfileMindspace();
+    }
+    return appState.data.profileMindspaces[profileKey];
+  }
+
+  function canEditMindspace(profileKey) {
+    if (!profileKey) return false;
+    if (profileKey === 'admin') return isAdmin();
+    return canEditMember(profileKey);
+  }
+
+  function canViewMindspace(profileKey) {
+    if (!profileKey) return false;
+    if (profileKey === 'admin') return isAdmin();
+    if (canEditMindspace(profileKey)) return true;
+    const ms = getProfileMindspace(profileKey, false);
+    return !ms.privateToOwner;
+  }
+
+  function guardMindspaceEdit(profileKey) {
+    if (canEditMindspace(profileKey)) return true;
+    showToast('You can only edit your own Brain Dump & Personal Notepad');
+    return false;
+  }
+
+  function getMindspaceOwnerMeta(profileKey) {
+    if (profileKey === 'admin') {
+      return {
+        key: 'admin',
+        name: getAdminName(),
+        role: 'Admin Profile',
+        isAdminProfile: true,
+        member: null,
+      };
+    }
+    const m = getMemberById(profileKey);
+    return {
+      key: profileKey,
+      name: m ? m.name : 'Member',
+      role: m ? m.role : 'Family Member',
+      isAdminProfile: false,
+      member: m || null,
+    };
+  }
+
+  function getActiveMindspaceProfileKey() {
+    if (isAdmin()) {
+      const k = appState.mindspaceProfileKey;
+      if (k === 'admin' || (k && getMemberById(k))) return k;
+      return 'admin';
+    }
+    const meId = currentMemberId();
+    const k = appState.mindspaceProfileKey;
+    if (k && k !== 'admin' && getMemberById(k)) return k;
+    return meId || appState.data?.members?.[0]?.id || null;
+  }
+
+  function splitBrainDumpIntoItems(rawText) {
+    const normalized = String(rawText || '').replace(/\r\n?/g, '\n').trim();
+    if (!normalized) return [];
+
+    const ABBREV_RE = /\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|a\.m|p\.m|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\.$/i;
+    const rawLines = normalized.split(/\n+/);
+    const chunks = [];
+
+    for (const rawLine of rawLines) {
+      let line = rawLine.trim();
+      if (!line) continue;
+      // Strip common list bullets / checkboxes / numbering while keeping explicit markers like "[ ]" hint
+      const hadCheckbox = /^\[\s*\]\s+/.test(line);
+      line = line
+        .replace(/^[-*•·▪▸►—–]+\s+/, '')
+        .replace(/^\d+[.)]\s+/, '')
+        .replace(/^\[\s*\]\s+/, '')
+        .trim();
+      if (!line) continue;
+
+      // Split multi-sentence paragraphs carefully without breaking decimals, URLs, or abbreviations
+      const sentences = [];
+      let buf = '';
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        buf += ch;
+        const next = line[i + 1] || '';
+        const prev = line[i - 1] || '';
+        const isTerminal = (ch === '.' || ch === '!' || ch === '?' || ch === ';');
+        if (!isTerminal) continue;
+        // Consume repeated punctuation (e.g., "!!" or "...")
+        while (i + 1 < line.length && (line[i + 1] === '!' || line[i + 1] === '?' || line[i + 1] === '.')) {
+          buf += line[++i];
+        }
+        const after = line[i + 1] || '';
+        if (after && !/\s/.test(after)) continue; // e.g., $12.50 or example.com
+        if (ch === '.' && (/\d/.test(prev) || ABBREV_RE.test(buf.trim()))) continue;
+        if (buf.trim()) {
+          sentences.push(buf.trim());
+          buf = '';
+        }
+      }
+      if (buf.trim()) sentences.push(buf.trim());
+
+      for (const s of sentences) {
+        const cleaned = s.replace(/^;\s*/, '').replace(/^(also|oh and|and also)\s+/i, '').trim();
+        if (cleaned.length >= 2) {
+          chunks.push(hadCheckbox ? `task: ${cleaned}` : cleaned);
+        }
+      }
+    }
+    return chunks;
+  }
+
+  function classifyBrainDumpItem(rawChunk) {
+    let text = String(rawChunk || '').trim();
+    if (!text) return null;
+
+    // 1. Check explicit user prefixes (e.g. "urgent:", "task:", "need:", "want:", "idea:", "thought:")
+    const prefixRules = [
+      { re: /^(urgent|asap|p1|critical|high(?:\s+priority)?)\s*[:\-–]\s*/i, category: 'task', priority: 'high', reason: 'Tagged high priority' },
+      { re: /^(p2|med(?:ium)?(?:\s+priority)?)\s*[:\-–]\s*/i, category: 'task', priority: 'medium', reason: 'Tagged medium priority' },
+      { re: /^(p3|low(?:\s+priority)?|later|someday)\s*[:\-–]\s*/i, category: 'task', priority: 'low', reason: 'Tagged low priority' },
+      { re: /^(task|todo|to-do|do|errand|chore)\s*[:\-–]\s*/i, category: 'task', priority: null, reason: 'Tagged as task' },
+      { re: /^(need|self[- ]?care|personal need)\s*[:\-–]\s*/i, category: 'want_need', wantNeedType: 'need', reason: 'Tagged as personal need' },
+      { re: /^(want|wish|wishlist|craving|treat)\s*[:\-–]\s*/i, category: 'want_need', wantNeedType: 'want', reason: 'Tagged as personal want' },
+      { re: /^(idea|cool idea|brainstorm|concept|project)\s*[:\-–]\s*/i, category: 'idea', reason: 'Tagged as cool idea' },
+      { re: /^(thought|random|shower thought|note|musing)\s*[:\-–]\s*/i, category: 'thought', reason: 'Tagged as random thought' },
+    ];
+
+    let forcedCategory = null;
+    let forcedPriority = null;
+    let forcedWantNeedType = null;
+    let forcedReason = '';
+
+    for (const rule of prefixRules) {
+      if (rule.re.test(text)) {
+        text = text.replace(rule.re, '').trim();
+        forcedCategory = rule.category;
+        if (rule.priority) forcedPriority = rule.priority;
+        if (rule.wantNeedType) forcedWantNeedType = rule.wantNeedType;
+        forcedReason = rule.reason;
+        break;
+      }
+    }
+
+    if (!text) return null;
+    const lower = text.toLowerCase();
+
+    // Helper: detect priority for tasks
+    const detectTaskPriority = () => {
+      if (forcedPriority) return { priority: forcedPriority, prioReason: forcedReason };
+      let highScore = 0;
+      let lowScore = 0;
+      let prioReason = 'Action item';
+
+      const highSignals = [
+        { re: /\b(urgent|asap|immediately|right now|emergency|critical|overdue|past due|late)\b/i, w: 5, label: 'Urgent language' },
+        { re: /\b(today|tonight|this morning|this afternoon|by tonight|before \d|by \d\s*(am|pm)|deadline|due today|due tomorrow|tomorrow morning)\b/i, w: 4, label: 'Immediate deadline' },
+        { re: /\b(must|crucial|essential|top priority|high priority|cannot forget|can't forget)\b/i, w: 3, label: 'High importance' },
+        { re: /\b(pay|bill|rent|mortgage|electric|utilities|tax|taxes|insurance|prescription|medication|doctor|hospital|school pickup|pick up kids)\b/i, w: 3, label: 'Essential obligation' },
+        { re: /!!+/, w: 3, label: 'Marked urgent (!!)' },
+      ];
+      const lowSignals = [
+        { re: /\b(whenever|eventually|someday|no rush|low priority|if i have time|when i get a chance|at some point|down the road|maybe later|not urgent|sometime)\b/i, w: 5, label: 'Flexible / whenever' },
+        { re: /\b(declutter|sort old|organize old|clean out the garage|clean out closet|reorganize)\b/i, w: 2, label: 'Low-urgency tidy-up' },
+      ];
+
+      for (const s of highSignals) {
+        if (s.re.test(lower)) {
+          highScore += s.w;
+          if (prioReason === 'Action item') prioReason = s.label;
+        }
+      }
+      if (/!/.test(text) && /\b(before|by|today|friday|monday|tuesday|wednesday|thursday|pay|call|submit|finish|send)\b/i.test(lower)) {
+        highScore += 2;
+      }
+      for (const s of lowSignals) {
+        if (s.re.test(lower)) {
+          lowScore += s.w;
+          if (highScore < 3) prioReason = s.label;
+        }
+      }
+
+      if (highScore >= 3 && highScore > lowScore) return { priority: 'high', prioReason };
+      if (lowScore >= 3 && lowScore > highScore) return { priority: 'low', prioReason };
+      if (/\b(tomorrow|this week|weekend|soon|next few days|friday|monday|tuesday|wednesday|thursday|saturday|sunday|schedule|appointment)\b/i.test(lower)) {
+        return { priority: 'medium', prioReason: 'Upcoming timeframe' };
+      }
+      return { priority: 'medium', prioReason: 'Standard priority task' };
+    };
+
+    if (forcedCategory) {
+      const p = forcedCategory === 'task' ? detectTaskPriority() : { priority: 'medium', prioReason: forcedReason };
+      return {
+        text: text.charAt(0).toUpperCase() + text.slice(1),
+        category: forcedCategory,
+        priority: p.priority,
+        wantNeedType: forcedWantNeedType || (/\b(want|wish|love to|crav|treat|buy myself)\b/i.test(lower) ? 'want' : 'need'),
+        reason: forcedReason || p.prioReason,
+      };
+    }
+
+    // 2. Multi-signal scoring across the 4 categories
+    const scores = { task: 0, want_need: 0, idea: 0, thought: 0 };
+    const reasons = { task: '', want_need: '', idea: '', thought: '' };
+    const addScore = (cat, pts, reason) => {
+      scores[cat] += pts;
+      if (!reasons[cat] && reason) reasons[cat] = reason;
+    };
+
+    // --- IDEA signals ---
+    if (/^(what if|imagine if|wouldn't it be cool|how cool would it be|we could|we should build|we should make|we should start|maybe start|maybe build|maybe make|maybe create|maybe try|could start|could build|could create|could make|let's build|let's create)\b/i.test(lower)) {
+      addScore('idea', 7, 'Brainstorm / "what if" phrasing');
+    }
+    if (/\b(cool idea|great idea|fun idea|project idea|app idea|business idea|gift idea|recipe idea|date idea|theme night|movie projector|movie night|game night|herb garden|backyard|redecorate|makeover|prototype|invention|podcast|youtube channel|tradition|diy|craft project|road trip|surprise party)\b/i.test(lower)) {
+      addScore('idea', 5, 'Creative project or idea');
+    }
+    if (/\b(turn the .+ into|build a|create a|design a|launch a|start a little|start a small|start a|invent)\b/i.test(lower)) {
+      addScore('idea', 4, 'Building / creating concept');
+    }
+
+    // --- PERSONAL WANT / NEED signals ---
+    let detectedWantScore = 0;
+    let detectedNeedScore = 0;
+    if (/^(i really want|i want to get|i want a|i want some|i want to buy|i want|i'd love|i would love|i wish|craving|treat myself|buy myself|save up for|dreaming of|would love a|would be nice to have)\b/i.test(lower)) {
+      addScore('want_need', 6, 'Personal want / desire');
+      detectedWantScore += 5;
+    }
+    if (/\b(i really want|i want a new|i want to get|want to treat myself|buy myself|for myself|treat myself|wishlist|craving|deserve a|deserve some|new running shoes|new shoes|new clothes|new outfit|new jacket|spa day|massage|bubble bath|solo coffee|vacation|getaway)\b/i.test(lower)) {
+      addScore('want_need', 5, 'Personal want / treat');
+      detectedWantScore += 4;
+    }
+    if (/\b(i really need|i need more|i need some|i need a break|i need rest|i need sleep|alone time|quiet time|me time|self[- ]?care|recharge|unwind|breather|decompression|peace and quiet|boundaries|emotional support|feeling overwhelmed|burned out|burnt out|exhausted|stressed out|need a hug|need comfort|need to rest|need to sleep|need to relax|need to stretch|need to breathe|need to unwind|take care of myself|for my mental health)\b/i.test(lower)) {
+      addScore('want_need', 7, 'Personal / self-care need');
+      detectedNeedScore += 6;
+    }
+    if (/^i need (a|an|some|more|better|new)\b/i.test(lower)) {
+      addScore('want_need', 5, 'Personal need statement');
+      detectedNeedScore += 4;
+    }
+
+    // --- TASK signals ---
+    const TASK_START_VERB_RE = /^(pay|call|email|text|reply|respond|schedule|book|buy|pick up|drop off|return|clean|wash|fold|fix|repair|replace|finish|complete|submit|send|prepare|pack|organize|declutter|update|renew|cancel|check|confirm|order|cook|take out|mow|water|vacuum|sweep|mop|file|print|sign|deposit|transfer|review|study|write|draft|edit|install|set up|backup|charge|refill|deliver|wrap|mail|ship|walk|feed|do|make sure|remember to|don't forget|dont forget|get groceries|go to|take|bring|register|apply|contact|follow up|reschedule)\b/i;
+    if (TASK_START_VERB_RE.test(lower)) {
+      // Avoid misclassifying "buy myself ..." or "make time for myself" as chores/tasks
+      if (!/\b(buy myself|treat myself|for myself|alone time|quiet time|me time)\b/i.test(lower)) {
+        addScore('task', 6, 'Actionable task verb');
+      }
+    }
+    if (/\b(have to|gotta|must|supposed to|don't forget to|dont forget to|remember to|make sure to|deadline|overdue|due by|due on|before \d|before friday|before monday|urgent|asap)\b/i.test(lower)) {
+      addScore('task', 5, 'Obligation / deadline');
+    }
+    if (/\b(need to|needs to|should)\s+(pay|call|email|text|schedule|book|buy|pick up|drop off|return|clean|wash|fold|fix|repair|finish|submit|send|pack|organize|renew|cancel|check|order|cook|take out|vacuum|mop|file|print|sign|review|study|write|install|refill|mail|walk|feed|do|get|go|bring|reschedule|contact)\b/i.test(lower)) {
+      addScore('task', 6, 'Actionable "need to" task');
+    }
+    if (/\b(bill|electric bill|water bill|rent|mortgage|groceries|milk and eggs|laundry|dishes|trash|dentist|doctor appointment|vet|oil change|car wash|prescription|homework|assignment|permission slip|taxes|cabinet door|leaky|squeaky|errand|dry cleaning)\b/i.test(lower)) {
+      addScore('task', 4, 'Household / life errand');
+    }
+
+    // --- RANDOM THOUGHT signals ---
+    if (/^(why do|why does|why is|why are|i wonder|ever notice|have you noticed|weird how|funny how|isn't it weird|it's funny how|just realized|i just realized|random thought|thinking about|reminds me of|had a dream|dreamt|honestly|shower thought|hmm)\b/i.test(lower)) {
+      addScore('thought', 7, 'Musing / reflection');
+    }
+    if (/\b(lol|lmao|haha|hehe|weird how|funny how|nostalgia|nostalgic|stuck in my head|stuck in your head|shower thought|philosophical|life is weird|time flies|flown by|makes me wonder)\b/i.test(lower)) {
+      addScore('thought', 5, 'Casual observation / reflection');
+    }
+    if (/\?\s*$/.test(text) && scores.idea < 5 && scores.task < 5) {
+      addScore('thought', 3, 'Open question / curiosity');
+    }
+
+    // Pick winner (with sensible tie-breakers)
+    let winner = 'thought';
+    let bestScore = scores.thought;
+    const order = ['task', 'want_need', 'idea', 'thought'];
+    for (const cat of order) {
+      if (scores[cat] > bestScore) {
+        bestScore = scores[cat];
+        winner = cat;
+      }
+    }
+    if (bestScore <= 0) {
+      winner = 'thought';
+      reasons.thought = 'General thought';
+    }
+
+    const prioInfo = winner === 'task'
+      ? detectTaskPriority()
+      : { priority: 'medium', prioReason: '' };
+
+    const wantNeedType = detectedWantScore > detectedNeedScore
+      ? 'want'
+      : (detectedNeedScore > 0 ? 'need' : (/\b(want|wish|love|crav|treat|buy myself)\b/i.test(lower) ? 'want' : 'need'));
+
+    return {
+      text: text.charAt(0).toUpperCase() + text.slice(1),
+      category: winner,
+      priority: prioInfo.priority,
+      wantNeedType,
+      reason: winner === 'task' ? (prioInfo.prioReason || reasons.task) : (reasons[winner] || 'Auto-sorted'),
+    };
+  }
+
+  function processBrainDump(profileKey, rawText) {
+    if (!guardMindspaceEdit(profileKey)) return null;
+    const chunks = splitBrainDumpIntoItems(rawText);
+    if (chunks.length === 0) {
+      showToast('Type or paste at least one thought before sorting');
+      return null;
+    }
+    const ms = getProfileMindspace(profileKey, true);
+    const dumpId = uid('dump');
+    const now = new Date().toISOString();
+    const counts = { task: 0, want_need: 0, idea: 0, thought: 0 };
+    const createdItems = [];
+
+    for (const chunk of chunks) {
+      const parsed = classifyBrainDumpItem(chunk);
+      if (!parsed) continue;
+      counts[parsed.category] = (counts[parsed.category] || 0) + 1;
+      createdItems.push({
+        id: uid('bd'),
+        text: parsed.text,
+        category: parsed.category,
+        priority: parsed.priority,
+        wantNeedType: parsed.wantNeedType,
+        done: false,
+        pinned: false,
+        reason: parsed.reason,
+        dumpId,
+        createdAt: now,
+      });
+    }
+
+    if (createdItems.length === 0) {
+      showToast('Could not detect any thoughts to sort');
+      return null;
+    }
+
+    ms.items = [...createdItems, ...ms.items];
+    ms.dumpHistory.unshift({
+      id: dumpId,
+      rawText: String(rawText).trim(),
+      createdAt: now,
+      counts,
+    });
+    if (ms.dumpHistory.length > 40) ms.dumpHistory = ms.dumpHistory.slice(0, 40);
+
+    appState.mindspaceDrafts[profileKey] = '';
+    persistState();
+    renderApp();
+
+    const parts = [];
+    if (counts.task) parts.push(`${counts.task} task${counts.task === 1 ? '' : 's'}`);
+    if (counts.want_need) parts.push(`${counts.want_need} want/need${counts.want_need === 1 ? '' : 's'}`);
+    if (counts.idea) parts.push(`${counts.idea} idea${counts.idea === 1 ? '' : 's'}`);
+    if (counts.thought) parts.push(`${counts.thought} thought${counts.thought === 1 ? '' : 's'}`);
+    showToast(`🧠 Sorted ${createdItems.length} item${createdItems.length === 1 ? '' : 's'}: ${parts.join(', ')}`);
+    return { total: createdItems.length, counts };
+  }
+
+  function stopBrainDumpVoiceDictation() {
+    if (appState.bdSpeechRec) {
+      try { appState.bdSpeechRec.stop(); } catch {}
+      appState.bdSpeechRec = null;
+    }
+    appState.bdDictatingKey = null;
+  }
+
+  function toggleBrainDumpVoiceDictation(profileKey) {
+    if (!guardMindspaceEdit(profileKey)) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      showToast('Voice dictation is not supported in this browser');
+      return;
+    }
+    if (appState.bdDictatingKey) {
+      stopBrainDumpVoiceDictation();
+      renderApp();
+      showToast('Voice dictation stopped');
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = 'en-US';
+      rec.continuous = true;
+      rec.interimResults = false;
+      appState.bdSpeechRec = rec;
+      appState.bdDictatingKey = profileKey;
+      renderApp();
+
+      rec.onresult = (event) => {
+        let added = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) {
+            added += `${event.results[i][0].transcript.trim()}\n`;
+          }
+        }
+        if (added) {
+          const prev = appState.mindspaceDrafts[profileKey] || '';
+          const next = prev ? `${prev.replace(/\s+$/, '')}\n${added}` : added;
+          appState.mindspaceDrafts[profileKey] = next;
+          const ta = document.querySelector(`textarea[data-bd-draft-key="${CSS.escape(profileKey)}"]`);
+          if (ta) {
+            ta.value = next;
+            updateBrainDumpLivePreview(profileKey, next);
+          }
+        }
+      };
+      rec.onerror = () => {
+        stopBrainDumpVoiceDictation();
+        renderApp();
+      };
+      rec.onend = () => {
+        if (appState.bdDictatingKey === profileKey) {
+          stopBrainDumpVoiceDictation();
+          renderApp();
+        }
+      };
+      rec.start();
+      showToast('🎤 Listening… speak your brain dump freely');
+    } catch {
+      stopBrainDumpVoiceDictation();
+      showToast('Could not start voice dictation');
+    }
+  }
+
+  function updateBrainDumpLivePreview(profileKey, rawText) {
+    const hint = document.querySelector(`[data-bd-live-preview="${CSS.escape(profileKey)}"]`);
+    if (!hint) return;
+    const chunks = splitBrainDumpIntoItems(rawText);
+    if (chunks.length === 0) {
+      hint.innerHTML = 'Write freely — one per line or a full paragraph. We’ll sort everything automatically.';
+      return;
+    }
+    const counts = { task: 0, want_need: 0, idea: 0, thought: 0 };
+    for (const c of chunks) {
+      const res = classifyBrainDumpItem(c);
+      if (res) counts[res.category] += 1;
+    }
+    const previewBits = [];
+    if (counts.task) previewBits.push(`✅ ${counts.task} task${counts.task === 1 ? '' : 's'}`);
+    if (counts.want_need) previewBits.push(`💛 ${counts.want_need} want/need${counts.want_need === 1 ? '' : 's'}`);
+    if (counts.idea) previewBits.push(`💡 ${counts.idea} idea${counts.idea === 1 ? '' : 's'}`);
+    if (counts.thought) previewBits.push(`💭 ${counts.thought} thought${counts.thought === 1 ? '' : 's'}`);
+    hint.innerHTML = `<strong>${chunks.length} thought${chunks.length === 1 ? '' : 's'} detected:</strong> ${previewBits.join(' · ')}`;
+  }
+
   function ensureAuthSchema(data) {
     if (!data || typeof data !== 'object') return data;
     if (!data.auth || typeof data.auth !== 'object') {
