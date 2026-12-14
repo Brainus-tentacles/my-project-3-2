@@ -3859,6 +3859,7 @@
       }
     }
     ensureBudgetSchema(data);
+    ensureBrainDumpSchema(data);
     return data;
   }
 
@@ -4011,6 +4012,7 @@
     appState.selectedPartnerPairKey = null;
     if (target.type === 'member') {
       appState.selectedMemberId = target.memberId;
+      appState.mindspaceProfileKey = target.memberId;
       appState.focusMemberId = 'all';
       const signedInMember = getMemberById(target.memberId);
       if (isChildMember(signedInMember)) {
@@ -4021,6 +4023,7 @@
       }
     } else {
       appState.budgetTab = 'parents';
+      appState.mindspaceProfileKey = 'admin';
       if (appState.data.members.length > 0 && !appState.selectedMemberId) {
         appState.selectedMemberId = appState.data.members[0].id;
       }
@@ -4045,6 +4048,7 @@
     closeModal();
     closeMobileSidebar();
     unmountAdviceChatHost();
+    stopBrainDumpVoiceDictation();
     saveSession(null);
     appState.authMode = 'pick';
     appState.authTarget = null;
@@ -4137,6 +4141,7 @@
         { id: 'm_wayne', memberCategory: 'Adult' },
       ]),
       partnerSpaces: {},
+      profileMindspaces: {},
     };
   }
 
@@ -4164,6 +4169,7 @@
       financialItems: [],
       budgetPlanner: createDefaultBudgetPlanner([]),
       partnerSpaces: {},
+      profileMindspaces: {},
     };
   }
 
@@ -8390,6 +8396,359 @@
     return openParentExpenseModal();
   }
 
+  /* =========================
+     Brain Dump & Personal Notepad Modals & Promotions
+     ========================= */
+
+  function openAddOrEditBrainDumpItemModal(profileKey, existingItem = null, defaultCategory = 'task') {
+    if (!guardMindspaceEdit(profileKey)) return;
+    const ms = getProfileMindspace(profileKey, true);
+    const owner = getMindspaceOwnerMeta(profileKey);
+    const isEdit = Boolean(existingItem);
+    const initCat = existingItem?.category || defaultCategory || 'task';
+    const initPrio = existingItem?.priority || 'medium';
+    const initWnType = existingItem?.wantNeedType || 'need';
+
+    openModal(
+      isEdit ? `Edit / Re-Sort Thought (${owner.name})` : `Add Item to ${owner.name}’s Brain Dump`,
+      `
+        <form id="bd-item-form" class="form-grid">
+          <div class="field">
+            <label for="bd-item-text">Thought / Item *</label>
+            <textarea id="bd-item-text" class="textarea-input" rows="3" required placeholder="Write your task, personal want/need, cool idea, or random thought…">${esc(existingItem?.text || '')}</textarea>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="bd-item-cat">Category</label>
+              <select id="bd-item-cat" class="select-input">
+                <option value="task" ${initCat === 'task' ? 'selected' : ''}>✅ Task (by Priority)</option>
+                <option value="want_need" ${initCat === 'want_need' ? 'selected' : ''}>💛 Personal Want / Need</option>
+                <option value="idea" ${initCat === 'idea' ? 'selected' : ''}>💡 Cool Idea</option>
+                <option value="thought" ${initCat === 'thought' ? 'selected' : ''}>💭 Random Thought</option>
+              </select>
+            </div>
+            <div class="field" id="bd-prio-field" style="${initCat === 'task' ? '' : 'display:none;'}">
+              <label for="bd-item-prio">Priority Level</label>
+              <select id="bd-item-prio" class="select-input">
+                <option value="high" ${initPrio === 'high' ? 'selected' : ''}>🔴 High Priority</option>
+                <option value="medium" ${initPrio === 'medium' ? 'selected' : ''}>🟠 Medium Priority</option>
+                <option value="low" ${initPrio === 'low' ? 'selected' : ''}>🟢 Low Priority</option>
+              </select>
+            </div>
+            <div class="field" id="bd-wn-field" style="${initCat === 'want_need' ? '' : 'display:none;'}">
+              <label for="bd-item-wn">Type</label>
+              <select id="bd-item-wn" class="select-input">
+                <option value="need" ${initWnType === 'need' ? 'selected' : ''}>Personal Need</option>
+                <option value="want" ${initWnType === 'want' ? 'selected' : ''}>Personal Want</option>
+              </select>
+            </div>
+          </div>
+          <div class="row-between" style="margin-top:4px;">
+            <button type="button" class="btn btn-sm btn-secondary" id="bd-auto-classify-btn">✨ Auto-Detect Category</button>
+            <div class="row">
+              <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+              <button type="submit" class="btn btn-primary">${isEdit ? 'Save Changes' : 'Add Item'}</button>
+            </div>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const catSel = body.querySelector('#bd-item-cat');
+        const prioField = body.querySelector('#bd-prio-field');
+        const wnField = body.querySelector('#bd-wn-field');
+        const prioSel = body.querySelector('#bd-item-prio');
+        const wnSel = body.querySelector('#bd-item-wn');
+        const textInp = body.querySelector('#bd-item-text');
+
+        const syncFields = () => {
+          const val = catSel.value;
+          prioField.style.display = val === 'task' ? '' : 'none';
+          wnField.style.display = val === 'want_need' ? '' : 'none';
+        };
+        catSel.addEventListener('change', syncFields);
+
+        body.querySelector('#bd-auto-classify-btn')?.addEventListener('click', () => {
+          const txt = textInp.value.trim();
+          if (!txt) return showToast('Enter some text first');
+          const res = classifyBrainDumpItem(txt);
+          if (!res) return;
+          catSel.value = res.category;
+          prioSel.value = res.priority;
+          wnSel.value = res.wantNeedType;
+          syncFields();
+          showToast(`Detected: ${BRAIN_DUMP_CATEGORIES[res.category].label}${res.category === 'task' ? ` (${BRAIN_DUMP_PRIORITIES[res.priority].shortLabel})` : ''}`);
+        });
+
+        body.querySelector('#bd-item-form')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const text = textInp.value.trim();
+          if (!text) return;
+          const category = BRAIN_DUMP_CATEGORIES[catSel.value] ? catSel.value : 'thought';
+          const priority = BRAIN_DUMP_PRIORITIES[prioSel.value] ? prioSel.value : 'medium';
+          const wantNeedType = wnSel.value === 'want' ? 'want' : 'need';
+
+          if (isEdit) {
+            existingItem.text = text;
+            existingItem.category = category;
+            existingItem.priority = priority;
+            existingItem.wantNeedType = wantNeedType;
+            existingItem.reason = 'Manually sorted';
+          } else {
+            ms.items.unshift({
+              id: uid('bd'),
+              text,
+              category,
+              priority,
+              wantNeedType,
+              done: false,
+              pinned: false,
+              reason: 'Added directly',
+              dumpId: null,
+              createdAt: new Date().toISOString(),
+            });
+          }
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(isEdit ? 'Updated brain dump item' : `Added to ${BRAIN_DUMP_CATEGORIES[category].label}`);
+        });
+      }
+    );
+  }
+
+  function openBrainDumpHistoryModal(profileKey) {
+    const ms = getProfileMindspace(profileKey, false);
+    const owner = getMindspaceOwnerMeta(profileKey);
+    const canEdit = canEditMindspace(profileKey);
+
+    openModal(
+      `🕒 ${owner.name}’s Brain Dump History (${ms.dumpHistory.length})`,
+      `
+        <div class="stack">
+          ${ms.dumpHistory.length === 0
+            ? `<div class="empty-state">No past brain dumps recorded yet. Whenever you sort a brain dump, the original text is saved here so you never lose a thought.</div>`
+            : ms.dumpHistory.map((d) => `
+              <div class="bd-history-card">
+                <div class="row-between">
+                  <div class="row" style="gap:6px;">
+                    <span class="badge badge-neutral">${esc(fmtRelativeTime(d.createdAt))}</span>
+                    ${d.counts?.task ? `<span class="badge badge-pine">✅ ${d.counts.task}</span>` : ''}
+                    ${d.counts?.want_need ? `<span class="badge badge-rose">💛 ${d.counts.want_need}</span>` : ''}
+                    ${d.counts?.idea ? `<span class="badge badge-ochre">💡 ${d.counts.idea}</span>` : ''}
+                    ${d.counts?.thought ? `<span class="badge badge-plum">💭 ${d.counts.thought}</span>` : ''}
+                  </div>
+                  ${canEdit ? `
+                    <div class="row" style="gap:6px;">
+                      <button type="button" class="btn btn-sm btn-secondary" data-hist-reload="${esc(d.id)}">↺ Load in Box</button>
+                      <button type="button" class="icon-btn" title="Delete history entry" data-hist-del="${esc(d.id)}">✕</button>
+                    </div>
+                  ` : ''}
+                </div>
+                <div class="bd-history-raw">${esc(d.rawText)}</div>
+              </div>
+            `).join('')
+          }
+          <div class="row-between">
+            ${canEdit && ms.dumpHistory.length > 0 ? `<button type="button" class="btn btn-sm btn-danger" id="bd-clear-history-btn">Clear All History</button>` : '<span></span>'}
+            <button type="button" class="btn btn-secondary" data-close-modal>Close</button>
+          </div>
+        </div>
+      `,
+      (body) => {
+        body.addEventListener('click', (e) => {
+          const reloadBtn = e.target.closest('[data-hist-reload]');
+          if (reloadBtn) {
+            if (!guardMindspaceEdit(profileKey)) return;
+            const entry = ms.dumpHistory.find((h) => h.id === reloadBtn.dataset.histReload);
+            if (entry) {
+              appState.mindspaceDrafts[profileKey] = entry.rawText;
+              closeModal();
+              renderApp();
+              showToast('Loaded past brain dump back into the box');
+            }
+            return;
+          }
+          const delBtn = e.target.closest('[data-hist-del]');
+          if (delBtn) {
+            if (!guardMindspaceEdit(profileKey)) return;
+            const realMs = getProfileMindspace(profileKey, true);
+            realMs.dumpHistory = realMs.dumpHistory.filter((h) => h.id !== delBtn.dataset.histDel);
+            persistState();
+            openBrainDumpHistoryModal(profileKey);
+            renderApp();
+            return;
+          }
+          if (e.target.id === 'bd-clear-history-btn') {
+            if (!guardMindspaceEdit(profileKey)) return;
+            if (!confirm('Clear saved raw brain dump history? (Your sorted items will stay intact.)')) return;
+            const realMs = getProfileMindspace(profileKey, true);
+            realMs.dumpHistory = [];
+            persistState();
+            closeModal();
+            renderApp();
+            showToast('Cleared brain dump history');
+          }
+        });
+      }
+    );
+  }
+
+  function openEditNotepadItemModal(profileKey, itemId) {
+    if (!guardMindspaceEdit(profileKey)) return;
+    const ms = getProfileMindspace(profileKey, true);
+    const item = ms.notepad.items.find((x) => x.id === itemId);
+    if (!item) return;
+
+    openModal(
+      'Edit Personal Self-Notepad Item',
+      `
+        <form id="np-edit-form" class="form-grid">
+          <div class="field">
+            <label for="np-edit-text">What do you need or want to do for yourself? *</label>
+            <input id="np-edit-text" class="text-input" required value="${esc(item.text)}" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="np-edit-kind">Type</label>
+              <select id="np-edit-kind" class="select-input">
+                <option value="need" ${item.kind === 'need' ? 'selected' : ''}>🌱 Need to Do for Myself</option>
+                <option value="want" ${item.kind === 'want' ? 'selected' : ''}>✨ Want to Do for Myself</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="np-edit-time">Timeframe</label>
+              <select id="np-edit-time" class="select-input">
+                <option value="Today" ${item.timeframe === 'Today' ? 'selected' : ''}>Today</option>
+                <option value="This Week" ${item.timeframe === 'This Week' ? 'selected' : ''}>This Week</option>
+                <option value="Someday" ${item.timeframe === 'Someday' ? 'selected' : ''}>Someday</option>
+              </select>
+            </div>
+          </div>
+          <div class="row" style="justify-content:flex-end;">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary">Save</button>
+          </div>
+        </form>
+      `,
+      (body) => {
+        body.querySelector('#np-edit-form')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const text = body.querySelector('#np-edit-text').value.trim();
+          if (!text) return;
+          item.text = text;
+          item.kind = body.querySelector('#np-edit-kind').value === 'want' ? 'want' : 'need';
+          item.timeframe = body.querySelector('#np-edit-time').value || 'This Week';
+          persistState();
+          closeModal();
+          renderApp();
+          showToast('Updated personal notepad item');
+        });
+      }
+    );
+  }
+
+  function copyBrainDumpToNotepad(profileKey, itemId) {
+    if (!guardMindspaceEdit(profileKey)) return;
+    const ms = getProfileMindspace(profileKey, true);
+    const item = ms.items.find((x) => x.id === itemId);
+    if (!item) return;
+    const kind = item.category === 'want_need'
+      ? (item.wantNeedType === 'want' ? 'want' : 'need')
+      : (item.category === 'idea' ? 'want' : 'need');
+    const timeframe = item.category === 'task'
+      ? (item.priority === 'high' ? 'Today' : item.priority === 'low' ? 'Someday' : 'This Week')
+      : 'This Week';
+    ms.notepad.items.unshift({
+      id: uid('np'),
+      text: item.text,
+      kind,
+      timeframe,
+      done: false,
+      createdAt: new Date().toISOString(),
+    });
+    persistState();
+    renderApp();
+    showToast(`📓 Added "${item.text.slice(0, 42)}${item.text.length > 42 ? '…' : ''}" to your Personal Notepad`);
+  }
+
+  function promoteBrainDumpToChore(profileKey, itemId) {
+    if (profileKey === 'admin') {
+      showToast('Chores are assigned to family member profiles');
+      return;
+    }
+    if (!guardMindspaceEdit(profileKey)) return;
+    const ms = getProfileMindspace(profileKey, true);
+    const item = ms.items.find((x) => x.id === itemId);
+    const member = getMemberById(profileKey);
+    if (!item || !member) return;
+    const effort = item.priority === 'high' ? 4 : item.priority === 'low' ? 2 : 3;
+    const rewardPoints = item.priority === 'high' ? 25 : item.priority === 'low' ? 10 : 15;
+    appState.data.chores.unshift({
+      id: uid('ch'),
+      title: item.text,
+      assignedTo: member.id,
+      assignedBy: currentMemberId() || member.id,
+      frequency: 'One-time',
+      effort,
+      rewardPoints,
+      dueLabel: item.priority === 'high' ? 'High Priority' : item.priority === 'low' ? 'Low Priority' : 'This Week',
+      completed: Boolean(item.done),
+      completedAt: item.done ? todayIso() : null,
+    });
+    persistState();
+    renderApp();
+    showToast(`🧹 Added "${item.text.slice(0, 42)}${item.text.length > 42 ? '…' : ''}" to ${member.name}’s Chores & Work`);
+  }
+
+  function promoteBrainDumpToNeed(profileKey, itemId) {
+    if (profileKey === 'admin') {
+      showToast('Personal Needs belong to family member profiles');
+      return;
+    }
+    if (!guardMindspaceEdit(profileKey)) return;
+    const ms = getProfileMindspace(profileKey, true);
+    const item = ms.items.find((x) => x.id === itemId);
+    const member = getMemberById(profileKey);
+    if (!item || !member) return;
+    member.needs.unshift({
+      id: uid('n'),
+      title: item.text,
+      category: item.wantNeedType === 'need' ? 'Emotional' : 'Personal Time',
+      priority: item.wantNeedType === 'need' ? 'High' : 'Medium',
+      status: 'Unmet',
+      notes: 'Added from Brain Dump',
+    });
+    persistState();
+    renderApp();
+    showToast(`🌱 Added "${item.text.slice(0, 42)}${item.text.length > 42 ? '…' : ''}" to ${member.name}’s Personal Needs`);
+  }
+
+  function promoteBrainDumpToGoal(profileKey, itemId) {
+    if (profileKey === 'admin') {
+      showToast('Goals belong to family member profiles');
+      return;
+    }
+    if (!guardMindspaceEdit(profileKey)) return;
+    const ms = getProfileMindspace(profileKey, true);
+    const item = ms.items.find((x) => x.id === itemId);
+    const member = getMemberById(profileKey);
+    if (!item || !member) return;
+    appState.data.goals.unshift({
+      id: uid('g'),
+      memberId: member.id,
+      title: item.text,
+      category: 'Personal',
+      progress: 0,
+      rewardPoints: 30,
+      status: 'Active',
+      completedAt: null,
+      notes: 'Sparked from Brain Dump Cool Ideas',
+    });
+    persistState();
+    renderApp();
+    showToast(`🎯 Turned idea into a Goal for ${member.name}!`);
+  }
+
   function openQuickLogModal() {
     const ownSuffix = isAdmin() ? '' : ' (My Profile)';
     const hasPartnerAccess = canAccessPartnerSpace();
@@ -8402,6 +8761,7 @@
       isAdmin() ? 'Quick Log Action' : `Quick Log — ${getMemberName(currentMemberId())}`,
       `
         <div class="grid grid-2">
+          <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="braindump">🧠 Brain Dump &amp; Personal Notepad${ownSuffix}</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="emotional">❤️ Log Emotional Given / Taken</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="fulfill">🤝 Fulfill a Member’s Need</button>
           <button class="btn btn-secondary" style="justify-content:flex-start;padding:14px;" data-quick="chore">🧹 ${isAdmin() ? 'Assign Chore / Work' : 'Add My Task / Chore'}</button>
@@ -8426,7 +8786,12 @@
           if (!btn) return;
           const act = btn.dataset.quick;
           closeModal();
-          if (act === 'emotional') openEmotionalLogModal();
+          if (act === 'braindump') {
+            appState.mindspaceProfileKey = isAdmin() ? 'admin' : currentMemberId();
+            appState.mindspaceSubtab = 'all';
+            switchView('braindump');
+          }
+          else if (act === 'emotional') openEmotionalLogModal();
           else if (act === 'fulfill') openFulfillNeedModal();
           else if (act === 'chore') openChoreModal();
           else if (act === 'need') openNeedModal();
@@ -11192,6 +11557,622 @@
         </div>
         ${eligible.length === 0 ? `<p style="margin:8px 0 0;font-size:0.8rem;color:var(--text-muted);">No other Adult · Parent / Guardian profiles exist yet. Add or sign up another Parent / Guardian profile to link partners.</p>` : ''}
       </section>
+    `;
+  }
+
+  /* =========================
+     Profile Brain Dump & Personal Notepad Workspace
+     ========================= */
+
+  function renderBrainDumpItemCard(profileKey, item, canEdit) {
+    const isTask = item.category === 'task';
+    const isWantNeed = item.category === 'want_need';
+    const isIdea = item.category === 'idea';
+    const isThought = item.category === 'thought';
+    const isMemberProfile = profileKey !== 'admin';
+    const keyAttr = `${esc(profileKey)}|${esc(item.id)}`;
+
+    const extraCardClass = [
+      item.done ? 'is-done' : '',
+      isIdea && item.pinned ? 'is-starred' : '',
+      isThought && item.pinned ? 'is-pinned' : '',
+    ].filter(Boolean).join(' ');
+
+    return `
+      <div class="bd-item-card ${extraCardClass}">
+        <div class="bd-item-top">
+          ${(isTask || isWantNeed) ? `
+            <button type="button"
+              class="bd-check-btn ${item.done ? 'checked' : ''}"
+              ${canEdit ? `data-bd-toggle-done="${keyAttr}"` : 'disabled'}
+              title="${item.done ? 'Mark as open' : 'Mark as done'}"
+              aria-label="${item.done ? 'Mark as open' : 'Mark as done'}"
+            >${item.done ? '✓' : ''}</button>
+          ` : ''}
+          <div class="bd-item-text">${esc(item.text)}</div>
+        </div>
+        <div class="bd-item-footer">
+          <div class="bd-item-meta-tags">
+            ${isWantNeed ? `
+              ${canEdit ? `
+                <button type="button" class="bd-micro-btn" data-bd-toggle-wn="${keyAttr}" title="Switch between Need and Want">
+                  ${item.wantNeedType === 'want' ? '✨ Want' : '🌱 Need'}
+                </button>
+              ` : `<span class="badge ${item.wantNeedType === 'want' ? 'badge-rose' : 'badge-terracotta'}">${item.wantNeedType === 'want' ? 'Want' : 'Need'}</span>`}
+            ` : ''}
+            ${item.reason ? `<span class="bd-reason-tag">${esc(item.reason)}</span>` : ''}
+          </div>
+          ${canEdit ? `
+            <div class="bd-item-actions">
+              ${isTask ? `
+                <select class="bd-prio-select" data-bd-prio="${keyAttr}" aria-label="Change task priority">
+                  <option value="high" ${item.priority === 'high' ? 'selected' : ''}>🔴 High</option>
+                  <option value="medium" ${item.priority === 'medium' ? 'selected' : ''}>🟠 Med</option>
+                  <option value="low" ${item.priority === 'low' ? 'selected' : ''}>🟢 Low</option>
+                </select>
+                ${isMemberProfile ? `<button type="button" class="bd-micro-btn" data-bd-promote-chore="${keyAttr}" title="Add to Chores &amp; Work">→ Chore</button>` : ''}
+              ` : ''}
+              ${isWantNeed && isMemberProfile ? `
+                <button type="button" class="bd-micro-btn" data-bd-promote-need="${keyAttr}" title="Add to Personal Needs">→ Needs</button>
+              ` : ''}
+              ${isIdea ? `
+                <button type="button" class="bd-micro-btn ${item.pinned ? 'active-star' : ''}" data-bd-toggle-pin="${keyAttr}" title="${item.pinned ? 'Unstar idea' : 'Star favorite idea'}">${item.pinned ? '★' : '☆'}</button>
+                ${isMemberProfile ? `<button type="button" class="bd-micro-btn" data-bd-promote-goal="${keyAttr}" title="Turn into a Goal">→ Goal</button>` : ''}
+              ` : ''}
+              ${isThought ? `
+                <button type="button" class="bd-micro-btn ${item.pinned ? 'active-pin' : ''}" data-bd-toggle-pin="${keyAttr}" title="${item.pinned ? 'Unpin thought' : 'Pin thought'}">📌</button>
+              ` : ''}
+              ${!isThought ? `
+                <button type="button" class="bd-micro-btn" data-bd-to-notepad="${keyAttr}" title="Copy to Personal Self-Notepad">📓</button>
+              ` : ''}
+              <button type="button" class="bd-micro-btn" data-bd-edit="${keyAttr}" title="Edit or move category">✎</button>
+              <button type="button" class="bd-micro-btn danger" data-bd-del="${keyAttr}" title="Delete item">✕</button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderProfileMindspaceWorkspace(profileKey, { embedded = false } = {}) {
+    const owner = getMindspaceOwnerMeta(profileKey);
+    const ms = getProfileMindspace(profileKey, true);
+    const canEdit = canEditMindspace(profileKey);
+    const canView = canViewMindspace(profileKey);
+    const me = currentMember();
+
+    if (!canView) {
+      return `
+        <div class="card mindspace-private-lock">
+          <div style="font-size:2rem;">🔒</div>
+          <h3 style="margin:0;font-family:var(--font-serif);">${esc(owner.name)}’s Brain Dump &amp; Notepad is Private</h3>
+          <p style="margin:0;color:var(--text-secondary);max-width:460px;">
+            ${esc(owner.name)} enabled Private Mode on their Brain Dump &amp; Personal Notepad so only they (and Household Admin) can view it.
+          </p>
+          ${me ? `<button type="button" class="btn btn-primary" data-open-my-mindspace="${esc(me.id)}" style="margin-top:6px;">Open My Brain Dump &amp; Notepad</button>` : ''}
+        </div>
+      `;
+    }
+
+    const allItems = ms.items || [];
+    const tasksAll = allItems.filter((x) => x.category === 'task');
+    const wantsAll = allItems.filter((x) => x.category === 'want_need');
+    const ideasAll = allItems.filter((x) => x.category === 'idea');
+    const thoughtsAll = allItems.filter((x) => x.category === 'thought');
+
+    const openTasksCount = tasksAll.filter((x) => !x.done).length;
+    const highTasksOpen = tasksAll.filter((x) => !x.done && x.priority === 'high').length;
+    const openWantsCount = wantsAll.filter((x) => !x.done).length;
+    const notepadItems = ms.notepad?.items || [];
+    const notepadDoneCount = notepadItems.filter((x) => x.done).length;
+    const notepadOpenCount = notepadItems.length - notepadDoneCount;
+    const notepadPct = notepadItems.length > 0 ? Math.round((notepadDoneCount / notepadItems.length) * 100) : 0;
+
+    // Filter Brain Dump items by search & hideDone
+    const q = (appState.mindspaceSearch || '').trim().toLowerCase();
+    const filterFn = (it) => {
+      if (appState.mindspaceHideDone && it.done) return false;
+      if (q && !it.text.toLowerCase().includes(q) && !(it.reason || '').toLowerCase().includes(q)) return false;
+      return true;
+    };
+
+    const sortTasks = (arr) => [...arr].sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      const ra = BRAIN_DUMP_PRIORITIES[a.priority]?.rank ?? 1;
+      const rb = BRAIN_DUMP_PRIORITIES[b.priority]?.rank ?? 1;
+      if (ra !== rb) return ra - rb;
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+    const sortPinnedFirst = (arr) => [...arr].sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return new Date(b.createdAt) - new Date(a.createdAt);
+    });
+
+    const filteredTasks = sortTasks(tasksAll.filter(filterFn));
+    const highTasks = filteredTasks.filter((t) => t.priority === 'high');
+    const medTasks = filteredTasks.filter((t) => t.priority === 'medium');
+    const lowTasks = filteredTasks.filter((t) => t.priority === 'low');
+
+    const filteredWants = sortPinnedFirst(wantsAll.filter(filterFn));
+    const filteredIdeas = sortPinnedFirst(ideasAll.filter(filterFn));
+    const filteredThoughts = sortPinnedFirst(thoughtsAll.filter(filterFn));
+
+    const completedDumpCount = allItems.filter((x) => x.done).length;
+    const draftVal = appState.mindspaceDrafts[profileKey] ?? '';
+    const liveChunks = splitBrainDumpIntoItems(draftVal);
+    const liveCounts = { task: 0, want_need: 0, idea: 0, thought: 0 };
+    for (const c of liveChunks) {
+      const r = classifyBrainDumpItem(c);
+      if (r) liveCounts[r.category] += 1;
+    }
+    const livePreviewHtml = liveChunks.length === 0
+      ? 'Write freely — one per line or a full paragraph. We’ll sort everything automatically.'
+      : `<strong>${liveChunks.length} thought${liveChunks.length === 1 ? '' : 's'} detected:</strong> ${[
+          liveCounts.task ? `✅ ${liveCounts.task} task${liveCounts.task === 1 ? '' : 's'}` : '',
+          liveCounts.want_need ? `💛 ${liveCounts.want_need} want/need${liveCounts.want_need === 1 ? '' : 's'}` : '',
+          liveCounts.idea ? `💡 ${liveCounts.idea} idea${liveCounts.idea === 1 ? '' : 's'}` : '',
+          liveCounts.thought ? `💭 ${liveCounts.thought} thought${liveCounts.thought === 1 ? '' : 's'}` : '',
+        ].filter(Boolean).join(' · ')}`;
+
+    const supportsSpeech = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+    const isListeningHere = appState.bdDictatingKey === profileKey;
+
+    const subtab = appState.mindspaceSubtab || 'all';
+    const catFilter = appState.mindspaceCategoryFilter || 'all';
+    const showBrainDump = subtab === 'all' || subtab === 'braindump';
+    const showNotepad = subtab === 'all' || subtab === 'notepad';
+
+    // Filter Personal Notepad items
+    const npFilter = appState.notepadFilter || 'all';
+    const visibleNotepadItems = [...notepadItems]
+      .filter((it) => {
+        if (npFilter === 'need') return it.kind === 'need' && !it.done;
+        if (npFilter === 'want') return it.kind === 'want' && !it.done;
+        if (npFilter === 'done') return it.done;
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        const order = { Today: 0, 'This Week': 1, Someday: 2 };
+        const oa = order[a.timeframe] ?? 1;
+        const ob = order[b.timeframe] ?? 1;
+        if (oa !== ob) return oa - ob;
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      });
+
+    const freeformText = ms.notepad?.freeform || '';
+    const freeformWords = freeformText.trim() ? freeformText.trim().split(/\s+/).length : 0;
+    const saveState = appState.notepadSaveState[profileKey] || 'saved';
+    const notepadUpdatedLabel = ms.notepad?.updatedAt ? `Updated ${fmtRelativeTime(ms.notepad.updatedAt)}` : 'Auto-saves as you type';
+
+    const showTaskBucket = catFilter === 'all' || catFilter === 'task';
+    const showOtherBuckets = catFilter === 'all' || catFilter === 'want_need' || catFilter === 'idea' || catFilter === 'thought';
+
+    return `
+      <div class="stack">
+        ${!embedded && !canEdit && me ? `
+          <div class="readonly-banner">
+            <div>
+              🔒 <strong>Read-Only View of ${esc(owner.name)}</strong> — You can view their public entries, and switch back to your own profile to dump thoughts or edit your notepad.
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" data-open-my-mindspace="${esc(me.id)}">Go to My Space</button>
+          </div>
+        ` : ''}
+
+        <!-- Overview Header & Mode Switcher -->
+        <section class="card mindspace-hero-card">
+          <div class="row-between">
+            <div class="row" style="gap:12px;">
+              ${owner.isAdminProfile
+                ? renderAdminAvatar({ size: 'md' })
+                : (owner.member ? renderMemberAvatar(owner.member, { size: 'md' }) : '')
+              }
+              <div>
+                <h3 class="card-title" style="font-size:1.15rem;">🧠 ${esc(owner.name)}’s Brain Dump &amp; Personal Notepad</h3>
+                <p class="card-subtitle">Unload everything on your mind to auto-sort it, plus keep a dedicated personal notepad for what you need &amp; want to do for yourself.</p>
+              </div>
+            </div>
+            <div class="row">
+              ${canEdit && !owner.isAdminProfile ? `
+                <button type="button" class="btn btn-sm ${ms.privateToOwner ? 'btn-primary' : 'btn-secondary'}" data-bd-toggle-privacy="${esc(profileKey)}" title="Toggle whether other family members can view this Brain Dump &amp; Notepad">
+                  ${ms.privateToOwner ? '🔒 Private to Me' : '🔓 Family Read-Only'}
+                </button>
+              ` : ''}
+              ${ms.dumpHistory.length > 0 ? `
+                <button type="button" class="btn btn-sm btn-secondary" data-bd-history="${esc(profileKey)}">🕒 History (${ms.dumpHistory.length})</button>
+              ` : ''}
+            </div>
+          </div>
+
+          <div class="mindspace-kpi-row">
+            <div class="mindspace-kpi-chip kpi-task">
+              <span class="mindspace-kpi-label">✅ Open Tasks</span>
+              <span class="mindspace-kpi-val tabular">${openTasksCount}${highTasksOpen > 0 ? ` <span style="font-size:0.74rem;color:var(--terracotta);font-weight:700;">(${highTasksOpen} high)</span>` : ''}</span>
+            </div>
+            <div class="mindspace-kpi-chip kpi-want">
+              <span class="mindspace-kpi-label">💛 Wants &amp; Needs</span>
+              <span class="mindspace-kpi-val tabular">${openWantsCount}</span>
+            </div>
+            <div class="mindspace-kpi-chip kpi-idea">
+              <span class="mindspace-kpi-label">💡 Cool Ideas</span>
+              <span class="mindspace-kpi-val tabular">${ideasAll.length}</span>
+            </div>
+            <div class="mindspace-kpi-chip kpi-thought">
+              <span class="mindspace-kpi-label">💭 Thoughts</span>
+              <span class="mindspace-kpi-val tabular">${thoughtsAll.length}</span>
+            </div>
+            <div class="mindspace-kpi-chip kpi-notepad">
+              <span class="mindspace-kpi-label">📓 For Myself</span>
+              <span class="mindspace-kpi-val tabular">${notepadOpenCount} open</span>
+            </div>
+          </div>
+
+          <div class="mindspace-subtabs">
+            <button type="button" class="bd-chip-btn ${subtab === 'all' ? 'active' : ''}" data-ms-subtab="all">✨ Everything (Brain Dump + Notepad)</button>
+            <button type="button" class="bd-chip-btn ${subtab === 'braindump' ? 'active' : ''}" data-ms-subtab="braindump">🧠 Brain Dump Sorter (${allItems.length})</button>
+            <button type="button" class="bd-chip-btn ${subtab === 'notepad' ? 'active' : ''}" data-ms-subtab="notepad">📓 Personal Self-Notepad (${notepadItems.length})</button>
+          </div>
+        </section>
+
+        ${showBrainDump ? `
+          <!-- Brain Dump Composer -->
+          ${canEdit ? `
+            <section class="card bd-composer-card">
+              <div class="card-header" style="margin-bottom:10px;">
+                <div>
+                  <h3 class="card-title">🧠 Dump Everything On Your Mind</h3>
+                  <p class="card-subtitle">Type or paste messy thoughts, errands, desires, and ideas — HearthScale automatically sorts them into prioritized tasks, personal wants/needs, cool ideas, and random thoughts.</p>
+                </div>
+                <div class="row">
+                  ${supportsSpeech ? `
+                    <button type="button" class="btn btn-sm btn-secondary bd-dictate-btn ${isListeningHere ? 'is-listening' : ''}" data-bd-dictate="${esc(profileKey)}">
+                      ${isListeningHere ? '⏹ Stop Listening' : '🎤 Dictate'}
+                    </button>
+                  ` : ''}
+                  <button type="button" class="btn btn-sm btn-secondary" data-bd-sample="${esc(profileKey)}">Try Example Dump</button>
+                </div>
+              </div>
+
+              <textarea
+                class="bd-textarea"
+                data-bd-draft-key="${esc(profileKey)}"
+                placeholder="Example:&#10;URGENT pay the electric bill before 5pm!&#10;Schedule dentist appointment this week&#10;I really need more quiet alone time to recharge&#10;I want to buy new running shoes&#10;What if we set up a backyard movie projector for family nights?&#10;Why do songs always get stuck in your head right at bedtime lol"
+              >${esc(draftVal)}</textarea>
+
+              <div class="bd-composer-footer">
+                <div class="bd-live-hint" data-bd-live-preview="${esc(profileKey)}">${livePreviewHtml}</div>
+                <div class="row">
+                  ${draftVal.trim() ? `<button type="button" class="btn btn-sm btn-secondary" data-bd-clear-draft="${esc(profileKey)}">Clear Box</button>` : ''}
+                  <button type="button" class="btn btn-primary" data-bd-sort="${esc(profileKey)}">✨ Sort My Brain Dump</button>
+                </div>
+              </div>
+
+              <div class="bd-syntax-tips">
+                <strong>Smart Sorter Tips:</strong> Separate thoughts by new lines or sentences. Use natural words like <em>"urgent"</em>, <em>"today"</em>, <em>"whenever"</em>, <em>"I need"</em>, <em>"I want"</em>, or <em>"what if"</em> — or force a category anytime with prefixes like <code>urgent:</code>, <code>task:</code>, <code>need:</code>, <code>want:</code>, <code>idea:</code>, or <code>thought:</code>.
+              </div>
+            </section>
+          ` : ''}
+
+          <!-- Filter & Search Controls for Sorted Brain Dump -->
+          <section class="card" style="padding:14px 18px;">
+            <div class="bd-toolbar">
+              <div class="bd-filter-pills">
+                <button type="button" class="bd-chip-btn ${catFilter === 'all' ? 'active' : ''}" data-bd-cat-filter="all">All (${allItems.length})</button>
+                <button type="button" class="bd-chip-btn ${catFilter === 'task' ? 'active' : ''}" data-bd-cat-filter="task">✅ Tasks (${tasksAll.length})</button>
+                <button type="button" class="bd-chip-btn ${catFilter === 'want_need' ? 'active' : ''}" data-bd-cat-filter="want_need">💛 Wants &amp; Needs (${wantsAll.length})</button>
+                <button type="button" class="bd-chip-btn ${catFilter === 'idea' ? 'active' : ''}" data-bd-cat-filter="idea">💡 Cool Ideas (${ideasAll.length})</button>
+                <button type="button" class="bd-chip-btn ${catFilter === 'thought' ? 'active' : ''}" data-bd-cat-filter="thought">💭 Random Thoughts (${thoughtsAll.length})</button>
+              </div>
+              <div class="row" style="gap:8px;">
+                <input id="bd-search" class="text-input" style="width:190px;padding:6px 10px;font-size:0.84rem;" placeholder="Search thoughts…" value="${esc(appState.mindspaceSearch || '')}" />
+                <label class="row" style="gap:5px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
+                  <input type="checkbox" id="bd-hide-done" ${appState.mindspaceHideDone ? 'checked' : ''} />
+                  <span>Hide done</span>
+                </label>
+                ${canEdit && completedDumpCount > 0 ? `
+                  <button type="button" class="btn btn-sm btn-secondary" data-bd-clear-done="${esc(profileKey)}">Clear Done (${completedDumpCount})</button>
+                ` : ''}
+              </div>
+            </div>
+          </section>
+
+          <!-- Bucket 1: Tasks Sorted by Priority -->
+          ${showTaskBucket ? `
+            <section class="card bd-bucket-card bucket-task">
+              <div class="card-header" style="margin-bottom:0;">
+                <div>
+                  <h3 class="card-title">✅ Tasks — Sorted by Priority Level</h3>
+                  <p class="card-subtitle">${openTasksCount} open · ${tasksAll.length - openTasksCount} completed · Change any task’s priority or send it straight to Chores &amp; Work</p>
+                </div>
+                ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-bd-add-item="${esc(profileKey)}|task">+ Add Task</button>` : ''}
+              </div>
+
+              ${filteredTasks.length === 0
+                ? `<div class="empty-state" style="padding:18px;">No tasks here yet. Dump your to-dos above and they’ll be ranked automatically into High, Medium, and Low priority!</div>`
+                : `
+                  <div class="bd-priority-groups">
+                    <div class="bd-priority-col prio-high">
+                      <div class="bd-priority-col-head">
+                        <span style="color:var(--terracotta);">🔴 High Priority</span>
+                        <span class="badge badge-terracotta tabular">${highTasks.length}</span>
+                      </div>
+                      ${highTasks.length === 0
+                        ? `<div style="font-size:0.8rem;color:var(--text-muted);padding:8px 2px;">No urgent tasks right now.</div>`
+                        : highTasks.map((t) => renderBrainDumpItemCard(profileKey, t, canEdit)).join('')
+                      }
+                    </div>
+
+                    <div class="bd-priority-col prio-medium">
+                      <div class="bd-priority-col-head">
+                        <span style="color:#9a6714;">🟠 Medium Priority</span>
+                        <span class="badge badge-ochre tabular">${medTasks.length}</span>
+                      </div>
+                      ${medTasks.length === 0
+                        ? `<div style="font-size:0.8rem;color:var(--text-muted);padding:8px 2px;">No medium-priority tasks.</div>`
+                        : medTasks.map((t) => renderBrainDumpItemCard(profileKey, t, canEdit)).join('')
+                      }
+                    </div>
+
+                    <div class="bd-priority-col prio-low">
+                      <div class="bd-priority-col-head">
+                        <span style="color:var(--sage);">🟢 Low Priority</span>
+                        <span class="badge badge-sage tabular">${lowTasks.length}</span>
+                      </div>
+                      ${lowTasks.length === 0
+                        ? `<div style="font-size:0.8rem;color:var(--text-muted);padding:8px 2px;">No low-priority tasks.</div>`
+                        : lowTasks.map((t) => renderBrainDumpItemCard(profileKey, t, canEdit)).join('')
+                      }
+                    </div>
+                  </div>
+                `
+              }
+            </section>
+          ` : ''}
+
+          <!-- Buckets 2, 3, 4: Personal Wants & Needs, Cool Ideas, Random Thoughts -->
+          ${showOtherBuckets ? `
+            <div class="bd-buckets-grid" style="${catFilter !== 'all' ? 'grid-template-columns:1fr;' : ''}">
+              ${(catFilter === 'all' || catFilter === 'want_need') ? `
+                <section class="card bd-bucket-card bucket-want-need">
+                  <div class="card-header" style="margin-bottom:0;">
+                    <div>
+                      <h3 class="card-title">💛 Personal Wants &amp; Needs</h3>
+                      <p class="card-subtitle">${filteredWants.length} item${filteredWants.length === 1 ? '' : 's'}</p>
+                    </div>
+                    ${canEdit ? `<button type="button" class="btn btn-sm btn-secondary" data-bd-add-item="${esc(profileKey)}|want_need">+ Add</button>` : ''}
+                  </div>
+                  ${filteredWants.length === 0
+                    ? `<div class="empty-state" style="padding:18px;">No personal wants or needs sorted yet.</div>`
+                    : `<div class="stack" style="gap:8px;">${filteredWants.map((it) => renderBrainDumpItemCard(profileKey, it, canEdit)).join('')}</div>`
+                  }
+                </section>
+              ` : ''}
+
+              ${(catFilter === 'all' || catFilter === 'idea') ? `
+                <section class="card bd-bucket-card bucket-idea">
+                  <div class="card-header" style="margin-bottom:0;">
+                    <div>
+                      <h3 class="card-title">💡 Cool Ideas</h3>
+                      <p class="card-subtitle">${filteredIdeas.length} spark${filteredIdeas.length === 1 ? '' : 's'}</p>
+                    </div>
+                    ${canEdit ? `<button type="button" class="btn btn-sm btn-secondary" data-bd-add-item="${esc(profileKey)}|idea">+ Add</button>` : ''}
+                  </div>
+                  ${filteredIdeas.length === 0
+                    ? `<div class="empty-state" style="padding:18px;">No cool ideas captured yet. Try starting a thought with "What if…" or "Idea:".</div>`
+                    : `<div class="stack" style="gap:8px;">${filteredIdeas.map((it) => renderBrainDumpItemCard(profileKey, it, canEdit)).join('')}</div>`
+                  }
+                </section>
+              ` : ''}
+
+              ${(catFilter === 'all' || catFilter === 'thought') ? `
+                <section class="card bd-bucket-card bucket-thought">
+                  <div class="card-header" style="margin-bottom:0;">
+                    <div>
+                      <h3 class="card-title">💭 Random Thoughts</h3>
+                      <p class="card-subtitle">${filteredThoughts.length} thought${filteredThoughts.length === 1 ? '' : 's'}</p>
+                    </div>
+                    ${canEdit ? `<button type="button" class="btn btn-sm btn-secondary" data-bd-add-item="${esc(profileKey)}|thought">+ Add</button>` : ''}
+                  </div>
+                  ${filteredThoughts.length === 0
+                    ? `<div class="empty-state" style="padding:18px;">No random thoughts yet — musings, jokes, and reflections land here.</div>`
+                    : `<div class="stack" style="gap:8px;">${filteredThoughts.map((it) => renderBrainDumpItemCard(profileKey, it, canEdit)).join('')}</div>`
+                  }
+                </section>
+              ` : ''}
+            </div>
+          ` : ''}
+        ` : ''}
+
+        ${showNotepad ? `
+          <!-- Personal Self-Action Notepad Section -->
+          <div class="notepad-section-grid">
+            <!-- Left: Things I Need & Want to Do for Myself Checklist -->
+            <section class="card notepad-list-card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">📓 Things ${esc(owner.name)} Needs &amp; Wants to Do for Themselves</h3>
+                  <p class="card-subtitle">A dedicated personal checklist for self-care, personal errands, hobbies, and treats just for you.</p>
+                </div>
+                ${canEdit && notepadDoneCount > 0 ? `
+                  <button type="button" class="btn btn-sm btn-secondary" data-np-clear-done="${esc(profileKey)}">Clear Done (${notepadDoneCount})</button>
+                ` : ''}
+              </div>
+
+              ${canEdit ? `
+                <form class="notepad-quick-form" data-np-quick-form="${esc(profileKey)}">
+                  <input
+                    type="text"
+                    name="text"
+                    class="text-input"
+                    required
+                    placeholder="Add something you need or want to do for yourself… (e.g., Book haircut, Read 20 mins, Solo coffee walk)"
+                  />
+                  <div class="notepad-quick-controls">
+                    <select name="kind" class="select-input compact" style="width:auto;">
+                      <option value="need">🌱 Need to Do for Myself</option>
+                      <option value="want">✨ Want to Do for Myself</option>
+                    </select>
+                    <select name="timeframe" class="select-input compact" style="width:auto;">
+                      <option value="Today">Today</option>
+                      <option value="This Week" selected>This Week</option>
+                      <option value="Someday">Someday</option>
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-primary" style="margin-left:auto;">+ Add to My List</button>
+                  </div>
+                </form>
+              ` : ''}
+
+              ${notepadItems.length > 0 ? `
+                <div class="notepad-progress-box">
+                  <div class="row-between" style="font-size:0.79rem;color:var(--text-secondary);margin-bottom:5px;">
+                    <span>Self-care &amp; personal follow-through</span>
+                    <strong class="tabular">${notepadDoneCount} / ${notepadItems.length} done (${notepadPct}%)</strong>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill pine" style="width:${notepadPct}%;"></div></div>
+                </div>
+              ` : ''}
+
+              <div class="bd-filter-pills" style="margin-bottom:12px;">
+                <button type="button" class="bd-chip-btn ${npFilter === 'all' ? 'active' : ''}" data-np-filter="all">All (${notepadItems.length})</button>
+                <button type="button" class="bd-chip-btn ${npFilter === 'need' ? 'active' : ''}" data-np-filter="need">🌱 Needs for Me (${notepadItems.filter((x) => x.kind === 'need' && !x.done).length})</button>
+                <button type="button" class="bd-chip-btn ${npFilter === 'want' ? 'active' : ''}" data-np-filter="want">✨ Wants for Me (${notepadItems.filter((x) => x.kind === 'want' && !x.done).length})</button>
+                <button type="button" class="bd-chip-btn ${npFilter === 'done' ? 'active' : ''}" data-np-filter="done">✓ Done (${notepadDoneCount})</button>
+              </div>
+
+              ${visibleNotepadItems.length === 0
+                ? `<div class="empty-state" style="padding:20px;">${notepadItems.length === 0 ? 'Nothing listed yet — add the things you need or want to do just for yourself above!' : 'No items match this filter.'}</div>`
+                : `<div class="stack" style="gap:8px;">
+                    ${visibleNotepadItems.map((it) => {
+                      const npKey = `${esc(profileKey)}|${esc(it.id)}`;
+                      return `
+                        <div class="bd-item-card ${it.done ? 'is-done' : ''}">
+                          <div class="bd-item-top">
+                            <button type="button"
+                              class="bd-check-btn ${it.done ? 'checked' : ''}"
+                              ${canEdit ? `data-np-toggle-done="${npKey}"` : 'disabled'}
+                              aria-label="${it.done ? 'Mark incomplete' : 'Mark complete'}"
+                            >${it.done ? '✓' : ''}</button>
+                            <div class="bd-item-text">${esc(it.text)}</div>
+                          </div>
+                          <div class="bd-item-footer">
+                            <div class="bd-item-meta-tags">
+                              <span class="badge ${it.kind === 'want' ? 'badge-rose' : 'badge-indigo'}">${it.kind === 'want' ? '✨ Want for Me' : '🌱 Need for Me'}</span>
+                              <span class="badge badge-neutral">${esc(it.timeframe)}</span>
+                            </div>
+                            ${canEdit ? `
+                              <div class="bd-item-actions">
+                                <button type="button" class="bd-micro-btn" data-np-toggle-kind="${npKey}" title="Switch Need / Want">⇄</button>
+                                <button type="button" class="bd-micro-btn" data-np-edit="${npKey}" title="Edit item">✎</button>
+                                <button type="button" class="bd-micro-btn danger" data-np-del="${npKey}" title="Delete item">✕</button>
+                              </div>
+                            ` : ''}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>`
+              }
+            </section>
+
+            <!-- Right: Freeform Lined Personal Notepad -->
+            <section class="card notepad-paper-card">
+              <div class="card-header" style="margin-bottom:10px;">
+                <div>
+                  <h3 class="card-title">📝 Personal Scratchpad</h3>
+                  <p class="card-subtitle">Freeform ruled notepad for lists, reminders, self-care notes, or journaling</p>
+                </div>
+                <span class="notepad-save-pill ${saveState === 'saving' ? 'is-saving' : ''}" data-np-save-pill="${esc(profileKey)}">
+                  ${saveState === 'saving' ? '⏳ Saving…' : '✓ Saved'}
+                </span>
+              </div>
+
+              ${canEdit ? `
+                <div class="row" style="gap:6px;margin-bottom:10px;">
+                  <button type="button" class="btn btn-sm btn-secondary" data-np-insert-bullet="${esc(profileKey)}">+ Bullet</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-np-insert-date="${esc(profileKey)}">+ Date</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-np-sort-scratchpad="${esc(profileKey)}" title="Run the Brain Dump auto-sorter on your scratchpad notes">✨ Sort Notes via Brain Dump</button>
+                </div>
+              ` : ''}
+
+              <div class="notepad-lined-wrap">
+                <textarea
+                  class="notepad-lined-textarea"
+                  data-np-freeform-key="${esc(profileKey)}"
+                  ${canEdit ? '' : 'readonly'}
+                  placeholder="Jot down anything you need or want to do for yourself…&#10;• Things to buy for myself&#10;• Personal goals or habits&#10;• Self-care reminders &amp; reflections"
+                >${esc(freeformText)}</textarea>
+              </div>
+
+              <div class="notepad-paper-footer">
+                <span data-np-word-count="${esc(profileKey)}">${freeformWords} word${freeformWords === 1 ? '' : 's'}</span>
+                <span>${esc(notepadUpdatedLabel)}</span>
+              </div>
+            </section>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderBrainDumpView() {
+    const activeKey = getActiveMindspaceProfileKey();
+    const members = appState.data?.members || [];
+    const showAdminPill = isAdmin();
+
+    const pills = [];
+    if (showAdminPill) {
+      const ams = getProfileMindspace('admin', false);
+      pills.push({
+        key: 'admin',
+        name: getAdminName(),
+        sub: `Admin · ${ams.items.length} sorted · ${ams.notepad.items.length} notepad`,
+        isAdminProfile: true,
+        member: null,
+        isYou: isAdmin(),
+      });
+    }
+    for (const m of members) {
+      const mms = getProfileMindspace(m.id, false);
+      const isMe = currentMemberId() === m.id;
+      const locked = !canViewMindspace(m.id);
+      pills.push({
+        key: m.id,
+        name: m.name,
+        sub: locked ? '🔒 Private' : `${mms.items.length} sorted · ${mms.notepad.items.length} notepad`,
+        isAdminProfile: false,
+        member: m,
+        isYou: isMe,
+      });
+    }
+
+    if (!activeKey) {
+      return `
+        <div class="card empty-state">
+          <h3>No profile available yet</h3>
+          <p>Add a family member or sign in as Admin to use the Brain Dump &amp; Personal Notepad.</p>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="stack">
+        <div class="mindspace-profile-strip" role="tablist" aria-label="Choose profile">
+          ${pills.map((p) => `
+            <button type="button" class="mindspace-profile-pill ${p.key === activeKey ? 'active' : ''}" data-ms-select-profile="${esc(p.key)}">
+              ${p.isAdminProfile ? renderAdminAvatar({ size: 'sm' }) : renderMemberAvatar(p.member, { size: 'sm' })}
+              <div class="mindspace-profile-pill-meta">
+                <div class="mindspace-profile-pill-name">
+                  ${esc(p.name)} ${p.isYou ? `<span class="badge badge-pine" style="margin-left:4px;font-size:0.68rem;">You</span>` : ''}
+                </div>
+                <div class="mindspace-profile-pill-sub">${esc(p.sub)}</div>
+              </div>
+            </button>
+          `).join('')}
+        </div>
+
+        ${renderProfileMindspaceWorkspace(activeKey, { embedded: false })}
+      </div>
     `;
   }
 
