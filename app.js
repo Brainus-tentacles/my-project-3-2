@@ -12196,8 +12196,12 @@
     const canEdit = canEditMember(mem.id);
     const me = currentMember();
 
+    const memMindspace = getProfileMindspace(mem.id, false);
+    const memMindCount = (memMindspace.items?.filter((x) => !x.done).length || 0) + (memMindspace.notepad?.items?.filter((x) => !x.done).length || 0);
+
     const tabs = [
       { id: 'profile', label: 'Role, Responsibilities & Obligations' },
+      { id: 'braindump', label: `🧠 Brain Dump & Notepad${canViewMindspace(mem.id) && memMindCount > 0 ? ` (${memMindCount})` : ''}` },
       { id: 'needs', label: `Needs & Fulfilling Others (${mem.needs.length})` },
       { id: 'chores', label: `Chores & Work (${active.choresDone}/${active.choresTotal})` },
       { id: 'goals', label: `Goals, Achievements & Rewards` },
@@ -12278,6 +12282,8 @@
           ${partnerLinkHtml}
         </div>
       `;
+    } else if (appState.memberTab === 'braindump') {
+      tabBody = renderProfileMindspaceWorkspace(mem.id, { embedded: true });
     } else if (appState.memberTab === 'needs') {
       const fulfilledByMem = appState.data.needFulfillments.filter((nf) => nf.helperId === mem.id);
       tabBody = `
