@@ -3292,64 +3292,67 @@
   }
 
   function normalizeProfileMindspace(ms) {
-    const base = createDefaultProfileMindspace();
-    if (!ms || typeof ms !== 'object') return base;
-    base.privateToOwner = Boolean(ms.privateToOwner);
-    if (Array.isArray(ms.items)) {
-      base.items = ms.items
+    if (!ms || typeof ms !== 'object') return createDefaultProfileMindspace();
+    ms.privateToOwner = Boolean(ms.privateToOwner);
+    if (!Array.isArray(ms.items)) {
+      ms.items = [];
+    } else {
+      ms.items = ms.items
         .filter((it) => it && typeof it === 'object' && String(it.text || '').trim())
         .map((it) => {
-          const cat = BRAIN_DUMP_CATEGORIES[it.category] ? it.category : 'thought';
-          const prio = BRAIN_DUMP_PRIORITIES[it.priority] ? it.priority : 'medium';
-          const wnType = it.wantNeedType === 'need' || it.wantNeedType === 'want' ? it.wantNeedType : 'need';
-          return {
-            id: it.id || uid('bd'),
-            text: String(it.text).trim(),
-            category: cat,
-            priority: prio,
-            wantNeedType: wnType,
-            done: Boolean(it.done),
-            pinned: Boolean(it.pinned),
-            reason: String(it.reason || '').trim(),
-            dumpId: it.dumpId || null,
-            createdAt: it.createdAt || new Date().toISOString(),
-          };
+          it.id = it.id || uid('bd');
+          it.text = String(it.text).trim();
+          it.category = BRAIN_DUMP_CATEGORIES[it.category] ? it.category : 'thought';
+          it.priority = BRAIN_DUMP_PRIORITIES[it.priority] ? it.priority : 'medium';
+          it.wantNeedType = it.wantNeedType === 'need' || it.wantNeedType === 'want' ? it.wantNeedType : 'need';
+          it.done = Boolean(it.done);
+          it.pinned = Boolean(it.pinned);
+          it.reason = String(it.reason || '').trim();
+          if (typeof it.dumpId === 'undefined') it.dumpId = null;
+          it.createdAt = it.createdAt || new Date().toISOString();
+          return it;
         });
     }
-    if (Array.isArray(ms.dumpHistory)) {
-      base.dumpHistory = ms.dumpHistory
+    if (!Array.isArray(ms.dumpHistory)) {
+      ms.dumpHistory = [];
+    } else {
+      ms.dumpHistory = ms.dumpHistory
         .filter((d) => d && typeof d === 'object' && String(d.rawText || '').trim())
         .slice(0, 40)
-        .map((d) => ({
-          id: d.id || uid('dump'),
-          rawText: String(d.rawText),
-          createdAt: d.createdAt || new Date().toISOString(),
-          counts: {
+        .map((d) => {
+          d.id = d.id || uid('dump');
+          d.rawText = String(d.rawText);
+          d.createdAt = d.createdAt || new Date().toISOString();
+          d.counts = {
             task: Number(d.counts?.task) || 0,
             want_need: Number(d.counts?.want_need) || 0,
             idea: Number(d.counts?.idea) || 0,
             thought: Number(d.counts?.thought) || 0,
-          },
-        }));
+          };
+          return d;
+        });
     }
-    const np = ms.notepad && typeof ms.notepad === 'object' ? ms.notepad : {};
-    base.notepad = {
-      freeform: typeof np.freeform === 'string' ? np.freeform : '',
-      updatedAt: np.updatedAt || null,
-      items: Array.isArray(np.items)
-        ? np.items
-            .filter((it) => it && typeof it === 'object' && String(it.text || '').trim())
-            .map((it) => ({
-              id: it.id || uid('np'),
-              text: String(it.text).trim(),
-              kind: it.kind === 'want' ? 'want' : 'need',
-              timeframe: ['Today', 'This Week', 'Someday'].includes(it.timeframe) ? it.timeframe : 'This Week',
-              done: Boolean(it.done),
-              createdAt: it.createdAt || new Date().toISOString(),
-            }))
-        : [],
-    };
-    return base;
+    if (!ms.notepad || typeof ms.notepad !== 'object') {
+      ms.notepad = { freeform: '', updatedAt: null, items: [] };
+    }
+    if (typeof ms.notepad.freeform !== 'string') ms.notepad.freeform = '';
+    if (typeof ms.notepad.updatedAt === 'undefined') ms.notepad.updatedAt = null;
+    if (!Array.isArray(ms.notepad.items)) {
+      ms.notepad.items = [];
+    } else {
+      ms.notepad.items = ms.notepad.items
+        .filter((it) => it && typeof it === 'object' && String(it.text || '').trim())
+        .map((it) => {
+          it.id = it.id || uid('np');
+          it.text = String(it.text).trim();
+          it.kind = it.kind === 'want' ? 'want' : 'need';
+          it.timeframe = ['Today', 'This Week', 'Someday'].includes(it.timeframe) ? it.timeframe : 'This Week';
+          it.done = Boolean(it.done);
+          it.createdAt = it.createdAt || new Date().toISOString();
+          return it;
+        });
+    }
+    return ms;
   }
 
   function ensureBrainDumpSchema(data) {
@@ -3370,7 +3373,9 @@
 
   function getProfileMindspace(profileKey, createIfMissing = true) {
     if (!appState.data || !profileKey) return createDefaultProfileMindspace();
-    ensureBrainDumpSchema(appState.data);
+    if (!appState.data.profileMindspaces || typeof appState.data.profileMindspaces !== 'object') {
+      appState.data.profileMindspaces = {};
+    }
     if (!appState.data.profileMindspaces[profileKey]) {
       if (!createIfMissing) return createDefaultProfileMindspace();
       appState.data.profileMindspaces[profileKey] = createDefaultProfileMindspace();
@@ -15213,7 +15218,8 @@
 
   const VIEW_META = {
     overview: { title: 'Family Scales', subtitle: 'Emotional balance, household fulfillment, and family budget planning' },
-    members: { title: 'Members & Roles', subtitle: 'Each member’s role, responsibilities, obligations, needs, chores, goals & personal scales' },
+    members: { title: 'Members & Roles', subtitle: 'Each member’s role, responsibilities, obligations, needs, chores, goals, brain dump & personal scales' },
+    braindump: { title: 'Brain Dump & Personal Notepad', subtitle: 'Dump everything on your mind to auto-sort by priority & category, plus keep your personal self-action notepad' },
     chores: { title: 'Chores & Work', subtitle: 'Assign tasks, verify completion, and award points that feed the fulfillment scale' },
     needs: { title: 'Needs & Emotional Care', subtitle: 'Track personal needs, how members fulfill each other’s needs, and emotional given/taken' },
     rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
@@ -15376,8 +15382,31 @@
       };
     }
 
+    let activeBdDraftFocus = null;
+    if (document.activeElement && document.activeElement.dataset?.bdDraftKey) {
+      const el = document.activeElement;
+      appState.mindspaceDrafts[el.dataset.bdDraftKey] = el.value;
+      activeBdDraftFocus = {
+        key: el.dataset.bdDraftKey,
+        start: el.selectionStart,
+        end: el.selectionEnd,
+      };
+    }
+
+    let activeNpFreeformFocus = null;
+    if (document.activeElement && document.activeElement.dataset?.npFreeformKey) {
+      const el = document.activeElement;
+      activeNpFreeformFocus = {
+        key: el.dataset.npFreeformKey,
+        value: el.value,
+        start: el.selectionStart,
+        end: el.selectionEnd,
+      };
+    }
+
     if (appState.currentView === 'overview') content.innerHTML = renderOverviewView();
     else if (appState.currentView === 'members') content.innerHTML = renderMembersView();
+    else if (appState.currentView === 'braindump') content.innerHTML = renderBrainDumpView();
     else if (appState.currentView === 'chores') content.innerHTML = renderChoresView();
     else if (appState.currentView === 'needs') content.innerHTML = renderNeedsView();
     else if (appState.currentView === 'rewards') content.innerHTML = renderRewardsView();
@@ -15397,6 +15426,26 @@
     }
     else if (appState.currentView === 'access') content.innerHTML = renderAccessView();
     else if (appState.currentView === 'network') content.innerHTML = renderNetworkView();
+
+    if (activeBdDraftFocus) {
+      const nextBd = content.querySelector(`textarea[data-bd-draft-key="${CSS.escape(activeBdDraftFocus.key)}"]`);
+      if (nextBd) {
+        nextBd.focus();
+        if (typeof activeBdDraftFocus.start === 'number' && typeof activeBdDraftFocus.end === 'number') {
+          nextBd.setSelectionRange(activeBdDraftFocus.start, activeBdDraftFocus.end);
+        }
+      }
+    }
+    if (activeNpFreeformFocus) {
+      const nextNp = content.querySelector(`textarea[data-np-freeform-key="${CSS.escape(activeNpFreeformFocus.key)}"]`);
+      if (nextNp) {
+        if (nextNp.value !== activeNpFreeformFocus.value) nextNp.value = activeNpFreeformFocus.value;
+        nextNp.focus();
+        if (typeof activeNpFreeformFocus.start === 'number' && typeof activeNpFreeformFocus.end === 'number') {
+          nextNp.setSelectionRange(activeNpFreeformFocus.start, activeNpFreeformFocus.end);
+        }
+      }
+    }
   }
 
   function switchView(view) {
@@ -16310,6 +16359,245 @@
         return;
       }
 
+      // Brain Dump & Personal Notepad interactions
+      if (target.dataset.msSelectProfile) {
+        appState.mindspaceProfileKey = target.dataset.msSelectProfile;
+        return renderApp();
+      }
+      if (target.dataset.openMyMindspace) {
+        const myKey = target.dataset.openMyMindspace;
+        appState.mindspaceProfileKey = myKey;
+        if (appState.currentView === 'members' && myKey !== 'admin') {
+          appState.selectedMemberId = myKey;
+          appState.memberTab = 'braindump';
+        }
+        return renderApp();
+      }
+      if (target.dataset.msSubtab) {
+        appState.mindspaceSubtab = target.dataset.msSubtab;
+        return renderApp();
+      }
+      if (target.dataset.bdCatFilter) {
+        appState.mindspaceCategoryFilter = target.dataset.bdCatFilter;
+        return renderApp();
+      }
+      if (target.dataset.npFilter) {
+        appState.notepadFilter = target.dataset.npFilter;
+        return renderApp();
+      }
+      if (target.dataset.bdTogglePrivacy) {
+        const pk = target.dataset.bdTogglePrivacy;
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        ms.privateToOwner = !ms.privateToOwner;
+        persistState();
+        renderApp();
+        showToast(ms.privateToOwner
+          ? '🔒 Brain Dump & Notepad set to Private (hidden from other family members)'
+          : '🔓 Brain Dump & Notepad set to Family Read-Only');
+        return;
+      }
+      if (target.dataset.bdHistory) {
+        return openBrainDumpHistoryModal(target.dataset.bdHistory);
+      }
+      if (target.dataset.bdSample) {
+        const pk = target.dataset.bdSample;
+        if (!guardMindspaceEdit(pk)) return;
+        appState.mindspaceDrafts[pk] = SAMPLE_BRAIN_DUMP_TEXT;
+        renderApp();
+        showToast('Loaded an example brain dump — click "Sort My Brain Dump" to see it in action!');
+        return;
+      }
+      if (target.dataset.bdDictate) {
+        return toggleBrainDumpVoiceDictation(target.dataset.bdDictate);
+      }
+      if (target.dataset.bdClearDraft) {
+        const pk = target.dataset.bdClearDraft;
+        appState.mindspaceDrafts[pk] = '';
+        return renderApp();
+      }
+      if (target.dataset.bdSort) {
+        const pk = target.dataset.bdSort;
+        stopBrainDumpVoiceDictation();
+        const ta = content.querySelector(`textarea[data-bd-draft-key="${CSS.escape(pk)}"]`);
+        const raw = ta ? ta.value : (appState.mindspaceDrafts[pk] || '');
+        processBrainDump(pk, raw);
+        return;
+      }
+      if (target.dataset.bdAddItem) {
+        const [pk, cat] = target.dataset.bdAddItem.split('|');
+        return openAddOrEditBrainDumpItemModal(pk, null, cat || 'task');
+      }
+      if (target.dataset.bdEdit) {
+        const [pk, itemId] = target.dataset.bdEdit.split('|');
+        const ms = getProfileMindspace(pk, false);
+        const item = ms.items.find((x) => x.id === itemId);
+        if (item) openAddOrEditBrainDumpItemModal(pk, item);
+        return;
+      }
+      if (target.dataset.bdToggleDone) {
+        const [pk, itemId] = target.dataset.bdToggleDone.split('|');
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        const item = ms.items.find((x) => x.id === itemId);
+        if (item) {
+          item.done = !item.done;
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.bdToggleWn) {
+        const [pk, itemId] = target.dataset.bdToggleWn.split('|');
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        const item = ms.items.find((x) => x.id === itemId);
+        if (item) {
+          item.wantNeedType = item.wantNeedType === 'want' ? 'need' : 'want';
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.bdTogglePin) {
+        const [pk, itemId] = target.dataset.bdTogglePin.split('|');
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        const item = ms.items.find((x) => x.id === itemId);
+        if (item) {
+          item.pinned = !item.pinned;
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.bdDel) {
+        const [pk, itemId] = target.dataset.bdDel.split('|');
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        ms.items = ms.items.filter((x) => x.id !== itemId);
+        persistState();
+        renderApp();
+        return;
+      }
+      if (target.dataset.bdClearDone) {
+        const pk = target.dataset.bdClearDone;
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        const before = ms.items.length;
+        ms.items = ms.items.filter((x) => !x.done);
+        const removed = before - ms.items.length;
+        if (removed > 0) {
+          persistState();
+          renderApp();
+          showToast(`Cleared ${removed} completed item${removed === 1 ? '' : 's'}`);
+        }
+        return;
+      }
+      if (target.dataset.bdPromoteChore) {
+        const [pk, itemId] = target.dataset.bdPromoteChore.split('|');
+        return promoteBrainDumpToChore(pk, itemId);
+      }
+      if (target.dataset.bdPromoteNeed) {
+        const [pk, itemId] = target.dataset.bdPromoteNeed.split('|');
+        return promoteBrainDumpToNeed(pk, itemId);
+      }
+      if (target.dataset.bdPromoteGoal) {
+        const [pk, itemId] = target.dataset.bdPromoteGoal.split('|');
+        return promoteBrainDumpToGoal(pk, itemId);
+      }
+      if (target.dataset.bdToNotepad) {
+        const [pk, itemId] = target.dataset.bdToNotepad.split('|');
+        return copyBrainDumpToNotepad(pk, itemId);
+      }
+      if (target.dataset.npToggleDone) {
+        const [pk, itemId] = target.dataset.npToggleDone.split('|');
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        const item = ms.notepad.items.find((x) => x.id === itemId);
+        if (item) {
+          item.done = !item.done;
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.npToggleKind) {
+        const [pk, itemId] = target.dataset.npToggleKind.split('|');
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        const item = ms.notepad.items.find((x) => x.id === itemId);
+        if (item) {
+          item.kind = item.kind === 'want' ? 'need' : 'want';
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.npEdit) {
+        const [pk, itemId] = target.dataset.npEdit.split('|');
+        return openEditNotepadItemModal(pk, itemId);
+      }
+      if (target.dataset.npDel) {
+        const [pk, itemId] = target.dataset.npDel.split('|');
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        ms.notepad.items = ms.notepad.items.filter((x) => x.id !== itemId);
+        persistState();
+        renderApp();
+        return;
+      }
+      if (target.dataset.npClearDone) {
+        const pk = target.dataset.npClearDone;
+        if (!guardMindspaceEdit(pk)) return;
+        const ms = getProfileMindspace(pk, true);
+        const before = ms.notepad.items.length;
+        ms.notepad.items = ms.notepad.items.filter((x) => !x.done);
+        const removed = before - ms.notepad.items.length;
+        if (removed > 0) {
+          persistState();
+          renderApp();
+          showToast(`Cleared ${removed} completed personal notepad item${removed === 1 ? '' : 's'}`);
+        }
+        return;
+      }
+      if (target.dataset.npInsertBullet || target.dataset.npInsertDate) {
+        const pk = target.dataset.npInsertBullet || target.dataset.npInsertDate;
+        if (!guardMindspaceEdit(pk)) return;
+        const ta = content.querySelector(`textarea[data-np-freeform-key="${CSS.escape(pk)}"]`);
+        const ms = getProfileMindspace(pk, true);
+        const current = ta ? ta.value : (ms.notepad.freeform || '');
+        const prefix = current && !current.endsWith('\n') ? '\n' : '';
+        const snippet = target.dataset.npInsertBullet
+          ? `${prefix}• `
+          : `${prefix}— ${fmtPrettyDate(localTodayIso())} —\n`;
+        const next = current + snippet;
+        ms.notepad.freeform = next;
+        ms.notepad.updatedAt = new Date().toISOString();
+        appState.notepadSaveState[pk] = 'saved';
+        persistState();
+        renderApp();
+        const nextTa = content.querySelector(`textarea[data-np-freeform-key="${CSS.escape(pk)}"]`);
+        if (nextTa) {
+          nextTa.focus();
+          nextTa.setSelectionRange(next.length, next.length);
+        }
+        return;
+      }
+      if (target.dataset.npSortScratchpad) {
+        const pk = target.dataset.npSortScratchpad;
+        if (!guardMindspaceEdit(pk)) return;
+        const ta = content.querySelector(`textarea[data-np-freeform-key="${CSS.escape(pk)}"]`);
+        const ms = getProfileMindspace(pk, true);
+        const raw = (ta ? ta.value : ms.notepad.freeform || '').trim();
+        if (!raw) {
+          showToast('Your personal scratchpad is empty — jot down some notes first');
+          return;
+        }
+        processBrainDump(pk, raw);
+        return;
+      }
+
       // Member-scoped add/edit/delete
       if (target.dataset.editAvatar) return openMainAvatarModal({ type: 'member', memberId: target.dataset.editAvatar });
       if (target.hasAttribute('data-edit-admin-avatar')) return openMainAvatarModal({ type: 'admin' });
@@ -16332,6 +16620,8 @@
         appState.data.financialItems = appState.data.financialItems.filter((f) => f.memberId !== m.id);
         if (appState.data.budgetPlanner?.kids) delete appState.data.budgetPlanner.kids[m.id];
         if (appState.budgetSelectedKidId === m.id) appState.budgetSelectedKidId = null;
+        if (appState.data.profileMindspaces) delete appState.data.profileMindspaces[m.id];
+        if (appState.mindspaceProfileKey === m.id) appState.mindspaceProfileKey = isAdmin() ? 'admin' : null;
         appState.data.emotionalLogs = appState.data.emotionalLogs.filter((el) => el.giverId !== m.id && el.receiverId !== m.id);
         appState.data.needFulfillments = appState.data.needFulfillments.filter((nf) => nf.helperId !== m.id && nf.recipientId !== m.id);
         appState.data.redemptions = appState.data.redemptions.filter((rd) => rd.memberId !== m.id);
@@ -16699,6 +16989,26 @@
         return;
       }
 
+      if (t.id === 'bd-hide-done') {
+        appState.mindspaceHideDone = Boolean(t.checked);
+        renderApp();
+        return;
+      }
+
+      if (t.dataset.bdPrio) {
+        const [pk, itemId] = t.dataset.bdPrio.split('|');
+        if (!guardMindspaceEdit(pk)) return renderApp();
+        const ms = getProfileMindspace(pk, true);
+        const item = ms.items.find((x) => x.id === itemId);
+        if (item && BRAIN_DUMP_PRIORITIES[t.value]) {
+          item.priority = t.value;
+          persistState();
+          renderApp();
+          showToast(`Priority set to ${BRAIN_DUMP_PRIORITIES[t.value].label}`);
+        }
+        return;
+      }
+
       if (t.dataset.kidBucketPlan || t.dataset.kidBucketSlider) {
         const key = t.dataset.kidBucketPlan || t.dataset.kidBucketSlider;
         const [kidId, catId] = key.split('|');
@@ -16790,11 +17100,58 @@
       }
     });
 
-    // Delegated input (preserve Daily Q&A drafts, live-preview sliders & budget expense search)
+    // Delegated input (preserve Daily Q&A drafts, Brain Dump drafts, Personal Notepad auto-save, live-preview sliders & searches)
     content.addEventListener('input', (e) => {
       const t = e.target;
       if (t?.dataset?.qaDraftKey) {
         appState.partnerQaDrafts[t.dataset.qaDraftKey] = t.value;
+      }
+      if (t?.dataset?.bdDraftKey) {
+        const pk = t.dataset.bdDraftKey;
+        appState.mindspaceDrafts[pk] = t.value;
+        updateBrainDumpLivePreview(pk, t.value);
+        return;
+      }
+      if (t?.id === 'bd-search') {
+        appState.mindspaceSearch = t.value;
+        const pos = t.selectionStart;
+        renderApp();
+        const nextInp = document.getElementById('bd-search');
+        if (nextInp) {
+          nextInp.focus();
+          if (typeof pos === 'number') nextInp.setSelectionRange(pos, pos);
+        }
+        return;
+      }
+      if (t?.dataset?.npFreeformKey) {
+        const pk = t.dataset.npFreeformKey;
+        if (!canEditMindspace(pk)) return;
+        const val = t.value;
+        const ms = getProfileMindspace(pk, true);
+        ms.notepad.freeform = val;
+        ms.notepad.updatedAt = new Date().toISOString();
+        appState.notepadSaveState[pk] = 'saving';
+        const pill = content.querySelector(`[data-np-save-pill="${CSS.escape(pk)}"]`);
+        if (pill) {
+          pill.classList.add('is-saving');
+          pill.textContent = '⏳ Saving…';
+        }
+        const wc = content.querySelector(`[data-np-word-count="${CSS.escape(pk)}"]`);
+        if (wc) {
+          const words = val.trim() ? val.trim().split(/\s+/).length : 0;
+          wc.textContent = `${words} word${words === 1 ? '' : 's'}`;
+        }
+        clearTimeout(appState.notepadSaveTimers[pk]);
+        appState.notepadSaveTimers[pk] = setTimeout(() => {
+          persistState();
+          appState.notepadSaveState[pk] = 'saved';
+          const pNow = content.querySelector(`[data-np-save-pill="${CSS.escape(pk)}"]`);
+          if (pNow) {
+            pNow.classList.remove('is-saving');
+            pNow.textContent = '✓ Saved';
+          }
+        }, 500);
+        return;
       }
       if (t?.id === 'p-exp-search') {
         appState.budgetExpenseSearch = t.value;
@@ -16834,8 +17191,56 @@
       }
     });
 
-    // Delegated form submissions (Daily Random Q&A + Cloud Sync)
+    // Flush pending freeform Personal Notepad save on blur
+    content.addEventListener('focusout', (e) => {
+      const t = e.target;
+      if (t?.dataset?.npFreeformKey) {
+        const pk = t.dataset.npFreeformKey;
+        if (!canEditMindspace(pk)) return;
+        if (appState.notepadSaveTimers[pk]) {
+          clearTimeout(appState.notepadSaveTimers[pk]);
+          delete appState.notepadSaveTimers[pk];
+          const ms = getProfileMindspace(pk, true);
+          ms.notepad.freeform = t.value;
+          ms.notepad.updatedAt = new Date().toISOString();
+          persistState();
+          appState.notepadSaveState[pk] = 'saved';
+          const pill = content.querySelector(`[data-np-save-pill="${CSS.escape(pk)}"]`);
+          if (pill) {
+            pill.classList.remove('is-saving');
+            pill.textContent = '✓ Saved';
+          }
+        }
+      }
+    });
+
+    // Delegated form submissions (Personal Notepad, Daily Random Q&A & Cloud Sync)
     content.addEventListener('submit', (e) => {
+      const npForm = e.target.closest('[data-np-quick-form]');
+      if (npForm) {
+        e.preventDefault();
+        const pk = npForm.dataset.npQuickForm;
+        if (!guardMindspaceEdit(pk)) return;
+        const textInp = npForm.querySelector('input[name="text"]');
+        const kindSel = npForm.querySelector('select[name="kind"]');
+        const timeSel = npForm.querySelector('select[name="timeframe"]');
+        const text = textInp?.value.trim() || '';
+        if (!text) return;
+        const ms = getProfileMindspace(pk, true);
+        ms.notepad.items.unshift({
+          id: uid('np'),
+          text,
+          kind: kindSel?.value === 'want' ? 'want' : 'need',
+          timeframe: ['Today', 'This Week', 'Someday'].includes(timeSel?.value) ? timeSel.value : 'This Week',
+          done: false,
+          createdAt: new Date().toISOString(),
+        });
+        persistState();
+        renderApp();
+        showToast(kindSel?.value === 'want' ? '✨ Added to your personal wants list' : '🌱 Added to your personal needs list');
+        return;
+      }
+
       if (e.target.id === 'cloud-sync-form') {
         e.preventDefault();
         const dbUrl = document.getElementById('cloud-db-url')?.value.trim() || '';
