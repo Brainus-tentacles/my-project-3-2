@@ -6240,20 +6240,10 @@
     gate.innerHTML = `
       <div class="auth-container">
         <div class="auth-header">
-          <div class="auth-brand-row">
-            <div class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <rect width="36" height="36" rx="10" fill="#2C6E63" />
-                <path d="M18 8V27" stroke="#F7F5F0" stroke-width="2.2" stroke-linecap="round" />
-                <path d="M12 27H24" stroke="#F7F5F0" stroke-width="2.2" stroke-linecap="round" />
-                <path d="M9 14L27 12" stroke="#F2D08B" stroke-width="2.2" stroke-linecap="round" />
-                <path d="M9 14L6.5 20.5H11.5L9 14Z" stroke="#F7F5F0" stroke-width="1.5" stroke-linejoin="round" />
-                <path d="M27 12L24.5 18.5H29.5L27 12Z" stroke="#F7F5F0" stroke-width="1.5" stroke-linejoin="round" />
-                <circle cx="18" cy="13" r="2.2" fill="#F2D08B" />
-              </svg>
-            </div>
-            <h1 class="auth-title">${esc(appState.data.familyName)}</h1>
+          <div class="auth-logo-wrap">
+            <img src="icons/logo.jpg" alt="HearthScale" class="auth-logo-img" />
           </div>
+          <h1 class="auth-title">${esc(appState.data.familyName)}</h1>
           <p class="auth-subtitle">HearthScale · ${appState.authMode === 'signup' ? 'Create your family member profile' : 'Choose your profile to sign in or sign up'}</p>
         </div>
         ${bodyHtml}

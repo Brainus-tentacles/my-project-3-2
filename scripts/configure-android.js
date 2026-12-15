@@ -105,7 +105,7 @@ if (fs.existsSync(resDir) && fs.existsSync(icon512)) {
   if (fs.existsSync(bgColorXml)) {
     fs.writeFileSync(
       bgColorXml,
-      `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#2C6E63</color>\n</resources>\n`,
+      `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n`,
       'utf8'
     );
   }
