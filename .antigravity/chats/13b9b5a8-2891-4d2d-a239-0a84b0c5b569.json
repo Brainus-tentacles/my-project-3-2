@@ -940,6 +940,30 @@
       "created_at": "2026-12-16T23:34:30.367Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "a2e1892c-67ee-4d24-aab3-159a3057165d",
+      "role": "agent",
+      "content": "I've added Kadee and Wayne's permanent Knot & Weave avatar assets, updated the avatar rendering and sizing across Knot & Weave, and started a headless Chromium visual check—waiting for the verification pass to finish.\nI have set the two uploaded photos as the **permanent, uncropped, enlarged avatar icons** for **Kadee** and **Wayne** throughout the **Knot & Weave** portion of the app (while keeping their main household profile avatars separate).\n\n### Changes Made\n- **Bundled Permanent Avatar Assets**:\n  - [kw-avatar-kadee.jpg](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/assets/kw-avatar-kadee.jpg) (from `photo-1797463936-5a32296a.jpg`) → permanent Knot & Weave avatar for **Kadee**\n  - [kw-avatar-wayne.jpg](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/assets/kw-avatar-wayne.jpg) (from `photo-1797463936-db3177ce.jpg`) → permanent Knot & Weave avatar for **Wayne**\n- **[app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js)**:\n  - Added `PERMANENT_SANCTUARY_AVATARS`, `getPermanentSanctuaryAvatar()`, `isValidAvatarAssetPath()`, and `isValidAvatarSrc()`, and updated `getMemberSanctuaryAvatar()`, `getActiveSanctuaryAvatarForMember()`, and `setMemberSanctuaryAvatar()` so Kadee and Wayne's Knot & Weave avatars always resolve to those bundled photos and cannot be cleared or overwritten.\n  - Updated `renderAvatarHtml()`, `renderSanctuaryAvatar()`, and `openSanctuaryAvatarModal()` to remove the corner `📷` edit badge on permanent avatars, display `🔒 Permanent Avatar` in the Knot & Weave Avatars modal, allow click-to-preview full-size via `openKwArtPreviewModal()`, and upgrade Knot & Weave avatar slots to larger size tiers (`kw-hero`, `kw-md`, `kw-sm`, and `kw-xl`).\n- **[styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css)**:\n  - Styled `.avatar.avatar-sanctuary.has-photo` as gold-trimmed rounded portrait frames using `object-fit: contain` and `width: auto` instead of a circular `object-fit: cover` crop so 100% of each image stays visible.\n  - Removed the `-12px` overlap in `.sanctuary-avatars` (`gap: 14px`) so Kadee and Wayne sit cleanly side-by-side.\n  - Increased Knot & Weave display heights well above the `40px` app default (`156px` hero / `136px` mobile, `96px` / `82px` cards & wallets, `68px` / `62px` list rows, `184px` modal) and added `.kw-art-modal-wrap.is-photo` / `.kw-art-modal-img.is-photo` for true-color full-size previews.\n- **[sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js)**:\n  - Added both avatar files to `CORE_ASSETS` and bumped `CACHE_NAME` to `'hearthscale-pwa-v16'`.\n\n### Verification\n- `node --check app.js && node --check sw.js` exited with code `0`.\n- `npm run build:web` built `www/` with both `www/assets/kw-avatar-kadee.jpg` and `www/assets/kw-avatar-wayne.jpg`.\n- Verified in headless Google Chrome against `www/` (with a temporary linked Kadee & Wayne test state in `localStorage`) on desktop (`1280×960`) and mobile (`390×844`):\n  - Both hero avatars render side-by-side with `14px` gap, zero overlap (`heroOverlap: false`), zero edit pips (`editPips: 0`), exact natural aspect ratios (`0.633` and `0.75` with `objectFit: \"contain\"`), and no horizontal overflow (`scrollWidth <= innerWidth`).\n  - Verified Live Mood/Alerts, Token Wallets, Love Notes, Pulse Check-Ins, the full-size click preview modal, and the locked `🔒 Permanent Avatar` state in the Knot & Weave Avatars modal.\n\n---\n\nAlso, the plan in [implementation_plan.md](file:///home/runner/.gemini/antigravity-cli/brain/8a7dbe5c-d623-4c82-bba5-d01addbd2af7/implementation_plan.md) for converting the Knot & Weave dashboard icons into clickable module launcher buttons is still awaiting your approval—just say the word (or share any layout tweaks) whenever you'd like me to go ahead with that next.",
+      "status": "completed",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "12520c3b-7af3-4f72-97e8-42af111e3a05",
+      "created_at": "2026-12-16T23:39:53.039Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "6a705b64-7cf7-4094-9dca-ddfa32030c27",
+      "role": "user",
+      "content": "in the knot and weave part of the app can you create a board game like game that uses their avatar characters as their pieces and make it play out like the board game \"life\" but instead of life goals or achievements have it be kinky sex themed achievements. Allow for custom entries. Call the game \"SEX LIFE\".",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-16T23:40:14.428Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }

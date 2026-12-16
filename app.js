@@ -233,6 +233,10 @@
     bdSpeechRec: null,
     partnerTab: 'moments',
     partnerAriaExpanded: false,
+    sexLifeSpinning: false,
+    sexLifeWheelAngle: 0,
+    sexLifeBoardCustomize: false,
+    sexLifeLogMoment: false,
     adviceChatMounted: false,
     adviceChatExpanded: false,
     partnerVaultFilter: 'all', // 'all' | 'for-partner' | 'together-videos' | 'photo-shoots'
@@ -868,6 +872,7 @@
     if (!Array.isArray(sp.alerts)) sp.alerts = [];
     if (!sp.notificationPrefs || typeof sp.notificationPrefs !== 'object') sp.notificationPrefs = { ntfyTopic: '' };
     normalizeDailyQaSchema(sp);
+    normalizeSexLifeSchema(sp, pairKey);
     return sp;
   }
 
@@ -6254,6 +6259,11 @@
 
     const shootPhotosCount = photoShoots.reduce((s, sh) => s + (sh.photos?.length || 0), 0);
     const qaAnsweredDaysCount = getQaAnsweredDaysCount(space);
+    const slPlayers = space.sexLifeGame?.players || {};
+    const sexLifeAchievementsCount = Object.values(slPlayers).reduce(
+      (s, pl) => s + (Array.isArray(pl?.achievements) ? pl.achievements.length : 0),
+      0
+    );
 
     return {
       space,
@@ -6264,7 +6274,7 @@
       love: combine(a.love, b.love),
       intimacy: combine(a.intimacy, b.intimacy),
       overall: combine(a.overall, b.overall),
-      hasData: logs.length > 0 || checkIns.length > 0 || wishes.length > 0 || notes.length > 0 || media.length > 0 || photoShoots.length > 0 || qaAnsweredDaysCount > 0,
+      hasData: logs.length > 0 || checkIns.length > 0 || wishes.length > 0 || notes.length > 0 || media.length > 0 || photoShoots.length > 0 || qaAnsweredDaysCount > 0 || sexLifeAchievementsCount > 0,
       logsCount: logs.length,
       checkInsCount: checkIns.length,
       wishesOpen: wishes.filter((w) => w.status !== 'Enjoyed').length,
@@ -6280,6 +6290,7 @@
       shootsCount: photoShoots.length,
       shootPhotosCount,
       vaultTotalCount: media.length + photoShoots.length,
+      sexLifeAchievementsCount,
       aCarePoints: Math.round(aCarePoints * 10) / 10,
       bCarePoints: Math.round(bCarePoints * 10) / 10,
     };
@@ -11700,6 +11711,1307 @@
   }
 
   /* =========================
+     Knot & Weave: SEX LIFE Board Game (Life-Inspired Kinky Achievements)
+     ========================= */
+
+  const SEX_LIFE_CATEGORIES = [
+    { id: 'Bondage & Restraints', emoji: '⛓️', badgeClass: 'badge-plum' },
+    { id: 'Domination & Submission', emoji: '👑', badgeClass: 'badge-rose' },
+    { id: 'Toys & Sensory Play', emoji: '🔥', badgeClass: 'badge-ochre' },
+    { id: 'Edging & Oral', emoji: '💋', badgeClass: 'badge-rose' },
+    { id: 'Roleplay & Exhibition', emoji: '🎭', badgeClass: 'badge-indigo' },
+    { id: 'Impact & Marathon', emoji: '⚡', badgeClass: 'badge-plum' },
+    { id: 'Custom Kink', emoji: '✨', badgeClass: 'badge-sage' },
+  ];
+
+  const SEX_LIFE_ROLE_OPTIONS = [
+    { id: 'Dom / Top', emoji: '👑', desc: '+10 Heat bonus on Domination & Restraints achievements' },
+    { id: 'Sub / Bottom', emoji: '🔗', desc: '+10 Heat bonus on Obedience, Sensory & Worship achievements' },
+    { id: 'Switch / Brat', emoji: '😈', desc: '+10 Heat bonus on Roleplay, Toys & Wildcard achievements' },
+  ];
+
+  const SEX_LIFE_DEFAULT_CARDS = [
+    { id: 'sl_c_01', category: 'Bondage & Restraints', title: 'Silk Wrist Restraints', points: 40, prompt: 'Tie or hold your partner’s wrists gently behind or above them for 5 minutes of slow, teasing touch.' },
+    { id: 'sl_c_02', category: 'Bondage & Restraints', title: 'Blindfold Sensory Surrender', points: 45, prompt: 'Blindfold your partner so they cannot see what comes next—alternate soft kisses, fingertips, and breath.' },
+    { id: 'sl_c_03', category: 'Bondage & Restraints', title: 'Collar & Lead Devotion', points: 50, prompt: 'Put a collar or ribbon on your partner and guide them across the room to where you want them next.' },
+    { id: 'sl_c_04', category: 'Bondage & Restraints', title: 'Ankle & Thigh Spread', points: 45, prompt: 'Keep your partner’s legs pinned open or propped wide while teasing them until they beg for more.' },
+    { id: 'sl_c_05', category: 'Bondage & Restraints', title: 'Hands-Off Tease Rule', points: 40, prompt: 'Your partner isn’t allowed to use their hands at all for the next 5 minutes while you take full control.' },
+
+    { id: 'sl_c_06', category: 'Domination & Submission', title: 'Obey Three Commands', points: 45, prompt: 'Give your partner three specific position or undressing commands—each answered with “Yes” and immediate obedience.' },
+    { id: 'sl_c_07', category: 'Domination & Submission', title: 'Body Worship Session', points: 45, prompt: 'Spend 4 uninterrupted minutes kissing, licking, and praising your partner’s body from neck to inner thighs.' },
+    { id: 'sl_c_08', category: 'Domination & Submission', title: 'Begging for Permission', points: 50, prompt: 'No climax or final move is allowed until your partner asks aloud in dirty, specific words for permission.' },
+    { id: 'sl_c_09', category: 'Domination & Submission', title: 'Brat Taming Hold', points: 45, prompt: 'Pin your partner playfully against the bed or wall and whisper exactly what happens if they keep teasing you.' },
+    { id: 'sl_c_10', category: 'Domination & Submission', title: 'On Your Knees Greeting', points: 50, prompt: 'Have your partner kneel in front of you and earn praise (“Good boy” / “Good girl”) before moving to the bed.' },
+    { id: 'sl_c_11', category: 'Domination & Submission', title: 'Throne & Lap Servicing', points: 50, prompt: 'Sit back like royalty while your partner straddles or kneels at your chair to pleasure you on your terms.' },
+
+    { id: 'sl_c_12', category: 'Toys & Sensory Play', title: 'Vibrator Control Master', points: 50, prompt: 'Control the speed and placement of a vibrator on your partner—ramp up right to the edge, then drop back down.' },
+    { id: 'sl_c_13', category: 'Toys & Sensory Play', title: 'Pegging / Strap-On Fantasy', points: 65, prompt: 'Explore strap-on, harness, or deep-thrusting toy play together—or act out a slow grinding tease with the harness on.' },
+    { id: 'sl_c_14', category: 'Toys & Sensory Play', title: 'Plug & Tease Combo', points: 55, prompt: 'Incorporate a favorite anal/butt plug or vibrating toy while giving simultaneous oral or hand stimulation.' },
+    { id: 'sl_c_15', category: 'Toys & Sensory Play', title: 'Ice Cube & Hot Breath', points: 40, prompt: 'Trace an ice cube down your partner’s chest, hips, and thighs, immediately warming each trail with your mouth.' },
+    { id: 'sl_c_16', category: 'Toys & Sensory Play', title: 'Feather, Nails & Satin', points: 35, prompt: 'Lightly drag fingernails, silk, or a teaser over sensitive spots without letting them grab you.' },
+    { id: 'sl_c_17', category: 'Toys & Sensory Play', title: 'Toy Box Pick-Two', points: 45, prompt: 'Let your partner pick any two favorite toys from your collection to combine in one unforgettable scene.' },
+
+    { id: 'sl_c_18', category: 'Edging & Oral', title: 'Three-Edge Denial', points: 55, prompt: 'Bring your partner right to the brink of orgasm three times—stopping just short each time before finally letting go.' },
+    { id: 'sl_c_19', category: 'Edging & Oral', title: 'Slow-Motion Oral Devotion', points: 50, prompt: 'Deliver at least 5 minutes of unhurried, enthusiastic oral pleasure using eye contact and dirty encouragement.' },
+    { id: 'sl_c_20', category: 'Edging & Oral', title: '69 Endurance Challenge', points: 55, prompt: 'Lock into 69 together and try to make each other lose focus first without breaking rhythm.' },
+    { id: 'sl_c_21', category: 'Edging & Oral', title: 'Thigh & Ear Whisper Tease', points: 35, prompt: 'Describe in vivid detail what you want to do to your partner next while kissing just beside where they crave touch most.' },
+    { id: 'sl_c_22', category: 'Edging & Oral', title: 'Mutual Finish Synchronization', points: 60, prompt: 'Work together with hands, mouth, toys, or penetration to chase a synchronized or back-to-back finish.' },
+
+    { id: 'sl_c_23', category: 'Roleplay & Exhibition', title: 'Mirror Show & Eye Contact', points: 45, prompt: 'Position yourselves in front of a mirror (or film a private Vault clip) so you both watch every move.' },
+    { id: 'sl_c_24', category: 'Roleplay & Exhibition', title: 'Private Lap Dance Strip', points: 40, prompt: 'Put on one favorite song and give your partner an unhurried, hands-on striptease and lap grind.' },
+    { id: 'sl_c_25', category: 'Roleplay & Exhibition', title: 'Naughty Inspection Scene', points: 50, prompt: 'Roleplay a strict inspection: pose, turn slowly, and describe every sensation while your partner inspects closely.' },
+    { id: 'sl_c_26', category: 'Roleplay & Exhibition', title: 'Stranger Seduction Roleplay', points: 45, prompt: 'Meet in another room as bold strangers—flirt, whisper filthy lines, and take each other right where you stand.' },
+
+    { id: 'sl_c_27', category: 'Impact & Marathon', title: 'Warm Spanking Cadence', points: 45, prompt: 'Deliver playful, consensual spanks (counting aloud together) followed by slow soothing strokes and kisses.' },
+    { id: 'sl_c_28', category: 'Impact & Marathon', title: 'Hair Pull & Neck Bite', points: 40, prompt: 'Take a firm, consensual grip at the nape of their hair while kissing/nibbling their neck and collarbone.' },
+    { id: 'sl_c_29', category: 'Impact & Marathon', title: 'Three-Position Marathon', points: 60, prompt: 'Switch seamlessly through at least three different positions in one session—ending in your partner’s top pick.' },
+    { id: 'sl_c_30', category: 'Impact & Marathon', title: 'Over-the-Edge Aftershock', points: 55, prompt: 'Keep gentle stimulation going right through and just after orgasm to unlock a second wave of sensitivity.' },
+  ];
+
+  const SEX_LIFE_DEFAULT_BOARD = [
+    { index: 0, title: 'Desire Gate', subtitle: 'START · Pick your piece & spin!', type: 'start', category: 'Domination & Submission', points: 0 },
+    { index: 1, title: 'Warm-Up Strip', subtitle: 'Teasing undress & kiss dare', type: 'dare', category: 'Roleplay & Exhibition', points: 25 },
+    { index: 2, title: 'Neck & Thigh Tease', subtitle: 'Slow sensory foreplay', type: 'dare', category: 'Edging & Oral', points: 30 },
+    { index: 3, title: 'Power Dynamic', subtitle: 'Claim Dom, Sub, or Switch', type: 'role', category: 'Domination & Submission', points: 25 },
+    { index: 4, title: 'Blindfold Check', subtitle: 'Eyes covered · pure touch', type: 'dare', category: 'Bondage & Restraints', points: 35 },
+    { index: 5, title: 'FORK IN THE ROAD', subtitle: 'STOP! Choose Velvet or Wild path', type: 'stop_fork', category: 'Domination & Submission', points: 40, stop: true },
+    { index: 6, title: 'Silk Wrist Ties', subtitle: 'Light bondage & surrender', type: 'dare', category: 'Bondage & Restraints', points: 40 },
+    { index: 7, title: 'Heat Payday!', subtitle: '+15 🔥 per earned achievement', type: 'payday', category: 'Toys & Sensory Play', points: 15 },
+    { index: 8, title: 'Toy Box Roulette', subtitle: 'Bring out a favorite toy', type: 'dare', category: 'Toys & Sensory Play', points: 45 },
+    { index: 9, title: 'Partner’s Choice', subtitle: 'TWIST · Partner picks your card', type: 'twist', category: 'Roleplay & Exhibition', points: 40 },
+    { index: 10, title: 'Worship & Praise', subtitle: 'Devotion head-to-toe', type: 'dare', category: 'Domination & Submission', points: 45 },
+    { index: 11, title: 'Collar & Lead', subtitle: 'Guided across the room', type: 'dare', category: 'Bondage & Restraints', points: 50 },
+    { index: 12, title: 'Fantasy Milestone', subtitle: 'STOP! Unlock Roleplay Achievement', type: 'stop_milestone', category: 'Roleplay & Exhibition', points: 55, stop: true },
+    { index: 13, title: 'Edge & Control', subtitle: 'Tease right to the brink', type: 'dare', category: 'Edging & Oral', points: 45 },
+    { index: 14, title: 'Heat Payday!', subtitle: '+20 🔥 per earned achievement', type: 'payday', category: 'Impact & Marathon', points: 20 },
+    { index: 15, title: 'Role Reversal', subtitle: 'Flip power or tame the brat', type: 'role', category: 'Domination & Submission', points: 35 },
+    { index: 16, title: 'Harness & Deep Play', subtitle: 'Pegging / deep toy dare', type: 'dare', category: 'Toys & Sensory Play', points: 65 },
+    { index: 17, title: 'Action Token Twist', subtitle: 'TWIST · Bonus dare or token play', type: 'twist', category: 'Domination & Submission', points: 45 },
+    { index: 18, title: 'Mirror Watch Show', subtitle: 'Watch every move together', type: 'dare', category: 'Roleplay & Exhibition', points: 45 },
+    { index: 19, title: 'Restraint Milestone', subtitle: 'STOP! Bondage & Sensory Goal', type: 'stop_milestone', category: 'Bondage & Restraints', points: 65, stop: true },
+    { index: 20, title: 'Ice & Warm Mouth', subtitle: 'Temperature sensation play', type: 'dare', category: 'Toys & Sensory Play', points: 45 },
+    { index: 21, title: 'Heat Payday!', subtitle: '+25 🔥 per earned achievement', type: 'payday', category: 'Edging & Oral', points: 25 },
+    { index: 22, title: 'Spanking Cadence', subtitle: 'Consensual impact & kisses', type: 'dare', category: 'Impact & Marathon', points: 50 },
+    { index: 23, title: 'Custom Wildcard', subtitle: 'TWIST · Custom kink spotlight', type: 'twist', category: 'Custom Kink', points: 55 },
+    { index: 24, title: 'Beg & Permission', subtitle: 'Say exactly what you crave', type: 'dare', category: 'Domination & Submission', points: 55 },
+    { index: 25, title: 'Marathon Milestone', subtitle: 'STOP! Multi-position climax prep', type: 'stop_milestone', category: 'Impact & Marathon', points: 75, stop: true },
+    { index: 26, title: 'Final Foreplay Surge', subtitle: 'One last build before climax', type: 'dare', category: 'Edging & Oral', points: 55 },
+    { index: 27, title: 'GRAND FINALE', subtitle: 'Climax Sanctuary · Crown Winner!', type: 'finish', category: 'Impact & Marathon', points: 100, stop: true },
+  ];
+
+  function getSexLifeCategoryMeta(catId) {
+    return SEX_LIFE_CATEGORIES.find((c) => c.id === catId) || SEX_LIFE_CATEGORIES[0];
+  }
+
+  function normalizeSexLifeSchema(sp, pairKey = '') {
+    const pairIds = String(pairKey || '').split('__').filter(Boolean);
+    if (!sp.sexLifeGame || typeof sp.sexLifeGame !== 'object') {
+      sp.sexLifeGame = {
+        gameId: uid('sl'),
+        status: 'active',
+        turnMemberId: pairIds[0] || null,
+        round: 1,
+        sameDeviceCoop: true,
+        lastSpin: null,
+        pendingPrompt: null,
+        players: {},
+        customCards: [],
+        customTiles: {},
+        history: [],
+      };
+    }
+    const g = sp.sexLifeGame;
+    if (!g.gameId) g.gameId = uid('sl');
+    if (g.status !== 'active' && g.status !== 'finished') g.status = 'active';
+    if (!Number.isFinite(Number(g.round)) || g.round < 1) g.round = 1;
+    if (typeof g.sameDeviceCoop !== 'boolean') g.sameDeviceCoop = true;
+    if (!g.players || typeof g.players !== 'object') g.players = {};
+    if (!Array.isArray(g.customCards)) g.customCards = [];
+    if (!g.customTiles || typeof g.customTiles !== 'object') g.customTiles = {};
+    if (!Array.isArray(g.history)) g.history = [];
+    for (const mid of pairIds) {
+      if (!g.players[mid] || typeof g.players[mid] !== 'object') {
+        g.players[mid] = {
+          position: 0,
+          pathRoute: null,
+          dynamicRole: 'Switch / Brat',
+          heatPoints: 0,
+          achievements: [],
+          finishedOrder: null,
+          skippedCount: 0,
+        };
+      }
+      const pl = g.players[mid];
+      pl.position = Math.max(0, Math.min(SEX_LIFE_DEFAULT_BOARD.length - 1, Math.round(Number(pl.position) || 0)));
+      if (pl.pathRoute !== 'sensual' && pl.pathRoute !== 'kinky') pl.pathRoute = null;
+      if (!pl.dynamicRole) pl.dynamicRole = 'Switch / Brat';
+      pl.heatPoints = Math.max(0, Math.round(Number(pl.heatPoints) || 0));
+      if (!Array.isArray(pl.achievements)) pl.achievements = [];
+      if (pl.finishedOrder !== 1 && pl.finishedOrder !== 2) pl.finishedOrder = null;
+      pl.skippedCount = Math.max(0, Math.round(Number(pl.skippedCount) || 0));
+    }
+    if (!g.turnMemberId || (pairIds.length > 0 && !pairIds.includes(g.turnMemberId))) {
+      g.turnMemberId = pairIds[0] || null;
+    }
+    return g;
+  }
+
+  function getSexLifeBoardTile(game, idx) {
+    const base = SEX_LIFE_DEFAULT_BOARD[idx] || SEX_LIFE_DEFAULT_BOARD[0];
+    const custom = game?.customTiles?.[idx];
+    if (!custom || typeof custom !== 'object') return { ...base, isCustomTile: false };
+    return {
+      ...base,
+      title: String(custom.title || base.title),
+      subtitle: String(custom.subtitle || base.subtitle),
+      type: custom.type || base.type,
+      category: custom.category || base.category,
+      points: Number.isFinite(Number(custom.points)) ? Math.max(5, Math.round(Number(custom.points))) : base.points,
+      customPrompt: String(custom.prompt || '').trim(),
+      stop: (custom.type === 'stop_fork' || custom.type === 'stop_milestone' || custom.type === 'finish' || base.stop),
+      isCustomTile: true,
+    };
+  }
+
+  function getSexLifeAllCards(game) {
+    const custom = Array.isArray(game?.customCards) ? game.customCards : [];
+    return [...custom.map((c) => ({ ...c, isCustom: true })), ...SEX_LIFE_DEFAULT_CARDS.map((c) => ({ ...c, isCustom: false }))];
+  }
+
+  function pickSexLifeCard(game, player, tile, excludeCardId = null) {
+    const allCards = getSexLifeAllCards(game);
+    const earnedIds = new Set((player?.achievements || []).map((a) => a.cardId).filter(Boolean));
+    let pool = allCards.filter((c) => c.id !== excludeCardId);
+
+    // Custom Wildcard tile prioritizes custom cards if available
+    if (tile.index === 23 && Array.isArray(game.customCards) && game.customCards.length > 0) {
+      const customPool = pool.filter((c) => c.isCustom && !earnedIds.has(c.id));
+      const fallbackCustom = pool.filter((c) => c.isCustom);
+      const chosen = (customPool.length ? customPool : fallbackCustom);
+      if (chosen.length) return chosen[Math.floor(Math.random() * chosen.length)];
+    }
+
+    const catMatches = pool.filter((c) => c.category === tile.category && !earnedIds.has(c.id));
+    if (catMatches.length) return catMatches[Math.floor(Math.random() * catMatches.length)];
+
+    const unowned = pool.filter((c) => !earnedIds.has(c.id));
+    if (unowned.length) return unowned[Math.floor(Math.random() * unowned.length)];
+
+    return pool[Math.floor(Math.random() * pool.length)] || allCards[0];
+  }
+
+  function computeSexLifeTurnPoints(basePoints, player, category) {
+    let pts = Math.max(0, Math.round(Number(basePoints) || 0));
+    if (player?.pathRoute === 'sensual') pts += 15;
+    else if (player?.pathRoute === 'kinky') {
+      const kinkyCats = ['Bondage & Restraints', 'Domination & Submission', 'Toys & Sensory Play', 'Impact & Marathon', 'Custom Kink'];
+      pts += kinkyCats.includes(category) ? 25 : 15;
+    }
+    if (player?.dynamicRole === 'Dom / Top' && (category === 'Domination & Submission' || category === 'Bondage & Restraints')) pts += 10;
+    else if (player?.dynamicRole === 'Sub / Bottom' && (category === 'Bondage & Restraints' || category === 'Edging & Oral' || category === 'Domination & Submission')) pts += 10;
+    else if (player?.dynamicRole === 'Switch / Brat' && (category === 'Roleplay & Exhibition' || category === 'Toys & Sensory Play' || category === 'Custom Kink')) pts += 10;
+    return pts;
+  }
+
+  function buildSexLifePromptForTile(game, pair, player, tile, { rerollFromCardId = null } = {}) {
+    const member = pair.members.find((m) => m.id === game.turnMemberId) || pair.members[0];
+    const promptId = uid('slp');
+
+    if (tile.type === 'finish') {
+      const otherMem = pair.members.find((m) => m.id !== member.id);
+      const otherFinished = Boolean(otherMem && game.players[otherMem.id]?.finishedOrder);
+      const finishOrder = otherFinished ? 2 : 1;
+      const baseFinishPts = finishOrder === 1 ? 100 : 60;
+      const achBonus = (player.achievements?.length || 0) * 25;
+      return {
+        id: promptId,
+        memberId: member.id,
+        tileIndex: tile.index,
+        tileTitle: tile.title,
+        type: 'finish',
+        category: 'Impact & Marathon',
+        cardId: `finish_${finishOrder}`,
+        title: finishOrder === 1 ? '👑 Grand Climax Champion Arrival' : '✨ Grand Sanctuary Co-Finish',
+        prompt: tile.customPrompt || `You reached the Climax Sanctuary! Collect +${baseFinishPts} Finish Heat plus +25 Bonus Heat per Kinky Achievement (${player.achievements.length} × 25 = +${achBonus})!`,
+        points: baseFinishPts + achBonus,
+        finishOrder,
+        isStop: true,
+        isCustom: Boolean(tile.isCustomTile),
+      };
+    }
+
+    if (tile.type === 'stop_fork') {
+      return {
+        id: promptId,
+        memberId: member.id,
+        tileIndex: tile.index,
+        tileTitle: tile.title,
+        type: 'stop_fork',
+        category: 'Domination & Submission',
+        cardId: 'sl_fork_milestone',
+        title: '🛑 Fork in the Road: Choose Your Night’s Route',
+        prompt: tile.customPrompt || 'Just like the Game of Life! Pick your route for bonus Heat on every achievement ahead, and claim your First Milestone Achievement.',
+        points: computeSexLifeTurnPoints(tile.points || 40, player, 'Domination & Submission'),
+        isStop: true,
+        isCustom: Boolean(tile.isCustomTile),
+      };
+    }
+
+    if (tile.type === 'payday') {
+      const achCount = player.achievements?.length || 0;
+      const perAch = Math.max(10, Number(tile.points) || 15);
+      const paydayTotal = Math.max(25, achCount * perAch);
+      return {
+        id: promptId,
+        memberId: member.id,
+        tileIndex: tile.index,
+        tileTitle: tile.title,
+        type: 'payday',
+        category: tile.category,
+        cardId: null,
+        title: `🔥 ${tile.title}`,
+        prompt: `You earned +${perAch} 🔥 Heat for each of your ${achCount} unlocked Achievement${achCount === 1 ? '' : 's'} (minimum +25 🔥)!`,
+        points: paydayTotal,
+        isStop: false,
+        isCustom: false,
+      };
+    }
+
+    if (tile.type === 'role') {
+      const card = pickSexLifeCard(game, player, tile, rerollFromCardId);
+      return {
+        id: promptId,
+        memberId: member.id,
+        tileIndex: tile.index,
+        tileTitle: tile.title,
+        type: 'role',
+        category: card?.category || tile.category,
+        cardId: card?.id || null,
+        title: tile.customPrompt ? tile.title : `🎭 ${tile.title}: ${card?.title || 'Dynamic Shift'}`,
+        prompt: tile.customPrompt || card?.prompt || 'Pick your dynamic role for the upcoming spaces and complete this cheeky role challenge!',
+        points: computeSexLifeTurnPoints(tile.points || card?.points || 35, player, card?.category || tile.category),
+        isStop: false,
+        isCustom: Boolean(tile.isCustomTile || card?.isCustom),
+      };
+    }
+
+    if (tile.isCustomTile && tile.customPrompt && !rerollFromCardId) {
+      return {
+        id: promptId,
+        memberId: member.id,
+        tileIndex: tile.index,
+        tileTitle: tile.title,
+        type: tile.type,
+        category: tile.category,
+        cardId: `custom_tile_${tile.index}`,
+        title: tile.title,
+        prompt: tile.customPrompt,
+        points: computeSexLifeTurnPoints(tile.points || 45, player, tile.category),
+        isStop: Boolean(tile.stop),
+        isCustom: true,
+      };
+    }
+
+    const card = pickSexLifeCard(game, player, tile, rerollFromCardId);
+    const ptsBase = Math.max(Number(tile.points) || 0, Number(card?.points) || 40);
+    return {
+      id: promptId,
+      memberId: member.id,
+      tileIndex: tile.index,
+      tileTitle: tile.title,
+      type: tile.type,
+      category: card?.category || tile.category,
+      cardId: card?.id || null,
+      title: card?.title || tile.title,
+      prompt: card?.prompt || tile.subtitle,
+      points: computeSexLifeTurnPoints(ptsBase, player, card?.category || tile.category),
+      isStop: Boolean(tile.stop),
+      isCustom: Boolean(card?.isCustom),
+    };
+  }
+
+  function advanceSexLifeTurn(game, pair) {
+    const [mA, mB] = pair.members;
+    const pA = game.players[mA.id];
+    const pB = game.players[mB.id];
+
+    if (pA.finishedOrder && pB.finishedOrder) {
+      game.status = 'finished';
+      game.pendingPrompt = null;
+      return;
+    }
+
+    const currentId = game.turnMemberId;
+    const other = pair.members.find((m) => m.id !== currentId) || mB;
+    const otherPl = game.players[other.id];
+    if (!otherPl.finishedOrder) {
+      game.turnMemberId = other.id;
+      if (other.id === mA.id) game.round += 1;
+    } else {
+      // Other partner is already at the Finish Sanctuary; active partner finishes their remaining spins
+      game.round += 1;
+    }
+  }
+
+  function resolveSexLifeSpin(pairKey, spinVal) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return;
+    const sp = ensurePartnerSpace(pairKey);
+    const game = normalizeSexLifeSchema(sp, pairKey);
+    if (game.status === 'finished' || game.pendingPrompt) return;
+
+    const activeId = game.turnMemberId;
+    const activeMem = pair.members.find((m) => m.id === activeId) || pair.members[0];
+    const player = game.players[activeMem.id];
+    const fromPos = player.position;
+    const maxIdx = SEX_LIFE_DEFAULT_BOARD.length - 1;
+    let landedIdx = Math.min(maxIdx, fromPos + spinVal);
+    let stoppedEarly = false;
+
+    for (let i = fromPos + 1; i <= landedIdx; i++) {
+      const t = getSexLifeBoardTile(game, i);
+      if (t.stop || t.type === 'finish' || t.type === 'stop_fork' || t.type === 'stop_milestone') {
+        if (i < fromPos + spinVal && i < maxIdx) stoppedEarly = true;
+        landedIdx = i;
+        break;
+      }
+    }
+
+    player.position = landedIdx;
+    const landedTile = getSexLifeBoardTile(game, landedIdx);
+    game.lastSpin = {
+      byMemberId: activeMem.id,
+      value: spinVal,
+      fromTile: fromPos,
+      toTile: landedIdx,
+      stoppedEarly,
+      at: new Date().toISOString(),
+    };
+    game.pendingPrompt = buildSexLifePromptForTile(game, pair, player, landedTile);
+    game.history.unshift({
+      id: uid('slh'),
+      memberId: activeMem.id,
+      text: `Spun ${spinVal} → Tile #${landedIdx + 1} (${landedTile.title})${stoppedEarly ? ' [STOPPED]' : ''}`,
+      pointsDelta: 0,
+      at: new Date().toISOString(),
+    });
+    if (game.history.length > 60) game.history.length = 60;
+  }
+
+  function spinSexLifeWheel(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return;
+    const sp = ensurePartnerSpace(pairKey);
+    const game = normalizeSexLifeSchema(sp, pairKey);
+    if (game.status === 'finished') return showToast('Game finished! Start a new game to play again.');
+    if (game.pendingPrompt) return showToast('Complete or pass the active achievement card first.');
+    if (appState.sexLifeSpinning) return;
+
+    const coop = game.sameDeviceCoop !== false;
+    if (!coop && !isAdmin() && currentMemberId() !== game.turnMemberId) {
+      const turnName = getMemberName(game.turnMemberId);
+      return showToast(`It’s ${turnName}’s turn! Turn on Co-op Play to spin together on one device.`);
+    }
+
+    const spinVal = 1 + Math.floor(Math.random() * 8);
+    const curAngle = Number(appState.sexLifeWheelAngle) || 0;
+    const targetAngle = Math.floor(curAngle / 360) * 360 + 360 * 4 + (360 - (spinVal - 0.5) * 45);
+    appState.sexLifeSpinning = true;
+    appState.sexLifeWheelAngle = targetAngle;
+
+    const wheelEl = document.getElementById('sexlife-wheel-el');
+    const spinBtn = document.querySelector(`[data-sexlife-spin="${CSS.escape(pairKey)}"]`);
+    if (spinBtn) {
+      spinBtn.disabled = true;
+      spinBtn.textContent = 'Spinning…';
+    }
+    if (wheelEl) {
+      wheelEl.style.transform = `rotate(${targetAngle}deg)`;
+    }
+
+    setTimeout(() => {
+      appState.sexLifeSpinning = false;
+      resolveSexLifeSpin(pairKey, spinVal);
+      persistState();
+      renderApp();
+    }, wheelEl ? 920 : 120);
+  }
+
+  function completeSexLifePrompt(pairKey, { pathRoute = null, dynamicRole = null, note = '', logToMoments = false } = {}) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return;
+    const sp = ensurePartnerSpace(pairKey);
+    const game = normalizeSexLifeSchema(sp, pairKey);
+    const prompt = game.pendingPrompt;
+    if (!prompt) return;
+
+    const player = game.players[prompt.memberId];
+    const member = getMemberById(prompt.memberId);
+
+    if (pathRoute === 'sensual' || pathRoute === 'kinky') {
+      player.pathRoute = pathRoute;
+    }
+    if (dynamicRole) {
+      player.dynamicRole = dynamicRole;
+    }
+
+    const pts = Math.max(0, Math.round(Number(prompt.points) || 0));
+    player.heatPoints += pts;
+
+    if (prompt.type !== 'payday') {
+      player.achievements.unshift({
+        id: uid('sla'),
+        cardId: prompt.cardId || null,
+        title: prompt.title,
+        category: prompt.category,
+        prompt: prompt.prompt,
+        points: pts,
+        isCustom: Boolean(prompt.isCustom),
+        note: String(note || '').trim(),
+        earnedAt: new Date().toISOString(),
+      });
+    }
+
+    if (prompt.type === 'finish' && prompt.finishOrder) {
+      player.finishedOrder = prompt.finishOrder;
+    }
+
+    if (logToMoments && prompt.type !== 'payday') {
+      sp.logs.unshift({
+        id: uid('pm'),
+        date: todayIso(),
+        category: 'Playful & Flirty',
+        title: `SEX LIFE: ${prompt.title}`,
+        initiator: prompt.memberId,
+        trustImpact: 4,
+        happinessImpact: 5,
+        loveImpact: 4,
+        satisfaction: 5,
+        notes: [prompt.prompt, note].filter(Boolean).join(' · '),
+      });
+    }
+
+    game.history.unshift({
+      id: uid('slh'),
+      memberId: prompt.memberId,
+      text: prompt.type === 'payday'
+        ? `Collected Heat Payday (+${pts} 🔥)`
+        : `Unlocked "${prompt.title}" (+${pts} 🔥)`,
+      pointsDelta: pts,
+      at: new Date().toISOString(),
+    });
+    if (game.history.length > 60) game.history.length = 60;
+
+    game.pendingPrompt = null;
+    advanceSexLifeTurn(game, pair);
+    persistState();
+    renderApp();
+    showToast(`🔥 ${member?.name?.split(' ')[0] || 'Player'} earned +${pts} Heat!`);
+  }
+
+  function skipSexLifePrompt(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return;
+    const sp = ensurePartnerSpace(pairKey);
+    const game = normalizeSexLifeSchema(sp, pairKey);
+    const prompt = game.pendingPrompt;
+    if (!prompt) return;
+
+    const player = game.players[prompt.memberId];
+    if (prompt.type === 'finish') {
+      // Reaching finish still completes the run cleanly even if skipping extra challenge text
+      player.finishedOrder = prompt.finishOrder || 1;
+    } else {
+      player.skippedCount += 1;
+    }
+    game.history.unshift({
+      id: uid('slh'),
+      memberId: prompt.memberId,
+      text: `Safeword / Passed on "${prompt.title}"`,
+      pointsDelta: 0,
+      at: new Date().toISOString(),
+    });
+    if (game.history.length > 60) game.history.length = 60;
+    game.pendingPrompt = null;
+    advanceSexLifeTurn(game, pair);
+    persistState();
+    renderApp();
+    showToast('🤍 Passed cleanly — next turn!');
+  }
+
+  function rerollSexLifePrompt(pairKey) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return;
+    const sp = ensurePartnerSpace(pairKey);
+    const game = normalizeSexLifeSchema(sp, pairKey);
+    const prompt = game.pendingPrompt;
+    if (!prompt || prompt.type === 'payday' || prompt.type === 'finish' || prompt.type === 'stop_fork') return;
+    const player = game.players[prompt.memberId];
+    const tile = getSexLifeBoardTile(game, prompt.tileIndex);
+    game.pendingPrompt = buildSexLifePromptForTile(game, pair, player, tile, { rerollFromCardId: prompt.cardId });
+    persistState();
+    renderApp();
+    showToast('🎲 Drew a new kinky achievement card!');
+  }
+
+  function resetSexLifeGame(pairKey, { preserveCustom = true } = {}) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return;
+    const sp = ensurePartnerSpace(pairKey);
+    const prev = normalizeSexLifeSchema(sp, pairKey);
+    const customCards = preserveCustom ? (prev.customCards || []) : [];
+    const customTiles = preserveCustom ? (prev.customTiles || {}) : {};
+    const sameDeviceCoop = prev.sameDeviceCoop !== false;
+    sp.sexLifeGame = null;
+    const next = normalizeSexLifeSchema(sp, pairKey);
+    next.customCards = customCards;
+    next.customTiles = customTiles;
+    next.sameDeviceCoop = sameDeviceCoop;
+    next.turnMemberId = pair.members[0]?.id || next.turnMemberId;
+    appState.sexLifeWheelAngle = 0;
+    appState.sexLifeSpinning = false;
+    persistState();
+    renderApp();
+    showToast('🎲 Started a fresh game of SEX LIFE!');
+  }
+
+  function openSexLifeCustomModal(pairKey, { mode = 'achievement', tileIndex = null, cardId = null, replaceActivePrompt = false } = {}) {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Knot & Weave access required');
+    const [mA, mB] = pair.members;
+    const sp = ensurePartnerSpace(pairKey);
+    const game = normalizeSexLifeSchema(sp, pairKey);
+
+    const existingCard = cardId ? game.customCards.find((c) => c.id === cardId) : null;
+    const isTileMode = mode === 'tile' && Number.isInteger(tileIndex) && tileIndex >= 1 && tileIndex <= 26;
+    const tileData = isTileMode ? getSexLifeBoardTile(game, tileIndex) : null;
+
+    const initialTitle = isTileMode ? tileData.title : (existingCard?.title || '');
+    const initialCategory = isTileMode ? tileData.category : (existingCard?.category || 'Custom Kink');
+    const initialPoints = isTileMode ? (tileData.points || 45) : (existingCard?.points || 50);
+    const initialPrompt = isTileMode ? (tileData.customPrompt || tileData.subtitle) : (existingCard?.prompt || '');
+    const initialType = isTileMode ? tileData.type : 'dare';
+
+    const modalTitle = isTileMode
+      ? `✏️ Customize Tile #${tileIndex + 1}`
+      : (existingCard ? '✏️ Edit Custom Achievement' : '✨ Add Custom SEX LIFE Achievement');
+
+    openModal(
+      modalTitle,
+      `
+        <form id="sexlife-custom-form" class="form-grid">
+          <div class="field">
+            <label for="slc-title">Achievement Title *</label>
+            <input id="slc-title" class="input" required maxlength="80" value="${esc(initialTitle)}" placeholder="e.g., Midnight Collar & Vibrator Tease" />
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="slc-category">Kink Category</label>
+              <select id="slc-category" class="select-input">
+                ${SEX_LIFE_CATEGORIES.map((c) => `<option value="${esc(c.id)}" ${initialCategory === c.id ? 'selected' : ''}>${c.emoji} ${esc(c.id)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="slc-points">Heat Points (🔥)</label>
+              <input id="slc-points" type="number" min="5" max="300" step="5" class="input" value="${esc(initialPoints)}" />
+            </div>
+          </div>
+
+          ${isTileMode ? `
+            <div class="field">
+              <label for="slc-tile-type">Board Space Type</label>
+              <select id="slc-tile-type" class="select-input">
+                <option value="dare" ${initialType === 'dare' ? 'selected' : ''}>🩷 Pleasure / Achievement Dare Space</option>
+                <option value="stop_milestone" ${initialType === 'stop_milestone' ? 'selected' : ''}>🛑 STOP! Milestone Achievement Space</option>
+                <option value="twist" ${initialType === 'twist' ? 'selected' : ''}>⚡ Spin Twist / Wildcard Space</option>
+                <option value="role" ${initialType === 'role' ? 'selected' : ''}>🎭 Power Dynamic / Role Shift Space</option>
+                <option value="payday" ${initialType === 'payday' ? 'selected' : ''}>🔥 Heat Payday Space (points per achievement)</option>
+              </select>
+            </div>
+          ` : !existingCard && !replaceActivePrompt ? `
+            <div class="field">
+              <label for="slc-dest">Where to Save This Custom Entry</label>
+              <select id="slc-dest" class="select-input">
+                <option value="deck">🃏 Add to SEX LIFE Custom Card Deck (plays during spins)</option>
+                <option value="tile">🗺️ Put Directly on a Board Tile (customize a tile on the map)</option>
+                <option value="award:${esc(mA.id)}">🏆 Log Custom Achievement Now for ${esc(mA.name)}</option>
+                <option value="award:${esc(mB.id)}">🏆 Log Custom Achievement Now for ${esc(mB.name)}</option>
+              </select>
+            </div>
+            <div class="field hidden" id="slc-tile-pick-wrap">
+              <label for="slc-tile-pick">Choose Board Tile (#2 – #27)</label>
+              <select id="slc-tile-pick" class="select-input">
+                ${SEX_LIFE_DEFAULT_BOARD.slice(1, 27).map((t) => `<option value="${t.index}">Tile #${t.index + 1}: ${esc(getSexLifeBoardTile(game, t.index).title)}</option>`).join('')}
+              </select>
+            </div>
+          ` : ''}
+
+          <div class="field">
+            <label for="slc-prompt">Kinky Achievement Instructions / Goal *</label>
+            <textarea id="slc-prompt" class="textarea" required maxlength="360" placeholder="Describe the fantasy, dare, rule, or milestone to unlock this achievement...">${esc(initialPrompt)}</textarea>
+          </div>
+
+          <div class="form-actions" style="justify-content:space-between;">
+            ${isTileMode && tileData?.isCustomTile ? `
+              <button type="button" id="slc-reset-tile" class="btn btn-ghost">↺ Reset Tile to Default</button>
+            ` : '<span></span>'}
+            <div class="row">
+              <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+              <button type="submit" class="btn btn-rose">Save Custom Entry</button>
+            </div>
+          </div>
+        </form>
+      `,
+      (body) => {
+        const destSel = body.querySelector('#slc-dest');
+        const tilePickWrap = body.querySelector('#slc-tile-pick-wrap');
+        destSel?.addEventListener('change', () => {
+          tilePickWrap?.classList.toggle('hidden', destSel.value !== 'tile');
+        });
+
+        body.querySelector('#slc-reset-tile')?.addEventListener('click', () => {
+          if (isTileMode && game.customTiles) {
+            delete game.customTiles[tileIndex];
+            persistState();
+            closeModal();
+            renderApp();
+            showToast(`Reset Tile #${tileIndex + 1} to default`);
+          }
+        });
+
+        body.querySelector('#sexlife-custom-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (!canAccessPairKey(pairKey)) return;
+          const title = body.querySelector('#slc-title').value.trim();
+          const category = body.querySelector('#slc-category').value;
+          const points = Math.max(5, Math.min(300, Math.round(Number(body.querySelector('#slc-points').value) || 50)));
+          const prompt = body.querySelector('#slc-prompt').value.trim();
+          if (!title || !prompt) return;
+
+          if (replaceActivePrompt && game.pendingPrompt) {
+            game.pendingPrompt = {
+              ...game.pendingPrompt,
+              cardId: uid('slcustom'),
+              title,
+              category,
+              points,
+              prompt,
+              isCustom: true,
+            };
+            game.customCards.unshift({
+              id: game.pendingPrompt.cardId,
+              title,
+              category,
+              points,
+              prompt,
+              createdBy: currentMemberId() || 'admin',
+              createdAt: new Date().toISOString(),
+            });
+            persistState();
+            closeModal();
+            renderApp();
+            showToast(`✨ Updated active turn with custom achievement "${title}"!`);
+            return;
+          }
+
+          if (isTileMode) {
+            const tileType = body.querySelector('#slc-tile-type').value;
+            game.customTiles[tileIndex] = {
+              title,
+              subtitle: prompt.slice(0, 44) + (prompt.length > 44 ? '…' : ''),
+              type: tileType,
+              category,
+              points,
+              prompt,
+            };
+            persistState();
+            closeModal();
+            renderApp();
+            showToast(`✏️ Customized Board Tile #${tileIndex + 1}!`);
+            return;
+          }
+
+          if (existingCard) {
+            existingCard.title = title;
+            existingCard.category = category;
+            existingCard.points = points;
+            existingCard.prompt = prompt;
+            persistState();
+            closeModal();
+            renderApp();
+            showToast(`Updated custom card "${title}"`);
+            return;
+          }
+
+          const dest = destSel ? destSel.value : 'deck';
+          if (dest === 'tile') {
+            const tIdx = Number(body.querySelector('#slc-tile-pick')?.value || 1);
+            game.customTiles[tIdx] = {
+              title,
+              subtitle: prompt.slice(0, 44) + (prompt.length > 44 ? '…' : ''),
+              type: SEX_LIFE_DEFAULT_BOARD[tIdx]?.type || 'dare',
+              category,
+              points,
+              prompt,
+            };
+            persistState();
+            closeModal();
+            renderApp();
+            showToast(`🗺️ Placed "${title}" on Board Tile #${tIdx + 1}!`);
+            return;
+          }
+
+          if (dest.startsWith('award:')) {
+            const targetMid = dest.split(':')[1];
+            const pl = game.players[targetMid];
+            if (pl) {
+              pl.heatPoints += points;
+              pl.achievements.unshift({
+                id: uid('sla'),
+                cardId: uid('slcustom'),
+                title,
+                category,
+                prompt,
+                points,
+                isCustom: true,
+                note: 'Custom achievement logged',
+                earnedAt: new Date().toISOString(),
+              });
+              game.history.unshift({
+                id: uid('slh'),
+                memberId: targetMid,
+                text: `Unlocked custom achievement "${title}" (+${points} 🔥)`,
+                pointsDelta: points,
+                at: new Date().toISOString(),
+              });
+              persistState();
+              closeModal();
+              renderApp();
+              showToast(`🏆 Awarded "${title}" (+${points} 🔥) to ${getMemberName(targetMid)}!`);
+              return;
+            }
+          }
+
+          game.customCards.unshift({
+            id: uid('slcustom'),
+            title,
+            category,
+            points,
+            prompt,
+            createdBy: currentMemberId() || 'admin',
+            createdAt: new Date().toISOString(),
+          });
+          persistState();
+          closeModal();
+          renderApp();
+          showToast(`✨ Added "${title}" to your custom SEX LIFE deck!`);
+        });
+      }
+    );
+  }
+
+  function openSexLifeDeckModal(pairKey, initialTab = 'custom') {
+    const pair = getPairObjByKey(pairKey);
+    if (!pair) return showToast('Private Knot & Weave access required');
+    const [mA, mB] = pair.members;
+    const sp = ensurePartnerSpace(pairKey);
+    const game = normalizeSexLifeSchema(sp, pairKey);
+    let activeTab = initialTab;
+
+    openModal(
+      '🏆 SEX LIFE — Custom Deck & Achievements',
+      '',
+      (body) => {
+        function renderDeckBody() {
+          const allEarned = [
+            ...(game.players[mA.id]?.achievements || []).map((a) => ({ ...a, member: mA })),
+            ...(game.players[mB.id]?.achievements || []).map((a) => ({ ...a, member: mB })),
+          ].sort((a, b) => new Date(b.earnedAt || 0) - new Date(a.earnedAt || 0));
+
+          body.innerHTML = `
+            <div class="stack" style="gap:14px;">
+              <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+                <div class="tabs" style="margin:0;">
+                  <button type="button" class="tab-btn ${activeTab === 'custom' ? 'active' : ''}" data-sld-tab="custom">✨ Custom Cards (${game.customCards.length})</button>
+                  <button type="button" class="tab-btn ${activeTab === 'builtin' ? 'active' : ''}" data-sld-tab="builtin">🎲 Built-in Kinky Deck (${SEX_LIFE_DEFAULT_CARDS.length})</button>
+                  <button type="button" class="tab-btn ${activeTab === 'earned' ? 'active' : ''}" data-sld-tab="earned">🏆 Unlocked (${allEarned.length})</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-rose" id="sld-add-custom">+ Add Custom Achievement</button>
+              </div>
+
+              ${activeTab === 'custom' ? `
+                ${game.customCards.length === 0
+                  ? `<div class="empty-state">No custom achievements added yet! Click <strong>+ Add Custom Achievement</strong> above to write your own kinky goals, dares, toys, or fantasies.</div>`
+                  : `<div class="item-list">
+                      ${game.customCards.map((c) => {
+                        const cm = getSexLifeCategoryMeta(c.category);
+                        return `
+                          <div class="item-row">
+                            <div style="flex:1;min-width:0;">
+                              <div class="row" style="gap:6px;">
+                                <span class="badge ${cm.badgeClass}">${cm.emoji} ${esc(c.category)}</span>
+                                <span class="item-title">${esc(c.title)}</span>
+                                <span class="badge badge-ochre">+${c.points} 🔥</span>
+                              </div>
+                              <div class="item-meta" style="margin-top:4px;">${esc(c.prompt)}</div>
+                            </div>
+                            <div class="row">
+                              <button type="button" class="btn btn-sm btn-ghost" data-sld-edit="${esc(c.id)}">✎ Edit</button>
+                              <button type="button" class="icon-btn" title="Delete custom card" data-sld-del="${esc(c.id)}">✕</button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>`
+                }
+              ` : activeTab === 'builtin' ? `
+                <div class="item-list" style="max-height:52vh;overflow-y:auto;">
+                  ${SEX_LIFE_DEFAULT_CARDS.map((c) => {
+                    const cm = getSexLifeCategoryMeta(c.category);
+                    return `
+                      <div class="item-row">
+                        <div style="flex:1;min-width:0;">
+                          <div class="row" style="gap:6px;">
+                            <span class="badge ${cm.badgeClass}">${cm.emoji} ${esc(c.category)}</span>
+                            <span class="item-title">${esc(c.title)}</span>
+                            <span class="badge badge-ochre">+${c.points} 🔥</span>
+                          </div>
+                          <div class="item-meta" style="margin-top:4px;">${esc(c.prompt)}</div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : `
+                ${allEarned.length === 0
+                  ? `<div class="empty-state">No achievements unlocked in this game yet — spin the wheel to start collecting!</div>`
+                  : `<div class="item-list" style="max-height:52vh;overflow-y:auto;">
+                      ${allEarned.map((a) => {
+                        const cm = getSexLifeCategoryMeta(a.category);
+                        return `
+                          <div class="item-row">
+                            <div class="row" style="align-items:flex-start;gap:10px;flex:1;">
+                              ${renderSanctuaryAvatar(pairKey, a.member, { size: 'kw-sm', previewable: false })}
+                              <div style="flex:1;min-width:0;">
+                                <div class="row" style="gap:6px;">
+                                  <strong>${esc(a.member.name.split(' ')[0])}</strong>
+                                  <span class="badge ${cm.badgeClass}">${cm.emoji} ${esc(a.category)}</span>
+                                  <span class="item-title">${esc(a.title)}</span>
+                                  <span class="badge badge-ochre">+${a.points} 🔥</span>
+                                  ${a.isCustom ? `<span class="badge badge-sage">✨ Custom</span>` : ''}
+                                </div>
+                                <div class="item-meta" style="margin-top:4px;">${esc(a.prompt)}${a.note ? ` · Note: “${esc(a.note)}”` : ''}</div>
+                              </div>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>`
+                }
+              `}
+            </div>
+          `;
+
+          body.querySelectorAll('[data-sld-tab]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              activeTab = btn.dataset.sldTab;
+              renderDeckBody();
+            });
+          });
+          body.querySelector('#sld-add-custom')?.addEventListener('click', () => {
+            openSexLifeCustomModal(pairKey, { mode: 'achievement' });
+          });
+          body.querySelectorAll('[data-sld-edit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              openSexLifeCustomModal(pairKey, { mode: 'achievement', cardId: btn.dataset.sldEdit });
+            });
+          });
+          body.querySelectorAll('[data-sld-del]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              game.customCards = game.customCards.filter((x) => x.id !== btn.dataset.sldDel);
+              persistState();
+              renderApp();
+              renderDeckBody();
+              showToast('Removed custom achievement card');
+            });
+          });
+        }
+        renderDeckBody();
+      },
+      { wide: true }
+    );
+  }
+
+  function renderSexLifeTab(pair, mA, mB, pm) {
+    const sp = pm.space;
+    const game = normalizeSexLifeSchema(sp, pair.pairKey);
+    const pA = game.players[mA.id];
+    const pB = game.players[mB.id];
+    const activeMember = pair.members.find((m) => m.id === game.turnMemberId) || mA;
+    const activePlayer = game.players[activeMember.id];
+    const prompt = game.pendingPrompt;
+    const coop = game.sameDeviceCoop !== false;
+    const canControlTurn = coop || isAdmin() || currentMemberId() === activeMember.id;
+    const customTileCount = Object.keys(game.customTiles || {}).length;
+    const customCardCount = (game.customCards || []).length;
+    const customizing = Boolean(appState.sexLifeBoardCustomize);
+
+    let winnerText = '';
+    if (game.status === 'finished') {
+      if (pA.heatPoints > pB.heatPoints) winnerText = `👑 ${mA.name} takes the SEX LIFE Crown!`;
+      else if (pB.heatPoints > pA.heatPoints) winnerText = `👑 ${mB.name} takes the SEX LIFE Crown!`;
+      else winnerText = `💞 It’s a Tied Grand Climax — You Both Win!`;
+    }
+
+    function renderPlayerHudCard(mem, pl, partnerMem) {
+      const isTurn = game.status === 'active' && game.turnMemberId === mem.id;
+      const tile = getSexLifeBoardTile(game, pl.position);
+      const isMe = currentMemberId() === mem.id;
+      return `
+        <div class="sexlife-player-card ${isTurn ? 'is-active-turn' : ''}">
+          <div class="sexlife-player-head">
+            <div class="row" style="gap:12px;flex-wrap:nowrap;min-width:0;">
+              ${renderSanctuaryAvatar(pair.pairKey, mem, { size: 'kw-md', previewable: true })}
+              <div style="min-width:0;">
+                <div class="row" style="gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:1.02rem;">${esc(mem.name)}</strong>
+                  ${isMe ? '<span class="badge badge-rose">You</span>' : ''}
+                  ${isTurn ? '<span class="badge badge-ochre">🎲 Active Turn</span>' : ''}
+                  ${pl.finishedOrder ? `<span class="badge badge-sage">🏁 Finished #${pl.finishedOrder}</span>` : ''}
+                </div>
+                <div class="row" style="gap:6px;margin-top:5px;flex-wrap:wrap;">
+                  <span class="badge badge-plum">${esc(pl.dynamicRole)}</span>
+                  ${pl.pathRoute ? `<span class="badge badge-indigo">${pl.pathRoute === 'kinky' ? '⛓️ Wild & Kinky' : '🌹 Velvet & Tease'}</span>` : ''}
+                </div>
+                <div style="font-size:0.76rem;color:var(--text-secondary);margin-top:4px;">
+                  Piece on <strong>Tile #${pl.position + 1}</strong> · ${esc(tile.title)}
+                </div>
+              </div>
+            </div>
+            <div class="sexlife-score-pill">
+              <div class="sexlife-score-val tabular">🔥 ${pl.heatPoints}</div>
+              <div class="sexlife-score-sub tabular">${pl.achievements.length} achievement${pl.achievements.length === 1 ? '' : 's'}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderActiveTurnPanel() {
+      if (game.status === 'finished') {
+        return `
+          <div class="sexlife-prompt-card is-finale">
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <span class="badge badge-ochre">👑 GRAND FINALE COMPLETE</span>
+              <span class="badge badge-rose">${mA.name.split(' ')[0]}: ${pA.heatPoints} 🔥 (${pA.achievements.length} 🏆)</span>
+              <span class="badge badge-plum">${mB.name.split(' ')[0]}: ${pB.heatPoints} 🔥 (${pB.achievements.length} 🏆)</span>
+            </div>
+            <h4 class="sexlife-prompt-title">${esc(winnerText)}</h4>
+            <p class="sexlife-prompt-body">
+              Both avatar pieces reached the Grand Finale Sanctuary! Celebrate your unlocked kinky achievements below or spin up a fresh round anytime (all custom cards and custom board tiles stay saved).
+            </p>
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-rose" data-sexlife-new-game="${esc(pair.pairKey)}">🔄 Play Again (Keep Custom Entries)</button>
+              <button type="button" class="btn btn-secondary" data-sexlife-open-deck="${esc(pair.pairKey)}|earned">🏆 View All Unlocked</button>
+            </div>
+          </div>
+        `;
+      }
+
+      if (!prompt) {
+        const last = game.lastSpin;
+        const lastWho = last ? getMemberName(last.byMemberId).split(' ')[0] : null;
+        return `
+          <div class="sexlife-prompt-card is-ready">
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <span class="badge badge-rose">Round ${game.round}</span>
+              <span class="badge badge-ochre">${esc(activeMember.name.split(' ')[0])}’s Turn to Spin</span>
+              ${last ? `<span class="badge badge-neutral">Last spin: ${esc(lastWho)} spun ${last.value} → Tile #${last.toTile + 1}</span>` : ''}
+            </div>
+            <h4 class="sexlife-prompt-title">Ready to Spin for ${esc(activeMember.name.split(' ')[0])}’s Next Kinky Milestone?</h4>
+            <p class="sexlife-prompt-body">
+              Spin the 1–8 SEX LIFE wheel to advance ${esc(activeMember.name.split(' ')[0])}’s avatar piece along the board. Watch out for red <strong>STOP!</strong> spaces that trigger special milestones &amp; path choices!
+            </p>
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              ${canControlTurn ? `
+                <button type="button" class="btn btn-rose" data-sexlife-spin="${esc(pair.pairKey)}" ${appState.sexLifeSpinning ? 'disabled' : ''}>
+                  🎡 Spin the Wheel (1–8)
+                </button>
+              ` : `
+                <button type="button" class="btn btn-secondary" disabled>⏳ Waiting for ${esc(activeMember.name.split(' ')[0])}’s Spin</button>
+              `}
+              <button type="button" class="btn btn-secondary" data-sexlife-add-custom="${esc(pair.pairKey)}">✨ + Add Custom Achievement</button>
+              ${pA.finishedOrder || pB.finishedOrder ? `
+                <button type="button" class="btn btn-ghost" data-sexlife-finish-now="${esc(pair.pairKey)}">👑 Crown Winner Now</button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      const catMeta = getSexLifeCategoryMeta(prompt.category);
+      const isFork = prompt.type === 'stop_fork';
+      const isPayday = prompt.type === 'payday';
+      const isRole = prompt.type === 'role';
+      const isFinish = prompt.type === 'finish';
+
+      return `
+        <div class="sexlife-prompt-card ${prompt.isStop ? 'is-stop' : 'is-active'}">
+          <div class="row-between" style="gap:8px;flex-wrap:wrap;">
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <span class="badge badge-neutral">Tile #${prompt.tileIndex + 1}</span>
+              <span class="badge ${catMeta.badgeClass}">${catMeta.emoji} ${esc(prompt.category)}</span>
+              <span class="badge badge-ochre">+${prompt.points} 🔥 Heat</span>
+              ${prompt.isStop ? `<span class="badge badge-danger">🛑 STOP!</span>` : ''}
+              ${prompt.isCustom ? `<span class="badge badge-sage">✨ Custom Entry</span>` : ''}
+            </div>
+            <span style="font-size:0.78rem;font-weight:700;color:var(--rose);">For ${esc(activeMember.name)}</span>
+          </div>
+
+          <h4 class="sexlife-prompt-title">${esc(prompt.title)}</h4>
+          <p class="sexlife-prompt-body">${esc(prompt.prompt)}</p>
+
+          ${isFork ? `
+            <div class="sexlife-choice-grid">
+              <button type="button" class="sexlife-choice-btn sensual" data-sexlife-resolve-fork="${esc(pair.pairKey)}|sensual">
+                <div class="sexlife-choice-title">🌹 Velvet &amp; Tease Route</div>
+                <div class="sexlife-choice-sub">+15 🔥 Bonus Heat on every achievement + claim +${prompt.points} 🔥 Milestone</div>
+              </button>
+              <button type="button" class="sexlife-choice-btn kinky" data-sexlife-resolve-fork="${esc(pair.pairKey)}|kinky">
+                <div class="sexlife-choice-title">⛓️ Wild &amp; Kinky Route</div>
+                <div class="sexlife-choice-sub">+25 🔥 Bonus Heat on Bondage/Dom/Toys/Impact/Custom + claim +${prompt.points} 🔥 Milestone</div>
+              </button>
+            </div>
+          ` : isRole ? `
+            <div class="sexlife-choice-grid is-3">
+              ${SEX_LIFE_ROLE_OPTIONS.map((ro) => `
+                <button type="button" class="sexlife-choice-btn role ${activePlayer.dynamicRole === ro.id ? 'is-current' : ''}" data-sexlife-resolve-role="${esc(pair.pairKey)}|${esc(ro.id)}">
+                  <div class="sexlife-choice-title">${ro.emoji} ${esc(ro.id)}</div>
+                  <div class="sexlife-choice-sub">${esc(ro.desc)}</div>
+                </button>
+              `).join('')}
+            </div>
+          ` : isPayday ? `
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-rose" data-sexlife-complete="${esc(pair.pairKey)}">🔥 Collect +${prompt.points} Heat &amp; End Turn</button>
+            </div>
+          ` : `
+            <div class="stack" style="gap:10px;">
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <input id="sexlife-prompt-note" class="input" style="flex:1;min-width:180px;" maxlength="160" placeholder="Optional note or how it felt…" />
+                <label class="row" style="gap:6px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">
+                  <input type="checkbox" id="sexlife-log-moment" ${appState.sexLifeLogMoment ? 'checked' : ''} />
+                  Also log to Moments
+                </label>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-rose" data-sexlife-complete="${esc(pair.pairKey)}">
+                  ✓ ${isFinish ? 'Claim Climax Finale' : 'Complete & Collect Achievement'} (+${prompt.points} 🔥)
+                </button>
+                ${!isFinish ? `
+                  <button type="button" class="btn btn-secondary" data-sexlife-reroll="${esc(pair.pairKey)}">🎲 Draw Different Card</button>
+                  <button type="button" class="btn btn-secondary" data-sexlife-replace-custom="${esc(pair.pairKey)}">✏️ Custom Entry Here</button>
+                ` : ''}
+                <button type="button" class="btn btn-ghost" data-sexlife-skip="${esc(pair.pairKey)}">🤍 Safeword / Pass</button>
+              </div>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    const recentEarned = [
+      ...pA.achievements.map((a) => ({ ...a, member: mA })),
+      ...pB.achievements.map((a) => ({ ...a, member: mB })),
+    ].sort((a, b) => new Date(b.earnedAt || 0) - new Date(a.earnedAt || 0)).slice(0, 8);
+
+    return `
+      <section class="card kw-module-card sexlife-shell" id="knot-weave-sexlife">
+        <div class="kw-module-header">
+          <div class="kw-module-header-main">
+            <div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <h3 class="card-title" style="margin:0;">🎲 SEX LIFE — Couples Kinky Board Game</h3>
+                <span class="badge badge-rose">28-Tile Board</span>
+                <span class="badge badge-plum">${SEX_LIFE_DEFAULT_CARDS.length + customCardCount} Achievements (${customCardCount} custom)</span>
+              </div>
+              <p class="card-subtitle" style="margin-top:4px;">
+                Spin the wheel, race your permanent avatar pieces across the winding board, hit <strong>STOP!</strong> milestones, unlock kinky sex-themed achievements, and add your own custom entries!
+              </p>
+            </div>
+            <div class="kw-module-header-actions">
+              <button type="button" class="btn btn-sm btn-rose" data-sexlife-add-custom="${esc(pair.pairKey)}">✨ + Custom Achievement</button>
+              <button type="button" class="btn btn-sm ${customizing ? 'btn-primary' : 'btn-secondary'}" data-sexlife-toggle-customize="${esc(pair.pairKey)}">
+                ${customizing ? '✓ Done Customizing Tiles' : `✏️ Customize Board (${customTileCount})`}
+              </button>
+              <button type="button" class="btn btn-sm btn-secondary" data-sexlife-open-deck="${esc(pair.pairKey)}|custom">🏆 Deck &amp; Trophies</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-sexlife-toggle-coop="${esc(pair.pairKey)}" title="Toggle playing together on one device vs strict own-turn lock">
+                ${coop ? '🤝 Co-op: Same Device ON' : '🔒 Turn Lock: Own Profile'}
+              </button>
+              <button type="button" class="btn btn-sm btn-ghost" data-sexlife-new-game="${esc(pair.pairKey)}">🔄 New Game</button>
+            </div>
+          </div>
+        </div>
+
+        ${customizing ? `
+          <div class="sexlife-customize-banner">
+            ✏️ <strong>Customize Board Mode Active:</strong> Click any tile (#2 – #27) below to edit its title, kink category, Heat points, space type, or custom dare prompt!
+          </div>
+        ` : ''}
+
+        <!-- Player Avatar Scorecards -->
+        <div class="sexlife-hud">
+          ${renderPlayerHudCard(mA, pA, mB)}
+          ${renderPlayerHudCard(mB, pB, mA)}
+        </div>
+
+        <!-- Wheel + Active Turn Control Stage -->
+        <div class="sexlife-stage">
+          <div class="sexlife-wheel-card">
+            <div class="sexlife-wheel-wrap">
+              <div class="sexlife-wheel-pointer" aria-hidden="true">▼</div>
+              <div id="sexlife-wheel-el" class="sexlife-wheel" style="transform:rotate(${Number(appState.sexLifeWheelAngle) || 0}deg);">
+                ${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `
+                  <span class="sexlife-wheel-num" style="transform:translate(-50%,-50%) rotate(${(n - 0.5) * 45}deg) translateY(-60px);">${n}</span>
+                `).join('')}
+              </div>
+              <button
+                type="button"
+                class="sexlife-wheel-hub"
+                data-sexlife-spin="${esc(pair.pairKey)}"
+                ${(!canControlTurn || game.status === 'finished' || Boolean(prompt) || appState.sexLifeSpinning) ? 'disabled' : ''}
+                title="Spin the SEX LIFE wheel"
+              >
+                ${appState.sexLifeSpinning ? '…' : (game.lastSpin && prompt ? `${game.lastSpin.value}` : 'SPIN')}
+              </button>
+            </div>
+            <div style="font-size:0.76rem;color:var(--text-secondary);text-align:center;">
+              ${game.lastSpin
+                ? `Last spin: <strong>${esc(getMemberName(game.lastSpin.byMemberId).split(' ')[0])}</strong> rolled <strong>${game.lastSpin.value}</strong>`
+                : 'Tap SPIN to roll 1–8'}
+            </div>
+          </div>
+
+          ${renderActiveTurnPanel()}
+        </div>
+
+        <!-- Winding 28-Tile Serpentine Game Board -->
+        <div class="sexlife-board-wrap">
+          <div class="sexlife-board-grid">
+            ${SEX_LIFE_DEFAULT_BOARD.map((_, idx) => {
+              const tile = getSexLifeBoardTile(game, idx);
+              const row = Math.floor(idx / 7);
+              const colInRow = idx % 7;
+              const col = row % 2 === 0 ? colInRow + 1 : 7 - colInRow;
+              const arrow = idx === 27 ? '👑' : (colInRow === 6 ? '↓' : (row % 2 === 0 ? '→' : '←'));
+              const hasA = pA.position === idx;
+              const hasB = pB.position === idx;
+              const isEditableTile = customizing && idx >= 1 && idx <= 26;
+              const typeClass = tile.type === 'stop_fork' || tile.type === 'stop_milestone'
+                ? 'is-stop'
+                : (tile.type === 'finish' ? 'is-finish' : `is-${tile.type}`);
+
+              return `
+                <div
+                  class="sexlife-tile ${typeClass} ${tile.isCustomTile ? 'is-custom' : ''} ${hasA || hasB ? 'is-occupied' : ''} ${isEditableTile ? 'is-editable' : ''}"
+                  style="--sl-col:${col};--sl-row:${row + 1};"
+                  ${isEditableTile ? `data-sexlife-edit-tile="${esc(pair.pairKey)}|${idx}" role="button" tabindex="0"` : ''}
+                >
+                  <div class="sexlife-tile-top">
+                    <span class="sexlife-tile-num">#${idx + 1}</span>
+                    <span class="sexlife-tile-arrow">${arrow}</span>
+                  </div>
+                  <div class="sexlife-tile-title">${esc(tile.title)}</div>
+                  <div class="sexlife-tile-sub">${esc(tile.subtitle)}</div>
+                  <div class="sexlife-tile-foot">
+                    ${tile.type === 'payday'
+                      ? `<span class="sexlife-tile-pts">+${tile.points}/🏆</span>`
+                      : (tile.points > 0 ? `<span class="sexlife-tile-pts">+${tile.points} 🔥</span>` : '<span class="sexlife-tile-pts">GO</span>')}
+                    ${tile.isCustomTile ? `<span class="sexlife-custom-dot" title="Custom tile">✨</span>` : ''}
+                    ${isEditableTile ? `<span class="sexlife-edit-tag">✎ Edit</span>` : ''}
+                  </div>
+                  ${hasA || hasB ? `
+                    <div class="sexlife-pieces-dock">
+                      ${hasA ? `
+                        <div class="sexlife-pawn player-a ${game.turnMemberId === mA.id && game.status === 'active' ? 'is-turn' : ''}">
+                          ${renderSanctuaryAvatar(pair.pairKey, mA, { size: 'kw-piece', previewable: false })}
+                          <span class="sexlife-pawn-name">${esc(mA.name.split(' ')[0])}</span>
+                        </div>
+                      ` : ''}
+                      ${hasB ? `
+                        <div class="sexlife-pawn player-b ${game.turnMemberId === mB.id && game.status === 'active' ? 'is-turn' : ''}">
+                          ${renderSanctuaryAvatar(pair.pairKey, mB, { size: 'kw-piece', previewable: false })}
+                          <span class="sexlife-pawn-name">${esc(mB.name.split(' ')[0])}</span>
+                        </div>
+                      ` : ''}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Unlocked Kinky Achievements Shelf + Turn History -->
+        <div class="grid grid-2" style="margin-top:16px;">
+          <div class="sexlife-shelf-card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <div style="font-weight:700;font-size:0.92rem;color:var(--rose);">🏆 Unlocked Kinky Achievements (${pA.achievements.length + pB.achievements.length})</div>
+              <button type="button" class="btn btn-sm btn-ghost" data-sexlife-open-deck="${esc(pair.pairKey)}|earned">View All</button>
+            </div>
+            ${recentEarned.length === 0
+              ? `<div class="empty-state" style="padding:16px;">No achievements unlocked yet — spin the wheel to land on your first kinky goal!</div>`
+              : `<div class="item-list">
+                  ${recentEarned.map((a) => {
+                    const cm = getSexLifeCategoryMeta(a.category);
+                    return `
+                      <div class="item-row" style="padding:9px 11px;">
+                        <div class="row" style="align-items:flex-start;gap:10px;flex:1;flex-wrap:nowrap;">
+                          ${renderSanctuaryAvatar(pair.pairKey, a.member, { size: 'kw-sm', previewable: true })}
+                          <div style="flex:1;min-width:0;">
+                            <div class="row" style="gap:6px;">
+                              <strong>${esc(a.member.name.split(' ')[0])}</strong>
+                              <span class="badge ${cm.badgeClass}">${cm.emoji} ${esc(a.category)}</span>
+                              <span class="badge badge-ochre">+${a.points} 🔥</span>
+                              ${a.isCustom ? `<span class="badge badge-sage">✨ Custom</span>` : ''}
+                            </div>
+                            <div style="font-weight:700;font-size:0.87rem;margin-top:3px;">${esc(a.title)}</div>
+                            ${a.note ? `<div style="font-size:0.78rem;color:var(--text-secondary);margin-top:2px;">“${esc(a.note)}”</div>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>`
+            }
+          </div>
+
+          <div class="sexlife-shelf-card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <div style="font-weight:700;font-size:0.92rem;color:var(--plum);">📜 Game Log (${game.history.length})</div>
+              <button type="button" class="btn btn-sm btn-ghost" data-sexlife-open-deck="${esc(pair.pairKey)}|custom">🃏 Custom Deck (${customCardCount})</button>
+            </div>
+            ${game.history.length === 0
+              ? `<div class="empty-state" style="padding:16px;">Board ready! Both avatar pieces are waiting on Tile #1 (Desire Gate).</div>`
+              : `<div class="item-list" style="max-height:280px;overflow-y:auto;">
+                  ${game.history.slice(0, 12).map((h) => `
+                    <div class="item-row" style="padding:8px 11px;">
+                      <div style="font-size:0.82rem;flex:1;">
+                        <strong>${esc(getMemberName(h.memberId).split(' ')[0])}:</strong> ${esc(h.text)}
+                      </div>
+                      <span style="font-size:0.73rem;color:var(--text-muted);">${esc(fmtRelativeTime(h.at))}</span>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  /* =========================
      Personal & Family Advice Resource Card (Reference Tool + Clear Advisory)
      ========================= */
 
@@ -15211,6 +16523,7 @@
       { id: 'notes', label: `💌 Love Notes & Action Tokens (${pm.notesCount} · ${pm.tokensAvailableTotal}🎟️)` },
       { id: 'checkins', label: `Trust, Happiness & Love Check-Ins (${pm.checkInsCount})` },
       { id: 'wishes', label: `Wishes, Preferences & Boundaries (${pm.wishesOpen} open)` },
+      { id: 'sexlife', label: `🎲 SEX LIFE (${pm.sexLifeAchievementsCount})` },
       { id: 'aria', label: '✨ Aria (Bonded)' },
     ];
 
@@ -15632,6 +16945,8 @@
           }
         </section>
       `;
+    } else if (appState.partnerTab === 'sexlife') {
+      tabHtml = renderSexLifeTab(pair, mA, mB, pm);
     } else if (appState.partnerTab === 'aria') {
       const expanded = Boolean(appState.partnerAriaExpanded);
       tabHtml = `
@@ -15771,6 +17086,7 @@
               </button>
             ` : ''}
             <button type="button" class="btn btn-rose" data-partner-moment="${esc(pair.pairKey)}">💞 + Log Intimate Moment</button>
+            <button type="button" class="btn btn-sanctuary-ghost" data-goto-sexlife="${esc(pair.pairKey)}">🎲 Play SEX LIFE</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-notif-settings="${esc(pair.pairKey)}">🔔 Phone Alerts</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A List</button>
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-avatars="${esc(pair.pairKey)}|${esc(currentMemberId() || mA.id)}">🖼️ Knot &amp; Weave Avatars</button>
@@ -16669,7 +17985,7 @@
     const content = document.getElementById('app-content');
 
     content.addEventListener('click', (e) => {
-      const target = e.target.closest('button, [data-select-member], [data-open-media]');
+      const target = e.target.closest('button, [data-select-member], [data-open-media], [data-sexlife-edit-tile]');
       if (!target) return;
 
       if (target.hasAttribute('data-open-advice-chat')) return switchView('advice');
@@ -16696,6 +18012,81 @@
         appState.partnerTab = target.dataset.partnerTab;
         if (appState.partnerTab !== 'aria') appState.partnerAriaExpanded = false;
         return renderApp();
+      }
+
+      if (target.hasAttribute('data-goto-sexlife')) {
+        appState.partnerTab = 'sexlife';
+        appState.partnerAriaExpanded = false;
+        renderApp();
+        document.getElementById('knot-weave-sexlife')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+
+      if (target.dataset.sexlifeSpin) return spinSexLifeWheel(target.dataset.sexlifeSpin);
+      if (target.dataset.sexlifeResolveFork) {
+        const [pk, route] = target.dataset.sexlifeResolveFork.split('|');
+        return completeSexLifePrompt(pk, { pathRoute: route });
+      }
+      if (target.dataset.sexlifeResolveRole) {
+        const [pk, role] = target.dataset.sexlifeResolveRole.split('|');
+        return completeSexLifePrompt(pk, { dynamicRole: role });
+      }
+      if (target.dataset.sexlifeComplete) {
+        const pk = target.dataset.sexlifeComplete;
+        const note = document.getElementById('sexlife-prompt-note')?.value || '';
+        const logMomentEl = document.getElementById('sexlife-log-moment');
+        const logToMoments = Boolean(logMomentEl?.checked);
+        appState.sexLifeLogMoment = logToMoments;
+        return completeSexLifePrompt(pk, { note, logToMoments });
+      }
+      if (target.dataset.sexlifeReroll) return rerollSexLifePrompt(target.dataset.sexlifeReroll);
+      if (target.dataset.sexlifeSkip) return skipSexLifePrompt(target.dataset.sexlifeSkip);
+      if (target.dataset.sexlifeReplaceCustom) {
+        return openSexLifeCustomModal(target.dataset.sexlifeReplaceCustom, { mode: 'achievement', replaceActivePrompt: true });
+      }
+      if (target.dataset.sexlifeAddCustom) {
+        return openSexLifeCustomModal(target.dataset.sexlifeAddCustom, { mode: 'achievement' });
+      }
+      if (target.dataset.sexlifeToggleCustomize) {
+        appState.sexLifeBoardCustomize = !appState.sexLifeBoardCustomize;
+        return renderApp();
+      }
+      if (target.dataset.sexlifeEditTile) {
+        const [pk, idxStr] = target.dataset.sexlifeEditTile.split('|');
+        return openSexLifeCustomModal(pk, { mode: 'tile', tileIndex: Number(idxStr) });
+      }
+      if (target.dataset.sexlifeOpenDeck) {
+        const [pk, tab] = target.dataset.sexlifeOpenDeck.split('|');
+        return openSexLifeDeckModal(pk, tab || 'custom');
+      }
+      if (target.dataset.sexlifeToggleCoop) {
+        const pk = target.dataset.sexlifeToggleCoop;
+        if (!canAccessPairKey(pk)) return;
+        const sp = ensurePartnerSpace(pk);
+        const g = normalizeSexLifeSchema(sp, pk);
+        g.sameDeviceCoop = g.sameDeviceCoop === false;
+        persistState();
+        renderApp();
+        showToast(g.sameDeviceCoop ? '🤝 Co-op Mode ON — play together on one device' : '🔒 Turn Lock ON — each partner spins on their own device');
+        return;
+      }
+      if (target.dataset.sexlifeFinishNow) {
+        const pk = target.dataset.sexlifeFinishNow;
+        if (!canAccessPairKey(pk)) return;
+        const sp = ensurePartnerSpace(pk);
+        const g = normalizeSexLifeSchema(sp, pk);
+        g.status = 'finished';
+        g.pendingPrompt = null;
+        persistState();
+        renderApp();
+        showToast('👑 Grand Finale complete — crowning SEX LIFE winner!');
+        return;
+      }
+      if (target.dataset.sexlifeNewGame) {
+        const pk = target.dataset.sexlifeNewGame;
+        if (!canAccessPairKey(pk)) return;
+        if (!confirm('Start a new game of SEX LIFE? (Your custom achievement cards & custom board tiles will be kept!)')) return;
+        return resetSexLifeGame(pk, { preserveCustom: true });
       }
 
       if (target.dataset.kwArtPreview) {
