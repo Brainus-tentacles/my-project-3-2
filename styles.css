@@ -2824,6 +2824,70 @@ table.data-table tbody tr:hover {
   }
 }
 
+/* Knot & Weave Per-Module Background Artwork */
+.kw-module-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 260px;
+}
+
+.kw-module-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.kw-module-card::before {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  z-index: 0;
+  pointer-events: none;
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.2;
+  mix-blend-mode: multiply;
+}
+
+.kw-module-card .item-row,
+.kw-module-card .empty-state,
+.kw-module-card .token-wallet-pill {
+  background: rgba(252, 246, 248, 0.8);
+}
+
+.kw-module-moments::before {
+  background-image: url("assets/kw-module-1-moments.png");
+}
+
+.kw-module-vault::before {
+  background-image: url("assets/kw-module-2-vault.png");
+}
+
+.kw-module-notes::before {
+  background-image: url("assets/kw-module-3-notes.png");
+}
+
+.kw-module-checkins::before {
+  background-image: url("assets/kw-module-4-checkins.png");
+}
+
+.kw-module-wishes::before {
+  background-image: url("assets/kw-module-5-wishes.png");
+}
+
+.kw-module-aria::before {
+  background-image: url("assets/kw-module-6-aria.png");
+  inset: 6px 14px auto 14px;
+  height: 112px;
+  background-position: right center;
+  opacity: 0.18;
+}
+
+.kw-module-aria .aria-embed-toolbar {
+  background: linear-gradient(135deg, rgba(253, 247, 249, 0.84) 0%, rgba(248, 243, 250, 0.84) 100%);
+}
+
 /* Cloud Sync, APK Download & Family Invite */
 #sync-status-card {
   cursor: pointer;

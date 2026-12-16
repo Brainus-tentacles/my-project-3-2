@@ -15124,7 +15124,7 @@
 
     if (appState.partnerTab === 'moments') {
       tabHtml = `
-        <section class="card">
+        <section class="card kw-module-card kw-module-moments">
           <div class="card-header">
             <div>
               <h3 class="card-title">Intimate &amp; Romantic Connection Log</h3>
@@ -15165,7 +15165,7 @@
       `;
     } else if (appState.partnerTab === 'checkins') {
       tabHtml = `
-        <section class="card">
+        <section class="card kw-module-card kw-module-checkins">
           <div class="card-header">
             <div>
               <h3 class="card-title">Private Trust, Happiness &amp; Love Check-Ins</h3>
@@ -15202,7 +15202,7 @@
       `;
     } else if (appState.partnerTab === 'wishes') {
       tabHtml = `
-        <section class="card">
+        <section class="card kw-module-card kw-module-wishes">
           <div class="card-header">
             <div>
               <h3 class="card-title">Shared Wishes, Preferences &amp; Comfort Boundaries</h3>
@@ -15293,7 +15293,7 @@
 
       tabHtml = `
         <div class="stack">
-          <section class="card">
+          <section class="card kw-module-card kw-module-vault">
             <div class="card-header">
               <div>
                 <h3 class="card-title">🔒 Private Photos &amp; Videos Vault</h3>
@@ -15393,7 +15393,7 @@
       });
 
       tabHtml = `
-        <section class="card">
+        <section class="card kw-module-card kw-module-notes">
           <div class="card-header">
             <div>
               <h3 class="card-title">💌 Private Love Notes &amp; Redeemable Action Tokens</h3>
@@ -15516,7 +15516,7 @@
     } else if (appState.partnerTab === 'aria') {
       const expanded = Boolean(appState.partnerAriaExpanded);
       tabHtml = `
-        <section class="card aria-embed-card ${expanded ? 'is-expanded' : ''}" id="partner-aria-card">
+        <section class="card aria-embed-card kw-module-card kw-module-aria ${expanded ? 'is-expanded' : ''}" id="partner-aria-card">
           <div class="aria-embed-toolbar">
             <div style="min-width:0;">
               <div class="row" style="gap:8px;flex-wrap:wrap;">
