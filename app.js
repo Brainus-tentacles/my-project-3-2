@@ -43,6 +43,25 @@
     'Custom Action…',
   ];
 
+  const KW_MODULE_ARTWORK = {
+    moments: { src: 'assets/kw-module-1-moments.png', label: 'Intimate & Romantic Moments Artwork' },
+    vault: { src: 'assets/kw-module-2-vault.png', label: 'Private Photos & Videos Vault Artwork' },
+    notes: { src: 'assets/kw-module-3-notes.png', label: 'Love Notes & Action Tokens Artwork' },
+    checkins: { src: 'assets/kw-module-4-checkins.png', label: 'Trust, Happiness & Love Check-Ins Artwork' },
+    wishes: { src: 'assets/kw-module-5-wishes.png', label: 'Wishes, Preferences & Boundaries Artwork' },
+    aria: { src: 'assets/kw-module-6-aria.png', label: 'Aria (Bonded) Artwork' },
+  };
+
+  function renderKwModuleArt(key) {
+    const art = KW_MODULE_ARTWORK[key];
+    if (!art) return '';
+    return `
+      <button type="button" class="kw-module-art" data-kw-art-preview="${esc(key)}" title="View full artwork" aria-label="View full ${esc(art.label)}">
+        <img src="${esc(art.src)}" alt="${esc(art.label)}" class="kw-module-art-img" />
+      </button>
+    `;
+  }
+
   const PARTNER_QA_DEFAULT_QUESTIONS = [
     { id: 'def_qa_01', category: 'Connection', text: 'What is one small thing I did recently that made you feel deeply loved or appreciated?' },
     { id: 'def_qa_02', category: 'Romance', text: 'If we had an uninterrupted evening together with zero chores or obligations, how would you want to spend it?' },
@@ -15125,12 +15144,17 @@
     if (appState.partnerTab === 'moments') {
       tabHtml = `
         <section class="card kw-module-card kw-module-moments">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">Intimate &amp; Romantic Connection Log</h3>
-              <p class="card-subtitle">Nurturing a healthy sexual, romantic, and emotionally close partnership — every entry directly contributes to Trust, Happiness &amp; Love.</p>
+          <div class="kw-module-header">
+            <div class="kw-module-header-main">
+              <div>
+                <h3 class="card-title">Intimate &amp; Romantic Connection Log</h3>
+                <p class="card-subtitle">Nurturing a healthy sexual, romantic, and emotionally close partnership — every entry directly contributes to Trust, Happiness &amp; Love.</p>
+              </div>
+              <div class="kw-module-header-actions">
+                <button type="button" class="btn btn-sm btn-rose" data-partner-moment="${esc(pair.pairKey)}">+ Log Moment</button>
+              </div>
             </div>
-            <button type="button" class="btn btn-sm btn-rose" data-partner-moment="${esc(pair.pairKey)}">+ Log Moment</button>
+            ${renderKwModuleArt('moments')}
           </div>
           ${space.logs.length === 0
             ? `<div class="empty-state">No intimate or romantic moments logged yet. Start by recording a meaningful night, date, affection, or conversation together.</div>`
@@ -15166,12 +15190,17 @@
     } else if (appState.partnerTab === 'checkins') {
       tabHtml = `
         <section class="card kw-module-card kw-module-checkins">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">Private Trust, Happiness &amp; Love Check-Ins</h3>
-              <p class="card-subtitle">Regular private pulse checks help both partners stay attuned to each other’s needs, desires, and emotional safety.</p>
+          <div class="kw-module-header">
+            <div class="kw-module-header-main">
+              <div>
+                <h3 class="card-title">Private Trust, Happiness &amp; Love Check-Ins</h3>
+                <p class="card-subtitle">Regular private pulse checks help both partners stay attuned to each other’s needs, desires, and emotional safety.</p>
+              </div>
+              <div class="kw-module-header-actions">
+                <button type="button" class="btn btn-sm btn-rose" data-partner-checkin="${esc(pair.pairKey)}">+ Pulse Check-In</button>
+              </div>
             </div>
-            <button type="button" class="btn btn-sm btn-rose" data-partner-checkin="${esc(pair.pairKey)}">+ Pulse Check-In</button>
+            ${renderKwModuleArt('checkins')}
           </div>
           ${space.checkIns.length === 0
             ? `<div class="empty-state">No pulse check-ins yet. Each partner can submit a quick 1–10 check-in on Trust, Happiness, Love, and Intimate Fulfillment.</div>`
@@ -15203,12 +15232,17 @@
     } else if (appState.partnerTab === 'wishes') {
       tabHtml = `
         <section class="card kw-module-card kw-module-wishes">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">Shared Wishes, Preferences &amp; Comfort Boundaries</h3>
-              <p class="card-subtitle">A safe, judgment-free list to communicate desires, romantic ideas, turn-ons, and boundaries clearly.</p>
+          <div class="kw-module-header">
+            <div class="kw-module-header-main">
+              <div>
+                <h3 class="card-title">Shared Wishes, Preferences &amp; Comfort Boundaries</h3>
+                <p class="card-subtitle">A safe, judgment-free list to communicate desires, romantic ideas, turn-ons, and boundaries clearly.</p>
+              </div>
+              <div class="kw-module-header-actions">
+                <button type="button" class="btn btn-sm btn-rose" data-partner-wish="${esc(pair.pairKey)}">+ Add Wish / Idea</button>
+              </div>
             </div>
-            <button type="button" class="btn btn-sm btn-rose" data-partner-wish="${esc(pair.pairKey)}">+ Add Wish / Idea</button>
+            ${renderKwModuleArt('wishes')}
           </div>
           ${space.wishes.length === 0
             ? `<div class="empty-state">No private wishes or ideas added yet. Share a romantic date idea, intimate wish, preference, or comfort boundary.</div>`
@@ -15294,16 +15328,19 @@
       tabHtml = `
         <div class="stack">
           <section class="card kw-module-card kw-module-vault">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">🔒 Private Photos &amp; Videos Vault</h3>
-                <p class="card-subtitle">Share private photos &amp; videos for one another, save videos made together to watch later, and organize photo shoots taken together.</p>
+            <div class="kw-module-header">
+              <div class="kw-module-header-main">
+                <div>
+                  <h3 class="card-title">🔒 Private Photos &amp; Videos Vault</h3>
+                  <p class="card-subtitle">Share private photos &amp; videos for one another, save videos made together to watch later, and organize photo shoots taken together.</p>
+                </div>
+                <div class="kw-module-header-actions">
+                  <button type="button" class="btn btn-sm btn-rose" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video for Partner</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-partner-upload-media="${esc(pair.pairKey)}|together-videos">🎬 + Video Together</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
+                </div>
               </div>
-              <div class="row">
-                <button type="button" class="btn btn-sm btn-rose" data-partner-upload-media="${esc(pair.pairKey)}|for-partner">📸 + Photo / Video for Partner</button>
-                <button type="button" class="btn btn-sm btn-secondary" data-partner-upload-media="${esc(pair.pairKey)}|together-videos">🎬 + Video Together</button>
-                <button type="button" class="btn btn-sm btn-secondary" data-partner-photoshoot="${esc(pair.pairKey)}">📷 + Photo Shoot</button>
-              </div>
+              ${renderKwModuleArt('vault')}
             </div>
 
             <div class="vault-subnav">
@@ -15394,15 +15431,18 @@
 
       tabHtml = `
         <section class="card kw-module-card kw-module-notes">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">💌 Private Love Notes &amp; Redeemable Action Tokens</h3>
-              <p class="card-subtitle">Share private affirmations and attach redeemable action tokens with preassigned actions your partner can cash in anytime.</p>
+          <div class="kw-module-header">
+            <div class="kw-module-header-main">
+              <div>
+                <h3 class="card-title">💌 Private Love Notes &amp; Redeemable Action Tokens</h3>
+                <p class="card-subtitle">Share private affirmations and attach redeemable action tokens with preassigned actions your partner can cash in anytime.</p>
+              </div>
+              <div class="kw-module-header-actions">
+                <button type="button" class="btn btn-sm btn-secondary" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
+                <button type="button" class="btn btn-sm btn-rose" data-partner-token-note="${esc(pair.pairKey)}">🎟️ + Give Action Token</button>
+              </div>
             </div>
-            <div class="row">
-              <button type="button" class="btn btn-sm btn-secondary" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
-              <button type="button" class="btn btn-sm btn-rose" data-partner-token-note="${esc(pair.pairKey)}">🎟️ + Give Action Token</button>
-            </div>
+            ${renderKwModuleArt('notes')}
           </div>
 
           <div class="token-wallet-bar">
@@ -15517,21 +15557,24 @@
       const expanded = Boolean(appState.partnerAriaExpanded);
       tabHtml = `
         <section class="card aria-embed-card kw-module-card kw-module-aria ${expanded ? 'is-expanded' : ''}" id="partner-aria-card">
-          <div class="aria-embed-toolbar">
-            <div style="min-width:0;">
-              <div class="row" style="gap:8px;flex-wrap:wrap;">
-                <h3 class="card-title" style="margin:0;">✨ Aria by Bonded</h3>
-                <span class="badge badge-rose">🔒 Private Knot &amp; Weave</span>
+          <div class="aria-embed-toolbar kw-module-header">
+            <div class="kw-module-header-main">
+              <div style="min-width:0;">
+                <div class="row" style="gap:8px;flex-wrap:wrap;">
+                  <h3 class="card-title" style="margin:0;">✨ Aria by Bonded</h3>
+                  <span class="badge badge-rose">🔒 Private Knot &amp; Weave</span>
+                </div>
+                <p class="card-subtitle" style="margin-top:3px;">
+                  Embedded directly inside Knot &amp; Weave. If your browser restricts sign-in pop-ups or cookies inside the frame, use <strong>Open in New Tab</strong>.
+                </p>
               </div>
-              <p class="card-subtitle" style="margin-top:3px;">
-                Embedded directly inside Knot &amp; Weave. If your browser restricts sign-in pop-ups or cookies inside the frame, use <strong>Open in New Tab</strong>.
-              </p>
+              <div class="kw-module-header-actions">
+                <button type="button" class="btn btn-sm btn-secondary" data-aria-reload title="Reload Aria">↻ Reload</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-aria-toggle-expand>${expanded ? '✕ Exit Full View' : '⛶ Expand'}</button>
+                <a href="${PARTNER_ARIA_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-rose advice-cta-btn">Open in New Tab ↗</a>
+              </div>
             </div>
-            <div class="row" style="gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-secondary" data-aria-reload title="Reload Aria">↻ Reload</button>
-              <button type="button" class="btn btn-sm btn-secondary" data-aria-toggle-expand>${expanded ? '✕ Exit Full View' : '⛶ Expand'}</button>
-              <a href="${PARTNER_ARIA_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-rose advice-cta-btn">Open in New Tab ↗</a>
-            </div>
+            ${renderKwModuleArt('aria')}
           </div>
           <div class="aria-embed-frame-wrap">
             <iframe
@@ -16543,6 +16586,17 @@
         appState.partnerTab = target.dataset.partnerTab;
         if (appState.partnerTab !== 'aria') appState.partnerAriaExpanded = false;
         return renderApp();
+      }
+
+      if (target.dataset.kwArtPreview) {
+        const art = KW_MODULE_ARTWORK[target.dataset.kwArtPreview];
+        if (art) {
+          openModal(
+            art.label,
+            `<div class="kw-art-modal-wrap"><img src="${esc(art.src)}" alt="${esc(art.label)}" class="kw-art-modal-img" /></div>`
+          );
+        }
+        return;
       }
 
       if (target.hasAttribute('data-aria-reload')) {

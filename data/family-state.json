@@ -1,0 +1,937 @@
+{
+  "version": 5,
+  "familyName": "Anderson-Sorrell Household",
+  "currency": "$",
+  "includeHouseholdLaborInValue": false,
+  "hourlyHouseholdRate": 20,
+  "updatedAt": "2026-12-16T20:24:07.861Z",
+  "auth": {
+    "admin": {
+      "name": "Household Admin",
+      "pinHash": null,
+      "avatar": null
+    },
+    "memberPins": {}
+  },
+  "members": [
+    {
+      "id": "m_kadee",
+      "name": "Kadee Anderson",
+      "role": "Mother/Queen of household/Main Boss",
+      "gender": "female",
+      "memberCategory": "Adult",
+      "memberSubcategory": "Parent / Guardian",
+      "ageGroup": "Adult",
+      "partnerSelectionId": null,
+      "color": "#2c6e63",
+      "avatar": null,
+      "bio": "Leads school communications, meal planning, family emotional check-ins, and primary parenting decisions; alternates weeknight cooking/kitchen reset and laundry with Wayne.",
+      "responsibilities": [
+        {
+          "id": "bp_r_m1",
+          "title": "Morning coffee & breakfast reset",
+          "frequency": "Daily",
+          "weight": 3,
+          "consistency": 90,
+          "notes": "Daily non-negotiable baseline."
+        },
+        {
+          "id": "bp_r_m2",
+          "title": "Check school communications & forms",
+          "frequency": "Daily",
+          "weight": 4,
+          "consistency": 90,
+          "notes": "Daily baseline · permission slips, calendar updates, and school notices."
+        },
+        {
+          "id": "bp_r_m3",
+          "title": "10-minute living room clutter sweep before bed",
+          "frequency": "Daily",
+          "weight": 3,
+          "consistency": 85,
+          "notes": "Daily baseline to keep main living spaces calm."
+        },
+        {
+          "id": "bp_r_m4",
+          "title": "Clean primary & shared bathroom",
+          "frequency": "Weekly",
+          "weight": 4,
+          "consistency": 85,
+          "notes": "Weekend Power Hour · toilet, shower, sink, mirrors."
+        },
+        {
+          "id": "bp_r_m5",
+          "title": "Meal plan for upcoming week & check pantry/fridge inventory",
+          "frequency": "Weekly",
+          "weight": 4,
+          "consistency": 90,
+          "notes": "Weekend reset · plan weeknight meals and check staples."
+        },
+        {
+          "id": "bp_r_m6",
+          "title": "Wash household bedsheets",
+          "frequency": "Biweekly",
+          "weight": 3,
+          "consistency": 85,
+          "notes": "Weekend bi-weekly rotation."
+        },
+        {
+          "id": "bp_r_m7",
+          "title": "Household laundry rotation",
+          "frequency": "Weekly",
+          "weight": 4,
+          "consistency": 85,
+          "notes": "3-Week Rotation: Weeks 1 & 3 (Week 3: Daughter washes/folds own clothes)."
+        },
+        {
+          "id": "bp_r_m8",
+          "title": "Logistics & family mental load",
+          "frequency": "Ongoing",
+          "weight": 5,
+          "consistency": 90,
+          "notes": "Medical/dental appointments, clothing sizes, school supplies, and gift buying."
+        }
+      ],
+      "obligations": [
+        {
+          "id": "bp_o_m1",
+          "title": "Primary discipline & emotional check-ins with daughter",
+          "category": "Care",
+          "hoursPerWeek": 4,
+          "notes": "Handles major rules, consequences, and heavy emotional conversations."
+        },
+        {
+          "id": "bp_o_m2",
+          "title": "School & medical logistics management",
+          "category": "Care",
+          "hoursPerWeek": 3,
+          "notes": "School communications, permission slips, medical/dental appointments, and supplies."
+        },
+        {
+          "id": "bp_o_m3",
+          "title": "1-on-1 time with daughter & partner date/connection time",
+          "category": "Care",
+          "hoursPerWeek": 4,
+          "notes": "Dedicated 1-on-1 time with daughter and date time with partner; modeling healthy communication."
+        }
+      ],
+      "needs": [
+        {
+          "id": "bp_n_m1",
+          "title": "Shared mental load & planning ownership",
+          "category": "Practical",
+          "priority": "High",
+          "status": "Partially Met",
+          "notes": "Trading off who owns the planning behind recurring tasks so invisible labor stays balanced."
+        },
+        {
+          "id": "bp_n_m2",
+          "title": "Dedicated partner date & connection time",
+          "category": "Emotional",
+          "priority": "High",
+          "status": "Partially Met",
+          "notes": "Protected couple connection time outside daily logistics."
+        },
+        {
+          "id": "bp_n_m3",
+          "title": "United front on everyday house rules",
+          "category": "Emotional",
+          "priority": "Medium",
+          "status": "Met",
+          "notes": "Neutral house-rule coaching from stepdad while staying aligned on major parenting calls."
+        }
+      ]
+    },
+    {
+      "id": "m_river",
+      "name": "River Sorrell",
+      "role": "Daughter/Successor",
+      "gender": "female",
+      "memberCategory": "Child",
+      "memberSubcategory": "Daughter",
+      "ageGroup": "Child",
+      "partnerSelectionId": null,
+      "color": "#c46247",
+      "avatar": null,
+      "bio": "Age 11 · Building independence through daily non-negotiables, manageable weekday rotation duties, the \"Before Screens\" checklist rule, and respectful communication.",
+      "responsibilities": [
+        {
+          "id": "bp_r_d1",
+          "title": "Make bed & put dirty clothes in hamper",
+          "frequency": "Daily",
+          "weight": 2,
+          "consistency": 85,
+          "notes": "Daily non-negotiable baseline before screens."
+        },
+        {
+          "id": "bp_r_d2",
+          "title": "Clear own dishes to dishwasher",
+          "frequency": "Daily",
+          "weight": 2,
+          "consistency": 85,
+          "notes": "Daily baseline · clear own dishes and help wipe table after meals."
+        },
+        {
+          "id": "bp_r_d3",
+          "title": "Pack backpack & charge school devices before bed",
+          "frequency": "Daily",
+          "weight": 3,
+          "consistency": 85,
+          "notes": "Daily non-negotiable baseline for calm school mornings."
+        },
+        {
+          "id": "bp_r_d4",
+          "title": "Clean & vacuum own bedroom",
+          "frequency": "Weekly",
+          "weight": 3,
+          "consistency": 80,
+          "notes": "Weekend Power Hour reset."
+        },
+        {
+          "id": "bp_r_d5",
+          "title": "Wipe own bathroom sink/counter & empty small trash bins",
+          "frequency": "Weekly",
+          "weight": 2,
+          "consistency": 80,
+          "notes": "Weekend Power Hour · bedroom and bathroom small trash cans."
+        },
+        {
+          "id": "bp_r_d6",
+          "title": "Put away clean personal laundry & prep Monday outfit",
+          "frequency": "Weekly",
+          "weight": 3,
+          "consistency": 80,
+          "notes": "Weekend reset + Week 3 washes/folds own clothes."
+        }
+      ],
+      "obligations": [
+        {
+          "id": "bp_o_d1",
+          "title": "School, homework & charging school devices",
+          "category": "School",
+          "hoursPerWeek": 35,
+          "notes": "Managing own backpack, homework, and devices; communicating projects, forms, and activities early."
+        },
+        {
+          "id": "bp_o_d2",
+          "title": "Pack own school lunch or snacks",
+          "category": "Care",
+          "hoursPerWeek": 2,
+          "notes": "Packing own lunch or snacks with supervision."
+        },
+        {
+          "id": "bp_o_d3",
+          "title": "Screen-time, bedtime & respectful communication boundaries",
+          "category": "Care",
+          "hoursPerWeek": 3,
+          "notes": "Following Before Screens rule & 9 PM screen cutoff; treating both adults with respect and speaking up respectfully when overwhelmed."
+        }
+      ],
+      "needs": [
+        {
+          "id": "bp_n_d1",
+          "title": "Independence & clear checklists (no micromanaging)",
+          "category": "Time & Space",
+          "priority": "High",
+          "status": "Partially Met",
+          "notes": "Once daily non-negotiables and weekday task are checked off, evening screen time and free time are hers."
+        },
+        {
+          "id": "bp_n_d2",
+          "title": "1-on-1 connection time with both adults",
+          "category": "Emotional",
+          "priority": "High",
+          "status": "Partially Met",
+          "notes": "Dedicated 1-on-1 time with Mom and low-pressure fun/hobbies/games with stepdad."
+        },
+        {
+          "id": "bp_n_d3",
+          "title": "Safe space to speak up when overwhelmed",
+          "category": "Emotional",
+          "priority": "High",
+          "status": "Met",
+          "notes": "Natural consequences and supportive check-ins rather than micromanaging."
+        }
+      ]
+    },
+    {
+      "id": "m_wayne",
+      "name": "Wayne",
+      "role": "Step-Wayne/Human in training/Final Boss",
+      "gender": "male",
+      "memberCategory": "Adult",
+      "memberSubcategory": "Parent / Guardian",
+      "ageGroup": "Adult",
+      "partnerSelectionId": null,
+      "color": "#3b5b8a",
+      "avatar": null,
+      "bio": "Enforces everyday house rules neutrally like a supportive coach, leads bills/budget/tech/home maintenance, alternates weeknight dinner/kitchen reset, and builds low-pressure 1-on-1 rapport with River.",
+      "responsibilities": [
+        {
+          "id": "bp_r_s1",
+          "title": "Morning lock-up & pet care",
+          "frequency": "Daily",
+          "weight": 3,
+          "consistency": 90,
+          "notes": "Daily non-negotiable baseline (morning/evening pet care and locking up)."
+        },
+        {
+          "id": "bp_r_s2",
+          "title": "Take out full trash, recycling & compost bags",
+          "frequency": "Daily",
+          "weight": 3,
+          "consistency": 90,
+          "notes": "Daily non-negotiable baseline out to bins."
+        },
+        {
+          "id": "bp_r_s3",
+          "title": "Evening kitchen sink & counter wipe-down",
+          "frequency": "Daily",
+          "weight": 3,
+          "consistency": 85,
+          "notes": "Daily baseline before bed."
+        },
+        {
+          "id": "bp_r_s4",
+          "title": "Vacuum & mop all main hard floors",
+          "frequency": "Weekly",
+          "weight": 4,
+          "consistency": 85,
+          "notes": "Weekend Power Hour reset."
+        },
+        {
+          "id": "bp_r_s5",
+          "title": "Yard work, exterior sweep & vehicle checks",
+          "frequency": "Weekly",
+          "weight": 4,
+          "consistency": 85,
+          "notes": "Weekend reset · exterior upkeep, tires, fluids, and trash out."
+        },
+        {
+          "id": "bp_r_s6",
+          "title": "Grocery run or curbside pickup",
+          "frequency": "Weekly",
+          "weight": 4,
+          "consistency": 90,
+          "notes": "Weekend reset (or split pickup)."
+        },
+        {
+          "id": "bp_r_s7",
+          "title": "Dusting, baseboards & heavy lifting/rearranging",
+          "frequency": "Weekly",
+          "weight": 3,
+          "consistency": 80,
+          "notes": "Weekly and deep-cleaning upkeep."
+        },
+        {
+          "id": "bp_r_s8",
+          "title": "Household bills, budget, home repairs & Wi-Fi/tech upkeep",
+          "frequency": "Ongoing",
+          "weight": 5,
+          "consistency": 90,
+          "notes": "Bills, budget tracking, insurance/home repairs, tech troubleshooting, and school transport backup."
+        }
+      ],
+      "obligations": [
+        {
+          "id": "bp_o_s1",
+          "title": "Household bills, budget & maintenance management",
+          "category": "Financial",
+          "hoursPerWeek": 3,
+          "notes": "Bills, budget tracking, insurance, home repairs, and tech/Wi-Fi troubleshooting."
+        },
+        {
+          "id": "bp_o_s2",
+          "title": "Neutral house-rule coaching & united front",
+          "category": "Care",
+          "hoursPerWeek": 3,
+          "notes": "Enforcing house rules (shoes off, dishes in sink, no screens after 9 PM) neutrally while Mom leads major parenting calls."
+        },
+        {
+          "id": "bp_o_s3",
+          "title": "Low-pressure 1-on-1 rapport with daughter",
+          "category": "Care",
+          "hoursPerWeek": 3,
+          "notes": "Building easy connection through shared hobbies, rides, and games."
+        }
+      ],
+      "needs": [
+        {
+          "id": "bp_n_s1",
+          "title": "Clear authority boundaries in blended dynamic",
+          "category": "Emotional",
+          "priority": "High",
+          "status": "Partially Met",
+          "notes": "Clear line between supportive house-rule coaching and Mom leading heavy discipline."
+        },
+        {
+          "id": "bp_n_s2",
+          "title": "Appreciation for visible & maintenance labor",
+          "category": "Emotional",
+          "priority": "Medium",
+          "status": "Partially Met",
+          "notes": "Recognition for yard, vehicle, trash, floors, and household repair work."
+        },
+        {
+          "id": "bp_n_s3",
+          "title": "Advance Sunday huddle rotation swaps",
+          "category": "Practical",
+          "priority": "Medium",
+          "status": "Met",
+          "notes": "Reviewing upcoming shifts or busy nights every Sunday so schedule swaps happen smoothly."
+        }
+      ]
+    }
+  ],
+  "chores": [
+    {
+      "id": "bp_c_d_m1",
+      "title": "Morning coffee & breakfast reset",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 15,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable"
+    },
+    {
+      "id": "bp_c_d_m2",
+      "title": "Check school communications & forms",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 15,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable"
+    },
+    {
+      "id": "bp_c_d_m3",
+      "title": "10-minute living room clutter sweep before bed",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 15,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable"
+    },
+    {
+      "id": "bp_c_d_s1",
+      "title": "Morning lock-up & pet care",
+      "assignedTo": "m_wayne",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 15,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable"
+    },
+    {
+      "id": "bp_c_d_s2",
+      "title": "Take out full trash & recycling bags",
+      "assignedTo": "m_wayne",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 15,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable"
+    },
+    {
+      "id": "bp_c_d_s3",
+      "title": "Evening kitchen sink & counter wipe-down",
+      "assignedTo": "m_wayne",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 15,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable"
+    },
+    {
+      "id": "bp_c_d_d1",
+      "title": "Make bed & put dirty clothes in hamper",
+      "assignedTo": "m_river",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 1,
+      "rewardPoints": 10,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable · Before Screens"
+    },
+    {
+      "id": "bp_c_d_d2",
+      "title": "Clear own dishes to dishwasher",
+      "assignedTo": "m_river",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 1,
+      "rewardPoints": 10,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable · Before Screens"
+    },
+    {
+      "id": "bp_c_d_d3",
+      "title": "Pack backpack & charge school devices before bed",
+      "assignedTo": "m_river",
+      "assignedBy": "admin",
+      "frequency": "Daily",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 15,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Daily Non-Negotiable · Before Screens"
+    },
+    {
+      "id": "bp_rot_dinner",
+      "title": "Dinner Prep & Cooking",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 4,
+      "rewardPoints": 30,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Week 1 Rotation · Mon–Fri Dinner Prep & Cooking",
+      "blueprintRotationId": "bp_rot_dinner"
+    },
+    {
+      "id": "bp_rot_kitchen",
+      "title": "After-Dinner Kitchen Reset",
+      "assignedTo": "m_wayne",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 3,
+      "rewardPoints": 25,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Week 1 Rotation · Load dishwasher, wipe table, sweep floor (Daughter dries/puts away)",
+      "blueprintRotationId": "bp_rot_kitchen"
+    },
+    {
+      "id": "bp_rot_living",
+      "title": "Main Living Areas",
+      "assignedTo": "m_river",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 3,
+      "rewardPoints": 25,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Week 1 Rotation · Tidy shoes, pillows, surfaces, quick vacuum",
+      "blueprintRotationId": "bp_rot_living"
+    },
+    {
+      "id": "bp_rot_laundry",
+      "title": "Laundry",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 3,
+      "rewardPoints": 25,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Week 1 Rotation · Wash, dry, fold household towels & shared loads",
+      "blueprintRotationId": "bp_rot_laundry"
+    },
+    {
+      "id": "bp_c_w_m1",
+      "title": "Clean primary/shared bathroom (toilet, shower, sink, mirrors)",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 4,
+      "rewardPoints": 35,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (60–90 min)"
+    },
+    {
+      "id": "bp_c_w_m2",
+      "title": "Meal plan for upcoming week & check pantry/fridge inventory",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 3,
+      "rewardPoints": 25,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (60–90 min)"
+    },
+    {
+      "id": "bp_c_w_m3",
+      "title": "Wash bedsheets (bi-weekly rotation)",
+      "assignedTo": "m_kadee",
+      "assignedBy": "admin",
+      "frequency": "Biweekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 3,
+      "rewardPoints": 25,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (bi-weekly)"
+    },
+    {
+      "id": "bp_c_w_s1",
+      "title": "Vacuum & mop all main hard floors",
+      "assignedTo": "m_wayne",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 4,
+      "rewardPoints": 35,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (60–90 min)"
+    },
+    {
+      "id": "bp_c_w_s2",
+      "title": "Yard work, exterior sweep & vehicle checks (tires, fluids, trash)",
+      "assignedTo": "m_wayne",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 4,
+      "rewardPoints": 35,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (60–90 min)"
+    },
+    {
+      "id": "bp_c_w_s3",
+      "title": "Grocery run or curbside pickup",
+      "assignedTo": "m_wayne",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 3,
+      "rewardPoints": 30,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (60–90 min)"
+    },
+    {
+      "id": "bp_c_w_d1",
+      "title": "Clean & vacuum own bedroom",
+      "assignedTo": "m_river",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 3,
+      "rewardPoints": 25,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (60–90 min)"
+    },
+    {
+      "id": "bp_c_w_d2",
+      "title": "Wipe own bathroom sink/counter & empty small trash bins",
+      "assignedTo": "m_river",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 20,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour (60–90 min)"
+    },
+    {
+      "id": "bp_c_w_d3",
+      "title": "Put away clean personal laundry & prep Monday outfit",
+      "assignedTo": "m_river",
+      "assignedBy": "admin",
+      "frequency": "Weekly",
+      "dueDate": "2026-12-16",
+      "effortWeight": 2,
+      "rewardPoints": 20,
+      "status": "Pending",
+      "completedAt": null,
+      "notes": "Weekend Power Hour · calm Monday morning"
+    }
+  ],
+  "needFulfillments": [],
+  "emotionalLogs": [],
+  "goals": [
+    {
+      "id": "bp_g_huddle",
+      "memberId": "m_kadee",
+      "title": "Sunday 10-Minute Family Huddle",
+      "category": "Family",
+      "progress": 25,
+      "rewardPoints": 50,
+      "targetDate": "2026-12-16",
+      "status": "Active",
+      "completedAt": null,
+      "notes": "Every Sunday evening, review sports, work shifts, and school events and swap weekday rotation days in advance."
+    },
+    {
+      "id": "bp_g_rotation",
+      "memberId": "m_wayne",
+      "title": "3-Week Weekday Rotation Streak",
+      "category": "Family",
+      "progress": 30,
+      "rewardPoints": 75,
+      "targetDate": "2026-12-16",
+      "status": "Active",
+      "completedAt": null,
+      "notes": "Complete Weeks 1–3 of shared dinner, kitchen reset, living areas, and laundry rotation smoothly."
+    },
+    {
+      "id": "bp_g_monday",
+      "memberId": "m_river",
+      "title": "Calm Monday Mornings (Before Screens & Sunday Reset)",
+      "category": "Personal",
+      "progress": 40,
+      "rewardPoints": 60,
+      "targetDate": "2026-12-16",
+      "status": "Active",
+      "completedAt": null,
+      "notes": "Finish daily non-negotiables before screens, prep Monday outfit, and charge school devices every night."
+    }
+  ],
+  "rewards": [
+    {
+      "id": "bp_rw_1",
+      "title": "Evening Screen Time Unlocked (\"Before Screens\")",
+      "category": "Privilege",
+      "costPoints": 25,
+      "description": "Checklist complete — evening screen time and free time are yours."
+    },
+    {
+      "id": "bp_rw_2",
+      "title": "Weekend Privilege Bonus",
+      "category": "Privilege",
+      "costPoints": 50,
+      "description": "Extra weekend hangout, gaming, or movie night choice after Saturday Power Hour."
+    },
+    {
+      "id": "bp_rw_3",
+      "title": "Pick Friday Night Takeout",
+      "category": "Treat",
+      "costPoints": 80,
+      "description": "Choose Friday’s family dinner or takeout spot on Week 3 split week."
+    },
+    {
+      "id": "bp_rw_4",
+      "title": "Single-Night Kitchen Reset Pass",
+      "category": "Chore Pass",
+      "costPoints": 90,
+      "description": "Trade in for a single-night pass on your after-dinner kitchen reset."
+    },
+    {
+      "id": "bp_rw_5",
+      "title": "1-on-1 Special Outing or Hobby Session",
+      "category": "Outing",
+      "costPoints": 120,
+      "description": "Dedicated 1-on-1 outing, hobby session, or coffee/treat trip."
+    }
+  ],
+  "redemptions": [],
+  "financialItems": [],
+  "budgetPlanner": {
+    "includeKidsAllowanceInParentBudget": true,
+    "parent": {
+      "categories": [
+        {
+          "id": "pc_housing",
+          "name": "Housing / Rent / Mortgage",
+          "group": "needs",
+          "icon": "🏠",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_utilities",
+          "name": "Utilities, Water & Internet",
+          "group": "needs",
+          "icon": "💡",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_groceries",
+          "name": "Household Groceries",
+          "group": "needs",
+          "icon": "🛒",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_transport",
+          "name": "Gas, Car & Transportation",
+          "group": "needs",
+          "icon": "🚗",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_health",
+          "name": "Insurance & Healthcare",
+          "group": "needs",
+          "icon": "🩺",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_phone",
+          "name": "Phone & Essentials",
+          "group": "needs",
+          "icon": "📱",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_dining",
+          "name": "Dining Out & Takeout",
+          "group": "wants",
+          "icon": "🍽️",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_fun",
+          "name": "Family Fun & Subscriptions",
+          "group": "wants",
+          "icon": "🎬",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_personal",
+          "name": "Clothing, Personal & Home",
+          "group": "wants",
+          "icon": "🛍️",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_emergency",
+          "name": "Emergency & Savings",
+          "group": "savings",
+          "icon": "🏦",
+          "defaultMonthlyLimit": 0
+        },
+        {
+          "id": "pc_debt",
+          "name": "Debt Payoff / Extra Payments",
+          "group": "savings",
+          "icon": "💳",
+          "defaultMonthlyLimit": 0
+        }
+      ],
+      "months": {},
+      "savingsGoals": []
+    },
+    "kids": {
+      "m_river": {
+        "allowanceAmount": 0,
+        "periodType": "monthly",
+        "parentNote": "Use this budget to practice planning for groceries, personal hygiene, clothes, and saving for things you want!",
+        "periodStartedAt": "2026-12-16",
+        "rolloverSavings": 0,
+        "categories": [
+          {
+            "id": "kc_groceries",
+            "name": "Groceries & Snacks",
+            "icon": "🛒",
+            "kind": "need",
+            "description": "Food, snacks, drinks, and meals you choose",
+            "plannedAmount": 0
+          },
+          {
+            "id": "kc_hygiene",
+            "name": "Personal Hygiene",
+            "icon": "🧴",
+            "kind": "need",
+            "description": "Soap, shampoo, toothpaste, deodorant & skincare",
+            "plannedAmount": 0
+          },
+          {
+            "id": "kc_clothes",
+            "name": "Clothes & Shoes",
+            "icon": "👕",
+            "kind": "need",
+            "description": "Everyday outfits, shoes, jackets & accessories",
+            "plannedAmount": 0
+          },
+          {
+            "id": "kc_savings",
+            "name": "Saving for Things I Want",
+            "icon": "🐷",
+            "kind": "savings",
+            "description": "Setting money aside for bigger wishes & goals",
+            "plannedAmount": 0
+          }
+        ],
+        "purchases": [],
+        "savingsGoals": [],
+        "savingsTransfers": [],
+        "periodHistory": []
+      }
+    }
+  },
+  "partnerSpaces": {},
+  "profileMindspaces": {
+    "admin": {
+      "privateToOwner": false,
+      "items": [],
+      "dumpHistory": [],
+      "notepad": {
+        "freeform": "",
+        "updatedAt": null,
+        "items": []
+      }
+    },
+    "m_kadee": {
+      "privateToOwner": false,
+      "items": [],
+      "dumpHistory": [],
+      "notepad": {
+        "freeform": "",
+        "updatedAt": null,
+        "items": []
+      }
+    },
+    "m_river": {
+      "privateToOwner": false,
+      "items": [],
+      "dumpHistory": [],
+      "notepad": {
+        "freeform": "",
+        "updatedAt": null,
+        "items": []
+      }
+    },
+    "m_wayne": {
+      "privateToOwner": false,
+      "items": [],
+      "dumpHistory": [],
+      "notepad": {
+        "freeform": "",
+        "updatedAt": null,
+        "items": []
+      }
+    }
+  },
+  "householdBlueprint": {
+    "activeRotationWeek": 1,
+    "appliedVersion": 1
+  }
+}
