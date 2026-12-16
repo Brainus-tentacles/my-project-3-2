@@ -1,6 +1,8 @@
 :root {
   --bg-canvas: #f6f4ef;
   --bg-surface: #ffffff;
+  --bg-card-surface: rgba(255, 255, 255, 0.86);
+  --bg-card-blur: blur(3px);
   --bg-subtle: #efece4;
   --bg-sidebar: #1f2b2a;
   --bg-sidebar-hover: #2a3a38;
@@ -50,16 +52,44 @@
   box-sizing: border-box;
 }
 
+html {
+  background: var(--bg-canvas);
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background: transparent;
+}
+
+body.view-partners {
+  --bg-card-surface: var(--bg-surface);
+  --bg-card-blur: none;
+}
+
+body:not(.view-partners)::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--bg-canvas);
+  background-image: url("assets/app-background.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-blend-mode: multiply;
+  transform: scale(1.03);
+  opacity: 0.88;
 }
 
 button,
@@ -90,8 +120,7 @@ textarea {
 .auth-gate {
   min-height: 100vh;
   background: radial-gradient(circle at top right, rgba(44, 110, 99, 0.08), transparent 45%),
-              radial-gradient(circle at bottom left, rgba(198, 139, 44, 0.08), transparent 45%),
-              var(--bg-canvas);
+              radial-gradient(circle at bottom left, rgba(198, 139, 44, 0.08), transparent 45%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -168,7 +197,9 @@ textarea {
 .profile-pick-card {
   width: 100%;
   text-align: left;
-  background: var(--bg-surface);
+  background: var(--bg-card-surface);
+  backdrop-filter: var(--bg-card-blur);
+  -webkit-backdrop-filter: var(--bg-card-blur);
   border: 1.5px solid var(--border-light);
   border-radius: var(--radius-lg);
   padding: 18px;
@@ -231,7 +262,9 @@ textarea {
   max-width: 440px;
   width: 100%;
   margin: 0 auto;
-  background: var(--bg-surface);
+  background: var(--bg-card-surface);
+  backdrop-filter: var(--bg-card-blur);
+  -webkit-backdrop-filter: var(--bg-card-blur);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
@@ -548,6 +581,10 @@ textarea {
   z-index: 20;
 }
 
+body:not(.view-partners) .topbar {
+  background: rgba(246, 244, 239, 0.8);
+}
+
 .topbar-left {
   display: flex;
   align-items: center;
@@ -701,7 +738,9 @@ textarea {
 
 /* Cards & Grids */
 .card {
-  background: var(--bg-surface);
+  background: var(--bg-card-surface);
+  backdrop-filter: var(--bg-card-blur);
+  -webkit-backdrop-filter: var(--bg-card-blur);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
@@ -769,7 +808,9 @@ textarea {
 
 /* KPI Strip */
 .kpi-card {
-  background: var(--bg-surface);
+  background: var(--bg-card-surface);
+  backdrop-filter: var(--bg-card-blur);
+  -webkit-backdrop-filter: var(--bg-card-blur);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   padding: 15px 18px;
@@ -1465,7 +1506,9 @@ table.data-table tbody tr:hover {
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
-  background: var(--bg-surface);
+  background: var(--bg-card-surface);
+  backdrop-filter: var(--bg-card-blur);
+  -webkit-backdrop-filter: var(--bg-card-blur);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
@@ -2644,6 +2687,9 @@ table.data-table tbody tr:hover {
   margin: 0;
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 60px rgba(20, 32, 30, 0.38);
+  background: var(--bg-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .advice-embed-card.is-expanded .advice-embed-frame-wrap {

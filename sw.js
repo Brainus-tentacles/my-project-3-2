@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hearthscale-pwa-v7';
+const CACHE_NAME = 'hearthscale-pwa-v8';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './assets/app-background.jpg',
 ];
 
 self.addEventListener('install', (event) => {

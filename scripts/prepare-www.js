@@ -17,6 +17,7 @@ const FILES = [
 
 const DIRS = [
   'icons',
+  'assets',
 ];
 
 function copyRecursive(src, dest) {

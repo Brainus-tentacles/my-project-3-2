@@ -15288,6 +15288,8 @@
       }
       gateEl?.classList.remove('hidden');
       shellEl?.classList.add('hidden');
+      document.body.classList.remove('view-partners');
+      document.body.dataset.view = 'auth';
       renderAuthGate();
       return;
     }
@@ -15302,6 +15304,8 @@
     if (appState.currentView === 'partners' && !hasPartnerAccess) {
       appState.currentView = 'overview';
     }
+    document.body.classList.toggle('view-partners', appState.currentView === 'partners');
+    document.body.dataset.view = appState.currentView;
     renderPartnerAlertBanner();
 
     // Sidebar household name & edit affordance
