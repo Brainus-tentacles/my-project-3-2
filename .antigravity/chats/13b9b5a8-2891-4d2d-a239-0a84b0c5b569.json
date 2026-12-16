@@ -568,6 +568,54 @@
       "created_at": "2026-12-16T08:41:54.143Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "449f8cd6-4749-45f3-af25-542aabb915d0",
+      "role": "agent",
+      "content": "I have set the attached illustration as the global background across HearthScale while excluding **Knot & Weave**.\n\n### Changes Made\n- **Background Asset & Packaging**:\n  - Copied [.antigravity/uploads/photo-1797410209-caf60a8c.jpg](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.antigravity/uploads/photo-1797410209-caf60a8c.jpg) to [assets/app-background.jpg](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/assets/app-background.jpg).\n  - Updated [prepare-www.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/scripts/prepare-www.js#L18-L21) to copy `assets/` into `www/` during `npm run build:web` and Capacitor Android builds.\n  - Updated [sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js#L1-L14) (`CACHE_NAME = 'hearthscale-pwa-v8'`) to include `./assets/app-background.jpg` in `CORE_ASSETS`.\n- **View Tracking ([app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L15277-L15309))**:\n  - Updated `renderApp()` to remove `view-partners` and set `data-view=\"auth\"` when showing the Profile Sign-In Gate, and to toggle `body.view-partners` (`appState.currentView === 'partners'`) and `data-view` before the `advice` early return so every non-partner view (including AI Advice Chat and Sign-In) shows the background and Knot & Weave hides it.\n- **Background & Exclusion Styling ([styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css#L1-L105))**:\n  - Added a fixed `body:not(.view-partners)::before` layer rendering `assets/app-background.jpg` blended (`multiply`, `opacity: 0.88`, `transform: scale(1.03)`) over `var(--bg-canvas)` on `html`, with transparent `.auth-gate` and `body`.\n  - Added `--bg-card-surface` (`rgba(255, 255, 255, 0.86)`) and `--bg-card-blur` (`blur(3px)`) on `:root` for `.card`, `.kpi-card`, `.profile-pick-card`, `.auth-pin-card`, and `.auth-signup-card` (plus a lighter `.topbar` outside Knot & Weave), and reset them to solid `var(--bg-surface)` / `none` on `body.view-partners` and `.advice-embed-card.is-expanded`.\n\n### Verification\n- `node --check app.js && node --check sw.js && node --check scripts/prepare-www.js` passed with exit code `0`.\n- `npm run build:web` succeeded and produced `www/assets/app-background.jpg` (`248K`).\n- Started [server.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/server.js) on port `3123` and verified `GET /assets/app-background.jpg` returned `HTTP/1.1 200 OK` (`Content-Type: image/jpeg`) and `GET /styles.css` contained `app-background.jpg`. (Visual browser rendering across views was not executed in a headless browser.)",
+      "status": "completed",
+      "model": "gemini-pro-orchestrator-argon",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "af70495b-db02-4ddc-a211-352b982283b4",
+      "created_at": "2026-12-16T08:43:14.815Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "b6cdf7c2-4f77-47ea-bcf1-a0a59b464848",
+      "role": "user",
+      "content": "I attached an image: .antigravity/uploads/photo-1797410279-b5aeb9c7.jpg.\n\nMake this the background for knot and weave",
+      "status": "pending",
+      "model": "gemini-pro-orchestrator-argon",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-16T08:43:21.522Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "12aa9f10-e08b-4550-aa09-6c1a44cf734c",
+      "role": "agent",
+      "content": "I'll examine the attached image for Knot & Weave and check the current background setup in `styles.css` and `sw.js` to prepare the plan.\nHere is the implementation plan to set the attached illustration as the background for **Knot & Weave**. Please review and confirm if you'd like me to proceed.\n\n---\n\n## Implementation Plan: Knot & Weave Background\n\n### Goal\nApply [photo-1797410279-b5aeb9c7.jpg](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.antigravity/uploads/photo-1797410279-b5aeb9c7.jpg) (832×1248 black-and-white portrait ink art) exclusively as the background of the **Knot & Weave** (`partners`) view, while keeping [app-background.jpg](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/assets/app-background.jpg) on every other part of HearthScale.\n\n---\n\n### Design Notes (Please Confirm Preference)\n- **Soft Watermark Opacity**: Unlike the main app background (which was already pre-faded to pale gray), this image has solid black ink lines on white. Rendering it at `opacity: 0.24` with `background-blend-mode: multiply` over a subtle warm rose-cream tint (`#f8f2f5`) softens the ink lines into a matching watermark aesthetic so Knot & Weave text and controls remain easy to read. *(Let me know if you want the artwork darker/more prominent or lighter.)*\n- **Lightly Frosted Cards**: Updating `body.view-partners` cards from solid white back to `rgba(255, 255, 255, 0.88)` + `backdrop-filter: blur(3px)` lets the Knot & Weave artwork gently show through cards (consistent with the rest of the app), while dark sanctuary elements (`.sanctuary-hero`, expanded Aria chat) remain crisp and solid.\n- **Strict Privacy Scoping**: Because [app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L15277-L15309) already toggles `body.view-partners` exclusively when a signed-in partner/admin is viewing Knot & Weave (and clears it on sign-out and all other views), this background will **never** appear on the Sign-In screen or any household view.\n\n---\n\n### Proposed Changes\n\n#### 1. Asset & PWA Caching\n- **New asset `assets/knot-weave-background.jpg`**: Copy [photo-1797410279-b5aeb9c7.jpg](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.antigravity/uploads/photo-1797410279-b5aeb9c7.jpg) to `assets/knot-weave-background.jpg`.\n  - [prepare-www.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/scripts/prepare-www.js#L18-L21) already copies the entire `assets/` directory recursively, so `npm run build:web` and the Android APK build will automatically include `www/assets/knot-weave-background.jpg`.\n- **[sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js#L1-L14)**: Add `'./assets/knot-weave-background.jpg'` to `CORE_ASSETS` and bump `CACHE_NAME` from `'hearthscale-pwa-v8'` to `'hearthscale-pwa-v9'`.\n\n#### 2. Knot & Weave Background Styling in [styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css)\n- **Backdrop Layer & Card Surfaces** ([styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css#L74-L93)):\n  - Update `body.view-partners` to use `--bg-card-surface: rgba(255, 255, 255, 0.88);` and `--bg-card-blur: blur(3px);`.\n  - Add `body.view-partners::before` (`position: fixed; inset: 0; z-index: -1; pointer-events: none;`) with `url(\"assets/knot-weave-background.jpg\")`, `background-color: #f8f2f5`, `background-size: cover`, `background-position: center`, `background-repeat: no-repeat`, `background-blend-mode: multiply`, and `opacity: 0.24`.\n- **Topbar & Expanded Aria Chat** ([styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css#L580-L584) & [styles.css](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/styles.css#L2754-L2761)):\n  - Add `body.view-partners .topbar { background: rgba(248, 242, 245, 0.82); }` so the header blends with the Knot & Weave backdrop.\n  - Set `background: var(--bg-surface); backdrop-filter: none; -webkit-backdrop-filter: none;` on `.aria-embed-card.is-expanded` so full-screen Aria chat stays solid and crisp.\n- *(No changes needed in [app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js) — `body.view-partners` toggling is already in place.)*\n\n---\n\n### Verification Plan\n1. Run `node --check sw.js` to confirm zero syntax errors.\n2. Run `npm run build:web` and verify both `www/assets/app-background.jpg` and `www/assets/knot-weave-background.jpg` are bundled.\n3. Start [server.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/server.js) on a temporary port and verify `GET /assets/knot-weave-background.jpg` returns `HTTP/1.1 200 OK` (`Content-Type: image/jpeg`) and `GET /styles.css` includes `knot-weave-background.jpg`.\n\n---\n\nReady for me to apply this plan, or would you like to adjust the opacity/darkness of the Knot & Weave background first?",
+      "status": "completed",
+      "model": "gemini-pro-orchestrator-argon",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "b6cdf7c2-4f77-47ea-bcf1-a0a59b464848",
+      "created_at": "2026-12-16T08:44:09.225Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "35f670a6-a6b1-42a5-9e46-07df8ea6121c",
+      "role": "user",
+      "content": "Go ahead with the plan.",
+      "status": "pending",
+      "model": "gemini-pro-orchestrator-argon",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-16T08:44:37.748Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
