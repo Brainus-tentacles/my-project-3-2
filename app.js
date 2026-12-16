@@ -219,6 +219,7 @@
     partnerNotificationPermission: typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
     pendingOpenPartnersView: false,
     choresFilterStatus: 'all',
+    blueprintTab: 'rotation', // 'rotation' | 'daily' | 'matrix' | 'principles'
     budgetTab: 'parents', // 'parents' | 'kids'
     budgetMonth: localCurrentMonthIso(),
     budgetParentSubtab: 'overview', // 'overview' | 'expenses' | 'bills' | 'savings'
@@ -3865,6 +3866,9 @@
     }
     ensureBudgetSchema(data);
     ensureBrainDumpSchema(data);
+    if (ensureHouseholdBlueprintSchema(data)) {
+      appState._blueprintJustApplied = true;
+    }
     return data;
   }
 
@@ -4064,11 +4068,590 @@
   }
 
   /* =========================
-     Default & Blank Datasets
+     Default & Blank Datasets & Household Blueprint
      ========================= */
 
-  function createDefaultHouseholdData() {
+  const HOUSEHOLD_BLUEPRINT = {
+    version: 1,
+    summary: [
+      { label: 'Household Team', value: '3 Members', sub: 'Mother, Stepdad & Daughter (11)' },
+      { label: 'Fixed Baselines', value: 'Daily', sub: 'Non-negotiable everyday habits' },
+      { label: 'Weekday Rotation', value: '3-Week', sub: 'Mon–Fri shared weeknight duties' },
+      { label: 'Weekend Reset', value: '60–90 min', sub: 'Power hour + 10-min Sunday huddle' },
+    ],
+    principlesIntro:
+      'A balanced household breakdown for a mother, a stepdad, and an 11-year-old daughter (roughly 6th grade): duties are split by mental load, daily upkeep, and age-appropriate autonomy so clear boundaries prevent friction.',
+    principles: [
+      {
+        title: 'The Stepdad’s Role in Discipline',
+        body: 'At age 11, kids are acutely aware of authority boundaries. The smoothest setup has the mother handle major rules, consequences, and heavy emotional conversations, while the stepdad enforces “house rules” (shoes off at the door, dishes in the sink, no screens after 9 PM) neutrally, like a supportive coach rather than a strict enforcer.',
+      },
+      {
+        title: 'Visible vs. Invisible Labor',
+        body: 'Often, one adult carries the invisible mental load (remembering spirit week, scheduling checkups, noticing toilet paper is low) while the other does visible tasks (mowing, taking out trash). Trading off or explicitly naming who owns the planning behind a task prevents resentment.',
+      },
+      {
+        title: 'Building Independence at 11',
+        body: 'Instead of micromanaging how the 11-year-old cleans her room or packs her bag, shift to natural consequences and checklists—for example, having a simple Sunday evening reset routine so Monday mornings aren’t chaotic.',
+        wide: true,
+      },
+    ],
+    dailyBaselines: {
+      mother: [
+        'Morning coffee / breakfast reset',
+        'Checking school communications / forms',
+        '10-minute living room clutter sweep before bed',
+      ],
+      stepdad: [
+        'Morning lock-up / pet care',
+        'Taking out full trash / recycling bags',
+        'Evening kitchen sink / counter wipe-down',
+      ],
+      daughter: [
+        'Making bed & putting dirty clothes in the hamper',
+        'Clearing own dishes to the dishwasher',
+        'Packing backpack & charging school devices before bed',
+      ],
+    },
+    rotationSchedule: [
+      {
+        id: 'bp_rot_dinner',
+        task: 'Dinner Prep & Cooking',
+        subtitle: '',
+        effortWeight: 4,
+        rewardPoints: 30,
+        week1: 'Mother',
+        week2: 'Stepdad',
+        week3: 'Split (Mon/Wed Mother, Tue/Thu Stepdad, Fri Leftovers/Takeout)',
+        weekAssignees: {
+          1: { owner: 'mother', note: 'Week 1 Rotation · Mon–Fri Dinner Prep & Cooking' },
+          2: { owner: 'stepdad', note: 'Week 2 Rotation · Mon–Fri Dinner Prep & Cooking' },
+          3: { owner: 'mother', note: 'Week 3 Rotation · Split: Mon/Wed Mother, Tue/Thu Stepdad, Fri Leftovers/Takeout' },
+        },
+      },
+      {
+        id: 'bp_rot_kitchen',
+        task: 'After-Dinner Kitchen Reset',
+        subtitle: 'Load dishwasher, wipe table, sweep floor',
+        effortWeight: 3,
+        rewardPoints: 25,
+        week1: 'Stepdad (Daughter dries/puts away)',
+        week2: 'Mother (Daughter wipes table & sweeps)',
+        week3: 'Alternating adult (Daughter loads own & clears table)',
+        weekAssignees: {
+          1: { owner: 'stepdad', note: 'Week 1 Rotation · Load dishwasher, wipe table, sweep floor (Daughter dries/puts away)' },
+          2: { owner: 'mother', note: 'Week 2 Rotation · Load dishwasher, wipe table, sweep floor (Daughter wipes table & sweeps)' },
+          3: { owner: 'stepdad', note: 'Week 3 Rotation · Alternating adult (Daughter loads own & clears table)' },
+        },
+      },
+      {
+        id: 'bp_rot_living',
+        task: 'Main Living Areas',
+        subtitle: 'Tidy shoes, pillows, surfaces, quick vacuum',
+        effortWeight: 3,
+        rewardPoints: 25,
+        week1: 'Daughter',
+        week2: 'Mother',
+        week3: 'Stepdad',
+        weekAssignees: {
+          1: { owner: 'daughter', note: 'Week 1 Rotation · Tidy shoes, pillows, surfaces, quick vacuum' },
+          2: { owner: 'mother', note: 'Week 2 Rotation · Tidy shoes, pillows, surfaces, quick vacuum' },
+          3: { owner: 'stepdad', note: 'Week 3 Rotation · Tidy shoes, pillows, surfaces, quick vacuum' },
+        },
+      },
+      {
+        id: 'bp_rot_laundry',
+        task: 'Laundry',
+        subtitle: 'Wash, dry, fold household towels & shared loads',
+        effortWeight: 3,
+        rewardPoints: 25,
+        week1: 'Mother',
+        week2: 'Stepdad',
+        week3: 'Mother (Daughter washes/folds own clothes)',
+        weekAssignees: {
+          1: { owner: 'mother', note: 'Week 1 Rotation · Wash, dry, fold household towels & shared loads' },
+          2: { owner: 'stepdad', note: 'Week 2 Rotation · Wash, dry, fold household towels & shared loads' },
+          3: { owner: 'mother', note: 'Week 3 Rotation · Shared loads by Mother (Daughter washes/folds own clothes)' },
+        },
+      },
+    ],
+    weekendReset: {
+      mother: [
+        'Clean primary / shared bathroom (toilet, shower, sink, mirrors)',
+        'Meal plan for the upcoming week and check pantry / fridge inventory',
+        'Wash bedsheets (bi-weekly rotation)',
+      ],
+      stepdad: [
+        'Vacuum and mop all main hard floors',
+        'Yard work, exterior sweep, and vehicle checks (tires, fluids, trash out)',
+        'Grocery run or curbside pickup',
+      ],
+      daughter: [
+        'Clean and vacuum own bedroom',
+        'Wipe down own bathroom sink / counter and empty small trash bins',
+        'Put away all clean personal laundry and prep Monday outfit',
+      ],
+    },
+    matrix: [
+      {
+        category: 'Daily Chores & Upkeep',
+        mother: [
+          'Dinner prep or kitchen reset (alternating with partner)',
+          'Daily clutter sweep in main living areas',
+          'Laundry rotation (washing / folding household loads)',
+        ],
+        stepdad: [
+          'Dinner prep or kitchen reset (alternating with partner)',
+          'Trash, recycling, and compost out to bins',
+          'Morning / evening pet care or locking up',
+        ],
+        daughter: [
+          'Making bed and tidying bedroom daily',
+          'Putting dirty clothes in hamper & putting away own clean laundry',
+          'Clearing own dishes and wiping table after meals',
+        ],
+      },
+      {
+        category: 'Weekly & Deep Cleaning',
+        mother: [
+          'Bathrooms (toilets, sinks, showers)',
+          'Vacuuming / mopping main floors (alternating)',
+          'Meal planning and pantry / fridge inventory',
+        ],
+        stepdad: [
+          'Yard work, exterior upkeep, and vehicle maintenance',
+          'Dusting, baseboards, and heavy lifting / rearranging',
+          'Grocery shopping (or split pick-up)',
+        ],
+        daughter: [
+          'Vacuuming / sweeping own bedroom',
+          'Wiping down own bathroom sink / counter',
+          'Emptying small bedroom / bathroom trash cans',
+        ],
+      },
+      {
+        category: 'Logistics & Mental Load',
+        mother: [
+          'School communications, permission slips, and medical / dental appointments',
+          'Tracking clothing sizes, school supplies, and gift buying',
+          'Primary discipline and emotional check-ins with daughter',
+        ],
+        stepdad: [
+          'Household bills, budget tracking, and insurance / home repairs',
+          'Tech / Wi-Fi troubleshooting and school transport backup',
+          'Backing up Mom’s rules without acting as the primary disciplinarian',
+        ],
+        daughter: [
+          'Managing own backpack, homework, and charging school devices',
+          'Packing own lunch or snacks (with supervision)',
+          'Communicating schedule needs (projects, forms, activities) early',
+        ],
+      },
+      {
+        category: 'Personal & Relational Obligations',
+        mother: [
+          'Carving out 1-on-1 time with daughter and date / connection time with partner',
+          'Modeling healthy communication and stress management',
+        ],
+        stepdad: [
+          'Building low-pressure 1-on-1 rapport with daughter (shared hobbies, rides, games)',
+          'Supporting Mom as a united front while letting her lead on major parenting calls',
+        ],
+        daughter: [
+          'Following agreed screen-time and bedtime boundaries',
+          'Treating both adults with basic respect, even during disagreements',
+          'Speaking up respectfully when overwhelmed or needing help',
+        ],
+      },
+    ],
+    keepItRunning: [
+      {
+        title: 'Use a Visual Anchor',
+        body: 'Post the weekly rotation on the fridge or a magnetic whiteboard so nobody has to ask, “Whose turn is it to do dishes?”',
+      },
+      {
+        title: 'The “Before Screens” Rule',
+        body: 'For the 11-year-old, tie daily non-negotiables and her weekday task to evening screen time or weekend privileges—once her checklist is done, her time is hers.',
+      },
+      {
+        title: 'Sunday 10-Minute Huddle',
+        body: 'Every Sunday evening, glance at the upcoming week’s sports, late work shifts, or school events and swap days on the chart in advance if someone has a busy night.',
+      },
+    ],
+  };
+
+  function resolveBlueprintRoles(members) {
+    const list = Array.isArray(members) ? members : [];
+    const mother =
+      list.find((m) => m.id === 'm_kadee') ||
+      list.find((m) => isParentGuardian(m) && (m.gender === 'female' || /mother|mom|queen/i.test(m.role || ''))) ||
+      list.find((m) => isParentGuardian(m)) ||
+      null;
+    const stepdad =
+      list.find((m) => m.id === 'm_wayne') ||
+      list.find((m) => isParentGuardian(m) && m !== mother && (m.gender === 'male' || /step|dad|father/i.test(m.role || ''))) ||
+      list.find((m) => isParentGuardian(m) && m !== mother) ||
+      null;
+    const daughter =
+      list.find((m) => m.id === 'm_river') ||
+      list.find((m) => m.memberCategory === 'Child' || /daughter|child|kid/i.test(m.role || '')) ||
+      null;
+    return { mother, stepdad, daughter };
+  }
+
+  function buildBlueprintMemberSeed(roleKey) {
+    if (roleKey === 'mother') {
+      return {
+        bio: 'Leads school communications, meal planning, family emotional check-ins, and primary parenting decisions; alternates weeknight cooking/kitchen reset and laundry with Wayne.',
+        responsibilities: [
+          { id: 'bp_r_m1', title: 'Morning coffee & breakfast reset', frequency: 'Daily', weight: 3, consistency: 90, notes: 'Daily non-negotiable baseline.' },
+          { id: 'bp_r_m2', title: 'Check school communications & forms', frequency: 'Daily', weight: 4, consistency: 90, notes: 'Daily baseline · permission slips, calendar updates, and school notices.' },
+          { id: 'bp_r_m3', title: '10-minute living room clutter sweep before bed', frequency: 'Daily', weight: 3, consistency: 85, notes: 'Daily baseline to keep main living spaces calm.' },
+          { id: 'bp_r_m4', title: 'Clean primary & shared bathroom', frequency: 'Weekly', weight: 4, consistency: 85, notes: 'Weekend Power Hour · toilet, shower, sink, mirrors.' },
+          { id: 'bp_r_m5', title: 'Meal plan for upcoming week & check pantry/fridge inventory', frequency: 'Weekly', weight: 4, consistency: 90, notes: 'Weekend reset · plan weeknight meals and check staples.' },
+          { id: 'bp_r_m6', title: 'Wash household bedsheets', frequency: 'Biweekly', weight: 3, consistency: 85, notes: 'Weekend bi-weekly rotation.' },
+          { id: 'bp_r_m7', title: 'Household laundry rotation', frequency: 'Weekly', weight: 4, consistency: 85, notes: '3-Week Rotation: Weeks 1 & 3 (Week 3: Daughter washes/folds own clothes).' },
+          { id: 'bp_r_m8', title: 'Logistics & family mental load', frequency: 'Ongoing', weight: 5, consistency: 90, notes: 'Medical/dental appointments, clothing sizes, school supplies, and gift buying.' },
+        ],
+        obligations: [
+          { id: 'bp_o_m1', title: 'Primary discipline & emotional check-ins with daughter', category: 'Care', hoursPerWeek: 4, notes: 'Handles major rules, consequences, and heavy emotional conversations.' },
+          { id: 'bp_o_m2', title: 'School & medical logistics management', category: 'Care', hoursPerWeek: 3, notes: 'School communications, permission slips, medical/dental appointments, and supplies.' },
+          { id: 'bp_o_m3', title: '1-on-1 time with daughter & partner date/connection time', category: 'Care', hoursPerWeek: 4, notes: 'Dedicated 1-on-1 time with daughter and date time with partner; modeling healthy communication.' },
+        ],
+        needs: [
+          { id: 'bp_n_m1', title: 'Shared mental load & planning ownership', category: 'Practical', priority: 'High', status: 'Partially Met', notes: 'Trading off who owns the planning behind recurring tasks so invisible labor stays balanced.' },
+          { id: 'bp_n_m2', title: 'Dedicated partner date & connection time', category: 'Emotional', priority: 'High', status: 'Partially Met', notes: 'Protected couple connection time outside daily logistics.' },
+          { id: 'bp_n_m3', title: 'United front on everyday house rules', category: 'Emotional', priority: 'Medium', status: 'Met', notes: 'Neutral house-rule coaching from stepdad while staying aligned on major parenting calls.' },
+        ],
+      };
+    }
+    if (roleKey === 'stepdad') {
+      return {
+        bio: 'Enforces everyday house rules neutrally like a supportive coach, leads bills/budget/tech/home maintenance, alternates weeknight dinner/kitchen reset, and builds low-pressure 1-on-1 rapport with River.',
+        responsibilities: [
+          { id: 'bp_r_s1', title: 'Morning lock-up & pet care', frequency: 'Daily', weight: 3, consistency: 90, notes: 'Daily non-negotiable baseline (morning/evening pet care and locking up).' },
+          { id: 'bp_r_s2', title: 'Take out full trash, recycling & compost bags', frequency: 'Daily', weight: 3, consistency: 90, notes: 'Daily non-negotiable baseline out to bins.' },
+          { id: 'bp_r_s3', title: 'Evening kitchen sink & counter wipe-down', frequency: 'Daily', weight: 3, consistency: 85, notes: 'Daily baseline before bed.' },
+          { id: 'bp_r_s4', title: 'Vacuum & mop all main hard floors', frequency: 'Weekly', weight: 4, consistency: 85, notes: 'Weekend Power Hour reset.' },
+          { id: 'bp_r_s5', title: 'Yard work, exterior sweep & vehicle checks', frequency: 'Weekly', weight: 4, consistency: 85, notes: 'Weekend reset · exterior upkeep, tires, fluids, and trash out.' },
+          { id: 'bp_r_s6', title: 'Grocery run or curbside pickup', frequency: 'Weekly', weight: 4, consistency: 90, notes: 'Weekend reset (or split pickup).' },
+          { id: 'bp_r_s7', title: 'Dusting, baseboards & heavy lifting/rearranging', frequency: 'Weekly', weight: 3, consistency: 80, notes: 'Weekly and deep-cleaning upkeep.' },
+          { id: 'bp_r_s8', title: 'Household bills, budget, home repairs & Wi-Fi/tech upkeep', frequency: 'Ongoing', weight: 5, consistency: 90, notes: 'Bills, budget tracking, insurance/home repairs, tech troubleshooting, and school transport backup.' },
+        ],
+        obligations: [
+          { id: 'bp_o_s1', title: 'Household bills, budget & maintenance management', category: 'Financial', hoursPerWeek: 3, notes: 'Bills, budget tracking, insurance, home repairs, and tech/Wi-Fi troubleshooting.' },
+          { id: 'bp_o_s2', title: 'Neutral house-rule coaching & united front', category: 'Care', hoursPerWeek: 3, notes: 'Enforcing house rules (shoes off, dishes in sink, no screens after 9 PM) neutrally while Mom leads major parenting calls.' },
+          { id: 'bp_o_s3', title: 'Low-pressure 1-on-1 rapport with daughter', category: 'Care', hoursPerWeek: 3, notes: 'Building easy connection through shared hobbies, rides, and games.' },
+        ],
+        needs: [
+          { id: 'bp_n_s1', title: 'Clear authority boundaries in blended dynamic', category: 'Emotional', priority: 'High', status: 'Partially Met', notes: 'Clear line between supportive house-rule coaching and Mom leading heavy discipline.' },
+          { id: 'bp_n_s2', title: 'Appreciation for visible & maintenance labor', category: 'Emotional', priority: 'Medium', status: 'Partially Met', notes: 'Recognition for yard, vehicle, trash, floors, and household repair work.' },
+          { id: 'bp_n_s3', title: 'Advance Sunday huddle rotation swaps', category: 'Practical', priority: 'Medium', status: 'Met', notes: 'Reviewing upcoming shifts or busy nights every Sunday so schedule swaps happen smoothly.' },
+        ],
+      };
+    }
     return {
+      bio: 'Age 11 · Building independence through daily non-negotiables, manageable weekday rotation duties, the "Before Screens" checklist rule, and respectful communication.',
+      responsibilities: [
+        { id: 'bp_r_d1', title: 'Make bed & put dirty clothes in hamper', frequency: 'Daily', weight: 2, consistency: 85, notes: 'Daily non-negotiable baseline before screens.' },
+        { id: 'bp_r_d2', title: 'Clear own dishes to dishwasher', frequency: 'Daily', weight: 2, consistency: 85, notes: 'Daily baseline · clear own dishes and help wipe table after meals.' },
+        { id: 'bp_r_d3', title: 'Pack backpack & charge school devices before bed', frequency: 'Daily', weight: 3, consistency: 85, notes: 'Daily non-negotiable baseline for calm school mornings.' },
+        { id: 'bp_r_d4', title: 'Clean & vacuum own bedroom', frequency: 'Weekly', weight: 3, consistency: 80, notes: 'Weekend Power Hour reset.' },
+        { id: 'bp_r_d5', title: 'Wipe own bathroom sink/counter & empty small trash bins', frequency: 'Weekly', weight: 2, consistency: 80, notes: 'Weekend Power Hour · bedroom and bathroom small trash cans.' },
+        { id: 'bp_r_d6', title: 'Put away clean personal laundry & prep Monday outfit', frequency: 'Weekly', weight: 3, consistency: 80, notes: 'Weekend reset + Week 3 washes/folds own clothes.' },
+      ],
+      obligations: [
+        { id: 'bp_o_d1', title: 'School, homework & charging school devices', category: 'School', hoursPerWeek: 35, notes: 'Managing own backpack, homework, and devices; communicating projects, forms, and activities early.' },
+        { id: 'bp_o_d2', title: 'Pack own school lunch or snacks', category: 'Care', hoursPerWeek: 2, notes: 'Packing own lunch or snacks with supervision.' },
+        { id: 'bp_o_d3', title: 'Screen-time, bedtime & respectful communication boundaries', category: 'Care', hoursPerWeek: 3, notes: 'Following Before Screens rule & 9 PM screen cutoff; treating both adults with respect and speaking up respectfully when overwhelmed.' },
+      ],
+      needs: [
+        { id: 'bp_n_d1', title: 'Independence & clear checklists (no micromanaging)', category: 'Time & Space', priority: 'High', status: 'Partially Met', notes: 'Once daily non-negotiables and weekday task are checked off, evening screen time and free time are hers.' },
+        { id: 'bp_n_d2', title: '1-on-1 connection time with both adults', category: 'Emotional', priority: 'High', status: 'Partially Met', notes: 'Dedicated 1-on-1 time with Mom and low-pressure fun/hobbies/games with stepdad.' },
+        { id: 'bp_n_d3', title: 'Safe space to speak up when overwhelmed', category: 'Emotional', priority: 'High', status: 'Met', notes: 'Natural consequences and supportive check-ins rather than micromanaging.' },
+      ],
+    };
+  }
+
+  function buildBlueprintChores(roles, activeWeek = 1) {
+    const due = todayIso();
+    const wk = [1, 2, 3].includes(Number(activeWeek)) ? Number(activeWeek) : 1;
+    const out = [];
+    const pushChore = (member, item) => {
+      if (!member) return;
+      out.push({
+        id: item.id,
+        title: item.title,
+        assignedTo: member.id,
+        assignedBy: 'admin',
+        frequency: item.frequency,
+        dueDate: due,
+        effortWeight: item.effortWeight,
+        rewardPoints: item.rewardPoints,
+        status: 'Pending',
+        completedAt: null,
+        notes: item.notes,
+        ...(item.blueprintRotationId ? { blueprintRotationId: item.blueprintRotationId } : {}),
+      });
+    };
+
+    // 9 Daily Non-Negotiables (3 per member)
+    pushChore(roles.mother, { id: 'bp_c_d_m1', title: 'Morning coffee & breakfast reset', frequency: 'Daily', effortWeight: 2, rewardPoints: 15, notes: 'Daily Non-Negotiable' });
+    pushChore(roles.mother, { id: 'bp_c_d_m2', title: 'Check school communications & forms', frequency: 'Daily', effortWeight: 2, rewardPoints: 15, notes: 'Daily Non-Negotiable' });
+    pushChore(roles.mother, { id: 'bp_c_d_m3', title: '10-minute living room clutter sweep before bed', frequency: 'Daily', effortWeight: 2, rewardPoints: 15, notes: 'Daily Non-Negotiable' });
+
+    pushChore(roles.stepdad, { id: 'bp_c_d_s1', title: 'Morning lock-up & pet care', frequency: 'Daily', effortWeight: 2, rewardPoints: 15, notes: 'Daily Non-Negotiable' });
+    pushChore(roles.stepdad, { id: 'bp_c_d_s2', title: 'Take out full trash & recycling bags', frequency: 'Daily', effortWeight: 2, rewardPoints: 15, notes: 'Daily Non-Negotiable' });
+    pushChore(roles.stepdad, { id: 'bp_c_d_s3', title: 'Evening kitchen sink & counter wipe-down', frequency: 'Daily', effortWeight: 2, rewardPoints: 15, notes: 'Daily Non-Negotiable' });
+
+    pushChore(roles.daughter, { id: 'bp_c_d_d1', title: 'Make bed & put dirty clothes in hamper', frequency: 'Daily', effortWeight: 1, rewardPoints: 10, notes: 'Daily Non-Negotiable · Before Screens' });
+    pushChore(roles.daughter, { id: 'bp_c_d_d2', title: 'Clear own dishes to dishwasher', frequency: 'Daily', effortWeight: 1, rewardPoints: 10, notes: 'Daily Non-Negotiable · Before Screens' });
+    pushChore(roles.daughter, { id: 'bp_c_d_d3', title: 'Pack backpack & charge school devices before bed', frequency: 'Daily', effortWeight: 2, rewardPoints: 15, notes: 'Daily Non-Negotiable · Before Screens' });
+
+    // 4 Active-Week Weekday Rotating Chores
+    for (const rot of HOUSEHOLD_BLUEPRINT.rotationSchedule) {
+      const slot = rot.weekAssignees[wk] || rot.weekAssignees[1];
+      const assignee = roles[slot.owner] || roles.mother || roles.stepdad || roles.daughter;
+      pushChore(assignee, {
+        id: rot.id,
+        blueprintRotationId: rot.id,
+        title: rot.task,
+        frequency: 'Weekly',
+        effortWeight: rot.effortWeight,
+        rewardPoints: rot.rewardPoints,
+        notes: slot.note,
+      });
+    }
+
+    // 9 Weekend Power Hour Chores (Saturday Morning 60–90 min)
+    pushChore(roles.mother, { id: 'bp_c_w_m1', title: 'Clean primary/shared bathroom (toilet, shower, sink, mirrors)', frequency: 'Weekly', effortWeight: 4, rewardPoints: 35, notes: 'Weekend Power Hour (60–90 min)' });
+    pushChore(roles.mother, { id: 'bp_c_w_m2', title: 'Meal plan for upcoming week & check pantry/fridge inventory', frequency: 'Weekly', effortWeight: 3, rewardPoints: 25, notes: 'Weekend Power Hour (60–90 min)' });
+    pushChore(roles.mother, { id: 'bp_c_w_m3', title: 'Wash bedsheets (bi-weekly rotation)', frequency: 'Biweekly', effortWeight: 3, rewardPoints: 25, notes: 'Weekend Power Hour (bi-weekly)' });
+
+    pushChore(roles.stepdad, { id: 'bp_c_w_s1', title: 'Vacuum & mop all main hard floors', frequency: 'Weekly', effortWeight: 4, rewardPoints: 35, notes: 'Weekend Power Hour (60–90 min)' });
+    pushChore(roles.stepdad, { id: 'bp_c_w_s2', title: 'Yard work, exterior sweep & vehicle checks (tires, fluids, trash)', frequency: 'Weekly', effortWeight: 4, rewardPoints: 35, notes: 'Weekend Power Hour (60–90 min)' });
+    pushChore(roles.stepdad, { id: 'bp_c_w_s3', title: 'Grocery run or curbside pickup', frequency: 'Weekly', effortWeight: 3, rewardPoints: 30, notes: 'Weekend Power Hour (60–90 min)' });
+
+    pushChore(roles.daughter, { id: 'bp_c_w_d1', title: 'Clean & vacuum own bedroom', frequency: 'Weekly', effortWeight: 3, rewardPoints: 25, notes: 'Weekend Power Hour (60–90 min)' });
+    pushChore(roles.daughter, { id: 'bp_c_w_d2', title: 'Wipe own bathroom sink/counter & empty small trash bins', frequency: 'Weekly', effortWeight: 2, rewardPoints: 20, notes: 'Weekend Power Hour (60–90 min)' });
+    pushChore(roles.daughter, { id: 'bp_c_w_d3', title: 'Put away clean personal laundry & prep Monday outfit', frequency: 'Weekly', effortWeight: 2, rewardPoints: 20, notes: 'Weekend Power Hour · calm Monday morning' });
+
+    return out;
+  }
+
+  function buildBlueprintGoals(roles) {
+    const due = todayIso();
+    const goals = [];
+    if (roles.mother) {
+      goals.push({
+        id: 'bp_g_huddle',
+        memberId: roles.mother.id,
+        title: 'Sunday 10-Minute Family Huddle',
+        category: 'Family',
+        progress: 25,
+        rewardPoints: 50,
+        targetDate: due,
+        status: 'Active',
+        completedAt: null,
+        notes: 'Every Sunday evening, review sports, work shifts, and school events and swap weekday rotation days in advance.',
+      });
+    }
+    if (roles.stepdad) {
+      goals.push({
+        id: 'bp_g_rotation',
+        memberId: roles.stepdad.id,
+        title: '3-Week Weekday Rotation Streak',
+        category: 'Family',
+        progress: 30,
+        rewardPoints: 75,
+        targetDate: due,
+        status: 'Active',
+        completedAt: null,
+        notes: 'Complete Weeks 1–3 of shared dinner, kitchen reset, living areas, and laundry rotation smoothly.',
+      });
+    }
+    if (roles.daughter) {
+      goals.push({
+        id: 'bp_g_monday',
+        memberId: roles.daughter.id,
+        title: 'Calm Monday Mornings (Before Screens & Sunday Reset)',
+        category: 'Personal',
+        progress: 40,
+        rewardPoints: 60,
+        targetDate: due,
+        status: 'Active',
+        completedAt: null,
+        notes: 'Finish daily non-negotiables before screens, prep Monday outfit, and charge school devices every night.',
+      });
+    }
+    return goals;
+  }
+
+  function buildBlueprintRewards() {
+    return [
+      { id: 'bp_rw_1', title: 'Evening Screen Time Unlocked ("Before Screens")', category: 'Privilege', costPoints: 25, description: 'Checklist complete — evening screen time and free time are yours.' },
+      { id: 'bp_rw_2', title: 'Weekend Privilege Bonus', category: 'Privilege', costPoints: 50, description: 'Extra weekend hangout, gaming, or movie night choice after Saturday Power Hour.' },
+      { id: 'bp_rw_3', title: 'Pick Friday Night Takeout', category: 'Treat', costPoints: 80, description: 'Choose Friday’s family dinner or takeout spot on Week 3 split week.' },
+      { id: 'bp_rw_4', title: 'Single-Night Kitchen Reset Pass', category: 'Chore Pass', costPoints: 90, description: 'Trade in for a single-night pass on your after-dinner kitchen reset.' },
+      { id: 'bp_rw_5', title: '1-on-1 Special Outing or Hobby Session', category: 'Outing', costPoints: 120, description: 'Dedicated 1-on-1 outing, hobby session, or coffee/treat trip.' },
+    ];
+  }
+
+  function syncRotationChoresForWeek(data, weekNum) {
+    if (!data || typeof data !== 'object') return 0;
+    const wk = [1, 2, 3].includes(Number(weekNum)) ? Number(weekNum) : 1;
+    if (!data.householdBlueprint || typeof data.householdBlueprint !== 'object') {
+      data.householdBlueprint = { activeRotationWeek: wk, appliedVersion: 1 };
+    } else {
+      data.householdBlueprint.activeRotationWeek = wk;
+    }
+    if (!Array.isArray(data.chores)) data.chores = [];
+    const roles = resolveBlueprintRoles(data.members);
+    let touched = 0;
+
+    for (const rot of HOUSEHOLD_BLUEPRINT.rotationSchedule) {
+      const slot = rot.weekAssignees[wk] || rot.weekAssignees[1];
+      const assignee = roles[slot.owner] || roles.mother || roles.stepdad || roles.daughter;
+      if (!assignee) continue;
+      const existing = data.chores.find((c) => c.blueprintRotationId === rot.id || c.id === rot.id);
+      if (existing) {
+        existing.assignedTo = assignee.id;
+        existing.notes = slot.note;
+        existing.blueprintRotationId = rot.id;
+        touched += 1;
+      } else {
+        data.chores.unshift({
+          id: rot.id,
+          blueprintRotationId: rot.id,
+          title: rot.task,
+          assignedTo: assignee.id,
+          assignedBy: 'admin',
+          frequency: 'Weekly',
+          dueDate: todayIso(),
+          effortWeight: rot.effortWeight,
+          rewardPoints: rot.rewardPoints,
+          status: 'Pending',
+          completedAt: null,
+          notes: slot.note,
+        });
+        touched += 1;
+      }
+    }
+    return touched;
+  }
+
+  function mergeUniqueByIdOrTitle(targetList, seedItems) {
+    let added = 0;
+    const existingIds = new Set(targetList.map((x) => x.id));
+    const existingTitles = new Set(targetList.map((x) => String(x.title || '').trim().toLowerCase()));
+    for (const item of seedItems) {
+      const normTitle = String(item.title || '').trim().toLowerCase();
+      if (existingIds.has(item.id) || (normTitle && existingTitles.has(normTitle))) continue;
+      targetList.push({ ...item });
+      existingIds.add(item.id);
+      if (normTitle) existingTitles.add(normTitle);
+      added += 1;
+    }
+    return added;
+  }
+
+  function applyHouseholdBlueprintToData(data, { onlyIfEmpty = true } = {}) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.members) || data.members.length === 0) {
+      return false;
+    }
+    if (!data.householdBlueprint || typeof data.householdBlueprint !== 'object') {
+      data.householdBlueprint = { activeRotationWeek: 1, appliedVersion: 0 };
+    }
+    const wk = [1, 2, 3].includes(Number(data.householdBlueprint.activeRotationWeek))
+      ? Number(data.householdBlueprint.activeRotationWeek)
+      : 1;
+    data.householdBlueprint.activeRotationWeek = wk;
+
+    const roles = resolveBlueprintRoles(data.members);
+    let changed = false;
+
+    for (const [roleKey, member] of Object.entries(roles)) {
+      if (!member) continue;
+      const seed = buildBlueprintMemberSeed(roleKey);
+      if (!member.bio) {
+        member.bio = seed.bio;
+        changed = true;
+      }
+      if (!Array.isArray(member.responsibilities)) member.responsibilities = [];
+      if (!Array.isArray(member.obligations)) member.obligations = [];
+      if (!Array.isArray(member.needs)) member.needs = [];
+
+      if (onlyIfEmpty) {
+        if (member.responsibilities.length === 0) {
+          member.responsibilities.push(...seed.responsibilities.map((x) => ({ ...x })));
+          changed = true;
+        }
+        if (member.obligations.length === 0) {
+          member.obligations.push(...seed.obligations.map((x) => ({ ...x })));
+          changed = true;
+        }
+        if (member.needs.length === 0) {
+          member.needs.push(...seed.needs.map((x) => ({ ...x })));
+          changed = true;
+        }
+      } else {
+        if (mergeUniqueByIdOrTitle(member.responsibilities, seed.responsibilities) > 0) changed = true;
+        if (mergeUniqueByIdOrTitle(member.obligations, seed.obligations) > 0) changed = true;
+        if (mergeUniqueByIdOrTitle(member.needs, seed.needs) > 0) changed = true;
+      }
+    }
+
+    if (!Array.isArray(data.chores)) data.chores = [];
+    if (!Array.isArray(data.goals)) data.goals = [];
+    if (!Array.isArray(data.rewards)) data.rewards = [];
+
+    const seedChores = buildBlueprintChores(roles, wk);
+    const seedGoals = buildBlueprintGoals(roles);
+    const seedRewards = buildBlueprintRewards();
+
+    if (onlyIfEmpty) {
+      if (data.chores.length === 0 && seedChores.length > 0) {
+        data.chores.push(...seedChores);
+        changed = true;
+      }
+      if (data.goals.length === 0 && seedGoals.length > 0) {
+        data.goals.push(...seedGoals);
+        changed = true;
+      }
+      if (data.rewards.length === 0 && seedRewards.length > 0) {
+        data.rewards.push(...seedRewards);
+        changed = true;
+      }
+    } else {
+      if (mergeUniqueByIdOrTitle(data.chores, seedChores) > 0) changed = true;
+      if (mergeUniqueByIdOrTitle(data.goals, seedGoals) > 0) changed = true;
+      if (mergeUniqueByIdOrTitle(data.rewards, seedRewards) > 0) changed = true;
+    }
+
+    if (data.householdBlueprint.appliedVersion !== HOUSEHOLD_BLUEPRINT.version) {
+      data.householdBlueprint.appliedVersion = HOUSEHOLD_BLUEPRINT.version;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function ensureHouseholdBlueprintSchema(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (!data.householdBlueprint || typeof data.householdBlueprint !== 'object') {
+      data.householdBlueprint = { activeRotationWeek: 1, appliedVersion: 0 };
+    }
+    const wk = Number(data.householdBlueprint.activeRotationWeek);
+    if (![1, 2, 3].includes(wk)) {
+      data.householdBlueprint.activeRotationWeek = 1;
+    }
+    if (data.members && data.members.length > 0 && Number(data.householdBlueprint.appliedVersion || 0) < HOUSEHOLD_BLUEPRINT.version) {
+      return applyHouseholdBlueprintToData(data, { onlyIfEmpty: true });
+    }
+    return false;
+  }
+
+  function createDefaultHouseholdData() {
+    const data = {
       version: 5,
       familyName: 'Anderson-Sorrell Household',
       currency: '$',
@@ -4147,7 +4730,10 @@
       ]),
       partnerSpaces: {},
       profileMindspaces: {},
+      householdBlueprint: { activeRotationWeek: 1, appliedVersion: 0 },
     };
+    applyHouseholdBlueprintToData(data, { onlyIfEmpty: true });
+    return data;
   }
 
   function createBlankData(familyName = 'Our Family', preserveAdminAuth = null) {
@@ -4175,6 +4761,7 @@
       budgetPlanner: createDefaultBudgetPlanner([]),
       partnerSpaces: {},
       profileMindspaces: {},
+      householdBlueprint: { activeRotationWeek: 1, appliedVersion: 0 },
     };
   }
 
@@ -4636,6 +5223,7 @@
   }
 
   async function initSyncAndData() {
+    appState._blueprintJustApplied = false;
     // 1. Check for auto-join Family Cloud Sync link (#cloud=... or ?cloud=...)
     let inviteCloudCfg = null;
     try {
@@ -4745,6 +5333,7 @@
       appState.broadcastChannel.onmessage = (event) => {
         if (event.data?.type === 'state-updated' && event.data.clientId !== CLIENT_ID && event.data.data) {
           appState.data = ensureAuthSchema(event.data.data);
+          appState._blueprintJustApplied = false;
           validateSession();
           checkIncomingPartnerAlerts({ notify: true });
           renderApp();
@@ -4758,6 +5347,7 @@
           const parsed = JSON.parse(event.newValue);
           if (parsed && parsed.updatedAt !== appState.data?.updatedAt) {
             appState.data = ensureAuthSchema(parsed);
+            appState._blueprintJustApplied = false;
             validateSession();
             checkIncomingPartnerAlerts({ notify: true });
             renderApp();
@@ -4785,6 +5375,10 @@
     }
 
     updateSyncBadge();
+    if (appState._blueprintJustApplied) {
+      appState._blueprintJustApplied = false;
+      persistState();
+    }
     checkIncomingPartnerAlerts({ notify: true });
     renderApp();
     if (inviteCloudCfg) {
@@ -6588,6 +7182,7 @@
               <select id="rf-freq" class="select-input">
                 <option>Daily</option>
                 <option selected>Weekly</option>
+                <option>Biweekly</option>
                 <option>Monthly</option>
                 <option>Ongoing</option>
               </select>
@@ -12810,6 +13405,195 @@
     `;
   }
 
+  function formatBlueprintRoleLabels(text, roles) {
+    let out = String(text || '');
+    const mName = roles.mother?.name ? roles.mother.name.split(' ')[0] : 'Mother';
+    const sName = roles.stepdad?.name ? roles.stepdad.name.split(' ')[0] : 'Stepdad';
+    const dName = roles.daughter?.name ? roles.daughter.name.split(' ')[0] : 'Daughter';
+    if (roles.mother?.name) out = out.replace(/\bMother\b/g, mName).replace(/\bMom\b/g, mName);
+    if (roles.stepdad?.name) out = out.replace(/\bStepdad\b/g, sName);
+    if (roles.daughter?.name) out = out.replace(/\bDaughter\b/g, dName);
+    return out;
+  }
+
+  function renderHouseholdBlueprintCard() {
+    const roles = resolveBlueprintRoles(appState.data?.members);
+    const mLabel = roles.mother ? `${roles.mother.name.split(' ')[0]} (Mother)` : 'Mother';
+    const sLabel = roles.stepdad ? `${roles.stepdad.name.split(' ')[0]} (Stepdad)` : 'Stepdad';
+    const dLabel = roles.daughter ? `${roles.daughter.name.split(' ')[0]} (Daughter, 11)` : 'Daughter (Age 11)';
+
+    const activeWeek = [1, 2, 3].includes(Number(appState.data?.householdBlueprint?.activeRotationWeek))
+      ? Number(appState.data.householdBlueprint.activeRotationWeek)
+      : 1;
+    const activeTab = appState.blueprintTab || 'rotation';
+    const canSyncRotation = isAdmin() || isParentGuardian(currentMember());
+
+    const bpTabs = [
+      { id: 'rotation', label: '3-Week Rotation' },
+      { id: 'daily', label: 'Daily & Weekend Reset' },
+      { id: 'matrix', label: 'Full Chore & Obligation Matrix' },
+      { id: 'principles', label: 'Principles & Rhythm' },
+    ];
+
+    let tabHtml = '';
+    if (activeTab === 'rotation') {
+      tabHtml = `
+        <div class="table-wrap">
+          <table class="data-table blueprint-table">
+            <thead>
+              <tr>
+                <th>Task / Zone (Mon–Fri)</th>
+                <th class="${activeWeek === 1 ? 'blueprint-active-col' : ''}">Week 1 ${activeWeek === 1 ? '<span class="badge badge-pine">Active</span>' : ''}</th>
+                <th class="${activeWeek === 2 ? 'blueprint-active-col' : ''}">Week 2 ${activeWeek === 2 ? '<span class="badge badge-pine">Active</span>' : ''}</th>
+                <th class="${activeWeek === 3 ? 'blueprint-active-col' : ''}">Week 3 ${activeWeek === 3 ? '<span class="badge badge-pine">Active</span>' : ''}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${HOUSEHOLD_BLUEPRINT.rotationSchedule.map((row) => `
+                <tr>
+                  <td>
+                    <strong>${esc(row.task)}</strong>
+                    ${row.subtitle ? `<div style="font-size:0.78rem;color:var(--text-secondary);">${esc(row.subtitle)}</div>` : ''}
+                  </td>
+                  <td class="${activeWeek === 1 ? 'blueprint-active-col' : ''}">${esc(formatBlueprintRoleLabels(row.week1, roles))}</td>
+                  <td class="${activeWeek === 2 ? 'blueprint-active-col' : ''}">${esc(formatBlueprintRoleLabels(row.week2, roles))}</td>
+                  <td class="${activeWeek === 3 ? 'blueprint-active-col' : ''}">${esc(formatBlueprintRoleLabels(row.week3, roles))}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (activeTab === 'daily') {
+      const renderRoleListCard = (label, badgeClass, items) => `
+        <div class="blueprint-col-card">
+          <div class="row-between" style="margin-bottom:8px;">
+            <strong style="font-family:var(--font-serif);font-size:0.94rem;">${esc(label)}</strong>
+            <span class="badge ${badgeClass}">${items.length} duties</span>
+          </div>
+          <ul class="blueprint-bullet-list">
+            ${items.map((it) => `<li>${esc(formatBlueprintRoleLabels(it, roles))}</li>`).join('')}
+          </ul>
+        </div>
+      `;
+      tabHtml = `
+        <div class="stack" style="gap:16px;">
+          <div>
+            <div class="blueprint-section-label">Daily Non-Negotiables (Every Day)</div>
+            <div class="blueprint-columns-3">
+              ${renderRoleListCard(mLabel, 'badge-pine', HOUSEHOLD_BLUEPRINT.dailyBaselines.mother)}
+              ${renderRoleListCard(sLabel, 'badge-indigo', HOUSEHOLD_BLUEPRINT.dailyBaselines.stepdad)}
+              ${renderRoleListCard(dLabel, 'badge-terracotta', HOUSEHOLD_BLUEPRINT.dailyBaselines.daughter)}
+            </div>
+          </div>
+          <div>
+            <div class="blueprint-section-label">Weekend Reset &amp; Deep Cleaning — Saturday Morning “Power Hour” (60–90 min)</div>
+            <div class="blueprint-columns-3">
+              ${renderRoleListCard(mLabel, 'badge-pine', HOUSEHOLD_BLUEPRINT.weekendReset.mother)}
+              ${renderRoleListCard(sLabel, 'badge-indigo', HOUSEHOLD_BLUEPRINT.weekendReset.stepdad)}
+              ${renderRoleListCard(dLabel, 'badge-terracotta', HOUSEHOLD_BLUEPRINT.weekendReset.daughter)}
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (activeTab === 'matrix') {
+      tabHtml = `
+        <div class="table-wrap">
+          <table class="data-table blueprint-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>${esc(mLabel)}</th>
+                <th>${esc(sLabel)}</th>
+                <th>${esc(dLabel)}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${HOUSEHOLD_BLUEPRINT.matrix.map((row) => `
+                <tr>
+                  <td><strong>${esc(row.category)}</strong></td>
+                  <td><ul class="blueprint-bullet-list compact">${row.mother.map((it) => `<li>${esc(formatBlueprintRoleLabels(it, roles))}</li>`).join('')}</ul></td>
+                  <td><ul class="blueprint-bullet-list compact">${row.stepdad.map((it) => `<li>${esc(formatBlueprintRoleLabels(it, roles))}</li>`).join('')}</ul></td>
+                  <td><ul class="blueprint-bullet-list compact">${row.daughter.map((it) => `<li>${esc(formatBlueprintRoleLabels(it, roles))}</li>`).join('')}</ul></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      tabHtml = `
+        <div class="stack" style="gap:16px;">
+          <p class="card-subtitle" style="margin:0;">${esc(HOUSEHOLD_BLUEPRINT.principlesIntro)}</p>
+          <div>
+            <div class="blueprint-section-label">Blended Family Dynamics &amp; Core Principles</div>
+            <div class="blueprint-callout-grid">
+              ${HOUSEHOLD_BLUEPRINT.principles.map((p) => `
+                <div class="blueprint-callout ${p.wide ? 'is-wide' : ''}">
+                  <div class="blueprint-callout-title">${esc(formatBlueprintRoleLabels(p.title, roles))}</div>
+                  <div class="blueprint-callout-body">${esc(formatBlueprintRoleLabels(p.body, roles))}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="blueprint-section-label">How to Customize &amp; Keep It Running</div>
+            <div class="blueprint-columns-3">
+              ${HOUSEHOLD_BLUEPRINT.keepItRunning.map((tip) => `
+                <div class="blueprint-callout">
+                  <div class="blueprint-callout-title">${esc(tip.title)}</div>
+                  <div class="blueprint-callout-body">${esc(tip.body)}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <section class="card blueprint-card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Household Blueprint &amp; 3-Week Rotation</h2>
+            <p class="card-subtitle">Complete household system for Mother, Stepdad &amp; Daughter (Age 11) — daily baselines, 3-week Mon–Fri rotation, weekend Power Hour, and obligation matrix.</p>
+          </div>
+          <div class="row" style="gap:8px;">
+            <div class="blueprint-week-pills" role="group" aria-label="Active rotation week">
+              ${[1, 2, 3].map((wk) => `
+                <button type="button" class="btn btn-sm ${activeWeek === wk ? 'btn-primary' : 'btn-secondary'}" data-blueprint-week="${wk}">
+                  Week ${wk}
+                </button>
+              `).join('')}
+            </div>
+            ${canSyncRotation ? `<button type="button" class="btn btn-sm btn-secondary" data-blueprint-sync-week>↻ Sync Week ${activeWeek} Chores</button>` : ''}
+            ${isAdmin() ? `<button type="button" class="btn btn-sm btn-ghost" data-blueprint-merge title="Add any missing blueprint duties, needs, goals, or rewards without removing existing items">+ Fill Missing Items</button>` : ''}
+          </div>
+        </div>
+
+        <div class="blueprint-summary-strip">
+          ${HOUSEHOLD_BLUEPRINT.summary.map((s) => `
+            <div class="blueprint-summary-pill">
+              <div class="kpi-label">${esc(s.label)}</div>
+              <div class="blueprint-summary-val">${esc(s.value)}</div>
+              <div class="blueprint-summary-sub">${esc(s.sub)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="tabs" style="margin-top:14px;">
+          ${bpTabs.map((t) => `
+            <button type="button" class="tab-btn ${activeTab === t.id ? 'active' : ''}" data-blueprint-tab="${t.id}">
+              ${esc(t.label)}
+            </button>
+          `).join('')}
+        </div>
+
+        ${tabHtml}
+      </section>
+    `;
+  }
+
   function renderChoresView() {
     let chores = [...appState.data.chores];
     if (appState.focusMemberId !== 'all') {
@@ -12862,6 +13646,8 @@
             : `<div class="item-list">${filtered.map(renderChoreRow).join('')}</div>`
           }
         </section>
+
+        ${renderHouseholdBlueprintCard()}
       </div>
     `;
   }
@@ -16765,6 +17551,41 @@
       if (target.dataset.choreFilter) {
         appState.choresFilterStatus = target.dataset.choreFilter;
         return renderApp();
+      }
+
+      // Household Blueprint & 3-Week Rotation
+      if (target.dataset.blueprintTab) {
+        appState.blueprintTab = target.dataset.blueprintTab;
+        return renderApp();
+      }
+      if (target.dataset.blueprintWeek) {
+        const wk = Number(target.dataset.blueprintWeek) || 1;
+        ensureHouseholdBlueprintSchema(appState.data);
+        appState.data.householdBlueprint.activeRotationWeek = [1, 2, 3].includes(wk) ? wk : 1;
+        persistState();
+        renderApp();
+        showToast(`Viewing Week ${appState.data.householdBlueprint.activeRotationWeek} of the 3-week rotation`);
+        return;
+      }
+      if (target.hasAttribute('data-blueprint-sync-week')) {
+        if (!isAdmin() && !isParentGuardian(currentMember())) {
+          return showToast('Only Parents / Guardians or Admin can sync the weekly rotation');
+        }
+        ensureHouseholdBlueprintSchema(appState.data);
+        const wk = Number(appState.data.householdBlueprint?.activeRotationWeek) || 1;
+        const count = syncRotationChoresForWeek(appState.data, wk);
+        persistState();
+        renderApp();
+        showToast(`Synced ${count} rotating weekday chores to Week ${wk}`);
+        return;
+      }
+      if (target.hasAttribute('data-blueprint-merge')) {
+        if (!guardAdmin('filling missing blueprint items')) return;
+        const added = applyHouseholdBlueprintToData(appState.data, { onlyIfEmpty: false });
+        persistState();
+        renderApp();
+        showToast(added ? 'Filled missing household blueprint items' : 'All blueprint items are already present');
+        return;
       }
 
       // Goals complete

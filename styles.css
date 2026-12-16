@@ -4523,6 +4523,130 @@ table.data-table tbody tr:hover {
   overflow-y: auto;
 }
 
+/* Household Blueprint & 3-Week Rotation */
+.blueprint-card {
+  border-color: var(--border-strong);
+}
+
+.blueprint-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.blueprint-summary-pill {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  border-top: 2.5px solid var(--gold);
+  background: rgba(242, 232, 213, 0.55);
+}
+
+.blueprint-summary-val {
+  font-family: var(--font-serif);
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
+.blueprint-summary-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.blueprint-week-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.blueprint-table th,
+.blueprint-table td {
+  vertical-align: top;
+}
+
+.blueprint-active-col {
+  background: rgba(41, 93, 70, 0.1);
+}
+
+.blueprint-table th.blueprint-active-col {
+  color: var(--pine);
+  border-top: 2.5px solid var(--gold);
+}
+
+.blueprint-section-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.blueprint-columns-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.blueprint-col-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  border-top: 3px solid var(--gold);
+  background: rgba(251, 245, 232, 0.78);
+}
+
+.blueprint-bullet-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.blueprint-bullet-list.compact {
+  font-size: 0.82rem;
+  gap: 4px;
+}
+
+.blueprint-callout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.blueprint-callout {
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  border-left: 3.5px solid var(--terracotta);
+  background: rgba(251, 245, 232, 0.82);
+}
+
+.blueprint-callout.is-wide {
+  grid-column: 1 / -1;
+  border-left-color: var(--gold);
+}
+
+.blueprint-callout-title {
+  font-family: var(--font-serif);
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 5px;
+}
+
+.blueprint-callout-body {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
 /* Mobile Responsive */
 .mobile-only {
   display: none;
@@ -4540,13 +4664,20 @@ table.data-table tbody tr:hover {
   }
   .grid-4,
   .kid-hero-stats,
-  .kid-coach-checklist {
+  .kid-coach-checklist,
+  .blueprint-summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .blueprint-columns-3 {
+    grid-template-columns: 1fr;
   }
   .mindspace-kpi-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .notepad-section-grid {
+  .notepad-section-grid,
+  .blueprint-columns-3,
+  .blueprint-callout-grid,
+  .blueprint-summary-strip {
     grid-template-columns: 1fr;
   }
 }
@@ -4595,7 +4726,10 @@ table.data-table tbody tr:hover {
   .kid-coach-checklist,
   .bd-buckets-grid,
   .bd-priority-groups,
-  .notepad-section-grid {
+  .notepad-section-grid,
+  .blueprint-columns-3,
+  .blueprint-callout-grid,
+  .blueprint-summary-strip {
     grid-template-columns: 1fr;
   }
 
