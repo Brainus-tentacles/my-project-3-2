@@ -345,6 +345,30 @@
     return typeof val === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(val);
   }
 
+  function isValidAvatarAssetPath(val) {
+    return typeof val === 'string' && /^assets\/[a-zA-Z0-9_./-]+\.(png|jpe?g|webp|gif)$/i.test(val);
+  }
+
+  function isValidAvatarSrc(val) {
+    return isValidAvatarDataUrl(val) || isValidAvatarAssetPath(val);
+  }
+
+  const PERMANENT_SANCTUARY_AVATARS = {
+    kadee: 'assets/kw-avatar-kadee.jpg',
+    wayne: 'assets/kw-avatar-wayne.jpg',
+  };
+
+  function getPermanentSanctuaryAvatar(memberOrId) {
+    const member = typeof memberOrId === 'string'
+      ? (appState.data?.members?.find((m) => m.id === memberOrId) || null)
+      : memberOrId;
+    const id = String(member?.id || (typeof memberOrId === 'string' ? memberOrId : '')).trim().toLowerCase();
+    const name = String(member?.name || '').trim().toLowerCase();
+    if (id === 'm_kadee' || /\bkadee\b/.test(name)) return PERMANENT_SANCTUARY_AVATARS.kadee;
+    if (id === 'm_wayne' || /\bwayne\b/.test(name)) return PERMANENT_SANCTUARY_AVATARS.wayne;
+    return null;
+  }
+
   function processAvatarImageFile(file, maxDim = 256) {
     return new Promise((resolve, reject) => {
       if (!file) return reject(new Error('No image file selected'));
@@ -420,26 +444,38 @@
     extraClass = '',
     alt = 'Avatar',
     editable = false,
+    previewable = false,
     editAttrs = '',
     editTitle = 'Change avatar image',
     sanctuary = false,
   } = {}) {
     const sizeClass = size ? `avatar-${size}` : '';
-    const validSrc = isValidAvatarDataUrl(src) ? src : null;
-    const classes = ['avatar', sizeClass, sanctuary ? 'avatar-sanctuary' : '', extraClass].filter(Boolean).join(' ');
-    const style = `background:${esc(bgColor)};${!validSrc && textColor ? `color:${esc(textColor)};` : ''}`;
+    const validSrc = isValidAvatarSrc(src) ? src : null;
+    const classes = ['avatar', sizeClass, sanctuary ? 'avatar-sanctuary' : '', validSrc ? 'has-photo' : '', extraClass].filter(Boolean).join(' ');
+    const style = sanctuary && validSrc
+      ? ''
+      : `background:${esc(bgColor)};${!validSrc && textColor ? `color:${esc(textColor)};` : ''}`;
     const inner = validSrc
-      ? `<img class="avatar-img" src="${validSrc}" alt="${esc(alt)}" />`
+      ? `<img class="avatar-img" src="${esc(validSrc)}" alt="${esc(alt)}" />`
       : esc(fallbackText);
-    const core = `<div class="${classes}" style="${style}">${inner}</div>`;
-    if (!editable) return core;
-    const wrapClasses = ['avatar-btn-wrap', size === 'sm' ? 'is-sm' : '', sanctuary ? 'is-sanctuary' : ''].filter(Boolean).join(' ');
-    return `
-      <button type="button" class="${wrapClasses}" title="${esc(editTitle)}" aria-label="${esc(editTitle)}" ${editAttrs}>
-        ${core}
-        <span class="avatar-edit-pip" aria-hidden="true">📷</span>
-      </button>
-    `;
+    const core = `<div class="${classes}"${style ? ` style="${style}"` : ''}>${inner}</div>`;
+    if (editable) {
+      const wrapClasses = ['avatar-btn-wrap', size === 'sm' ? 'is-sm' : '', sanctuary ? 'is-sanctuary' : ''].filter(Boolean).join(' ');
+      return `
+        <button type="button" class="${wrapClasses}" title="${esc(editTitle)}" aria-label="${esc(editTitle)}" ${editAttrs}>
+          ${core}
+          <span class="avatar-edit-pip" aria-hidden="true">📷</span>
+        </button>
+      `;
+    }
+    if (previewable && validSrc) {
+      return `
+        <button type="button" class="avatar-preview-btn" data-kw-avatar-preview="${esc(validSrc)}" data-kw-avatar-title="${esc(alt)}" title="View full ${esc(alt)}" aria-label="View full ${esc(alt)}">
+          ${core}
+        </button>
+      `;
+    }
+    return core;
   }
 
   function renderMemberAvatar(member, opts = {}) {
@@ -469,12 +505,16 @@
   }
 
   function getMemberSanctuaryAvatar(pairKey, memberId) {
+    const permanent = getPermanentSanctuaryAvatar(memberId);
+    if (permanent) return permanent;
     if (!pairKey || !memberId) return null;
     const raw = appState.data?.partnerSpaces?.[pairKey]?.avatars?.[memberId];
-    return isValidAvatarDataUrl(raw) ? raw : null;
+    return isValidAvatarSrc(raw) ? raw : null;
   }
 
   function getActiveSanctuaryAvatarForMember(memberId) {
+    const permanent = getPermanentSanctuaryAvatar(memberId);
+    if (permanent) return permanent;
     if (!memberId || !appState.data?.partnerSpaces) return null;
     const partner = getMutualPartnerFor(memberId);
     if (!partner) return null;
@@ -483,6 +523,7 @@
 
   function setMemberSanctuaryAvatar(pairKey, memberId, dataUrl) {
     if (!pairKey || !memberId) return;
+    if (getPermanentSanctuaryAvatar(memberId)) return;
     const sp = ensurePartnerSpace(pairKey);
     if (isValidAvatarDataUrl(dataUrl)) {
       sp.avatars[memberId] = dataUrl;
@@ -493,7 +534,10 @@
 
   function renderSanctuaryAvatar(pairKey, member, opts = {}) {
     const name = member?.name || '?';
-    const sanctuarySrc = getMemberSanctuaryAvatar(pairKey, member?.id);
+    const permanentSrc = getPermanentSanctuaryAvatar(member);
+    const sanctuarySrc = permanentSrc || getMemberSanctuaryAvatar(pairKey, member?.id);
+    const editable = permanentSrc ? false : Boolean(opts.editable);
+    const previewable = typeof opts.previewable === 'boolean' ? opts.previewable : !editable;
     // Intentionally never falls back to member.avatar so Partner Sanctuary avatar stays distinct from Main Profile avatar
     return renderAvatarHtml({
       src: sanctuarySrc,
@@ -501,8 +545,18 @@
       bgColor: member?.color || '#9c4a5b',
       alt: `${name} Knot & Weave avatar`,
       ...opts,
+      editable,
+      previewable,
       sanctuary: true,
     });
+  }
+
+  function openKwArtPreviewModal(src, title = 'Knot & Weave Artwork', { photo = false } = {}) {
+    if (!isValidAvatarSrc(src)) return;
+    openModal(
+      title,
+      `<div class="kw-art-modal-wrap ${photo ? 'is-photo' : ''}"><img src="${esc(src)}" alt="${esc(title)}" class="kw-art-modal-img ${photo ? 'is-photo' : ''}" /></div>`
+    );
   }
 
   function fmtMoney(amount, currency = appState.data?.currency || '$') {
@@ -1295,7 +1349,7 @@
     host.innerHTML = `
       <div class="partner-alert-banner ${al.action === 'purr' ? 'is-purr' : 'is-poke'}">
         <div class="partner-alert-banner-left">
-          ${renderSanctuaryAvatar(latest.pairKey, sender, { size: 'sm' })}
+          ${renderSanctuaryAvatar(latest.pairKey, sender, { size: 'kw-sm', previewable: true })}
           <div style="min-width:0;">
             <div class="partner-alert-banner-title">
               <span>${emoji} <strong>${esc(sender?.name || 'Your partner')}</strong> ${past} you!</span>
@@ -9716,17 +9770,18 @@
     };
 
     function renderPartnerSlotCard(mem) {
-      const editable = canEditMember(mem.id);
-      const hasPhoto = isValidAvatarDataUrl(drafts[mem.id]);
+      const permanentSrc = getPermanentSanctuaryAvatar(mem);
+      const editable = !permanentSrc && canEditMember(mem.id);
+      const hasPhoto = isValidAvatarSrc(drafts[mem.id]);
       const isFocused = focusMemberId === mem.id;
       return `
-        <div class="sanctuary-partner-avatar-card ${editable ? '' : 'is-readonly'}" data-sanc-slot="${esc(mem.id)}" style="${isFocused && editable ? 'border-color:var(--rose);box-shadow:0 0 0 2px rgba(156,74,91,0.16);' : ''}">
+        <div class="sanctuary-partner-avatar-card ${editable || permanentSrc ? '' : 'is-readonly'}" data-sanc-slot="${esc(mem.id)}" style="${isFocused && editable ? 'border-color:var(--rose);box-shadow:0 0 0 2px rgba(156,74,91,0.16);' : ''}">
           <div data-sanc-preview="${esc(mem.id)}">
             ${renderAvatarHtml({
               src: drafts[mem.id],
               fallbackText: initials(mem.name),
               bgColor: mem.color || '#9c4a5b',
-              size: 'xl',
+              size: 'kw-xl',
               alt: `${mem.name} Knot & Weave avatar`,
               sanctuary: true,
             })}
@@ -9737,10 +9792,12 @@
               ${currentMemberId() === mem.id ? '<span class="badge badge-rose">You</span>' : ''}
             </div>
             <div style="font-size:0.76rem;color:var(--text-secondary);margin-top:2px;">
-              ${hasPhoto ? 'Private Knot & Weave photo active' : 'Using Knot & Weave initials badge'}
+              ${permanentSrc ? 'Permanent Knot & Weave avatar' : (hasPhoto ? 'Private Knot & Weave photo active' : 'Using Knot & Weave initials badge')}
             </div>
           </div>
-          ${editable ? `
+          ${permanentSrc ? `
+            <span class="badge badge-rose">🔒 Permanent Avatar</span>
+          ` : editable ? `
             <div class="row" style="justify-content:center;gap:6px;margin-top:2px;">
               <label class="btn btn-sm btn-rose" style="cursor:pointer;">
                 📷 ${hasPhoto ? 'Change Photo' : 'Upload Photo'}
@@ -9757,12 +9814,14 @@
       `;
     }
 
+    const bothPermanent = Boolean(getPermanentSanctuaryAvatar(mA) && getPermanentSanctuaryAvatar(mB));
+
     openModal(
       '🖼️ Knot & Weave Avatars',
       `
         <form id="sanctuary-avatars-form" class="form-grid">
           <div style="padding:11px 14px;border-radius:var(--radius-md);background:var(--rose-soft);border:1px solid #e7cfd5;font-size:0.83rem;color:#6e2d3b;line-height:1.45;">
-            🔒 <strong>Separate from Your Main Profile Avatar:</strong> Avatars uploaded here are shown <strong>only inside Knot &amp; Weave</strong> and must be different from the main avatar shown to the rest of the household.
+            🔒 <strong>Separate from Your Main Profile Avatar:</strong> Avatars shown here appear <strong>only inside Knot &amp; Weave</strong> and stay completely separate from the main avatars shown to the rest of the household.
           </div>
 
           <div class="sanctuary-avatar-grid">
@@ -9771,8 +9830,12 @@
           </div>
 
           <div class="form-actions">
-            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" class="btn btn-rose">Save Knot &amp; Weave Avatars</button>
+            ${bothPermanent ? `
+              <button type="button" class="btn btn-rose" data-close-modal>Done</button>
+            ` : `
+              <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+              <button type="submit" class="btn btn-rose">Save Knot &amp; Weave Avatars</button>
+            `}
           </div>
         </form>
       `,
@@ -9785,13 +9848,13 @@
           const statusEl = card.querySelector('strong')?.parentElement?.nextElementSibling;
           const fileInput = card.querySelector(`[data-sanc-file="${mem.id}"]`);
           const labelEl = fileInput?.closest('label');
-          const hasPhoto = isValidAvatarDataUrl(drafts[mem.id]);
+          const hasPhoto = isValidAvatarSrc(drafts[mem.id]);
           if (prevEl) {
             prevEl.innerHTML = renderAvatarHtml({
               src: drafts[mem.id],
               fallbackText: initials(mem.name),
               bgColor: mem.color || '#9c4a5b',
-              size: 'xl',
+              size: 'kw-xl',
               alt: `${mem.name} Knot & Weave avatar`,
               sanctuary: true,
             });
@@ -9805,7 +9868,7 @@
         }
 
         [mA, mB].forEach((mem) => {
-          if (!canEditMember(mem.id)) return;
+          if (getPermanentSanctuaryAvatar(mem) || !canEditMember(mem.id)) return;
           const fileInput = body.querySelector(`[data-sanc-file="${mem.id}"]`);
           const clearBtn = body.querySelector(`[data-sanc-clear="${mem.id}"]`);
 
@@ -9837,7 +9900,7 @@
           e.preventDefault();
           if (!canAccessPairKey(pair.pairKey)) return;
           [mA, mB].forEach((mem) => {
-            if (canEditMember(mem.id)) {
+            if (!getPermanentSanctuaryAvatar(mem) && canEditMember(mem.id)) {
               setMemberSanctuaryAvatar(pair.pairKey, mem.id, drafts[mem.id]);
             }
           });
@@ -11207,8 +11270,8 @@
                     ${entries.map(({ mem, ans }) => `
                       <div class="qa-history-entry">
                         <div class="row-between" style="gap:8px;margin-bottom:4px;">
-                          <div class="row" style="gap:8px;">
-                            ${renderSanctuaryAvatar(pairKey, mem, { size: 'xs' })}
+                          <div class="row" style="gap:10px;">
+                            ${renderSanctuaryAvatar(pairKey, mem, { size: 'kw-sm', previewable: true })}
                             <strong>${esc(mem.name)}</strong>
                           </div>
                           <span style="font-size:0.75rem;color:var(--text-muted);">${esc(fmtShortTime(ans.submittedAt))}</span>
@@ -11310,8 +11373,8 @@
           ${partnerAnswer ? `
             <div class="qa-partner-reveal" data-qa-partner-revealed="true">
               <div class="qa-block-head">
-                <div class="row" style="gap:10px;">
-                  ${renderSanctuaryAvatar(pair.pairKey, partner, { size: 'sm' })}
+                <div class="row" style="gap:12px;">
+                  ${renderSanctuaryAvatar(pair.pairKey, partner, { size: 'kw-md', previewable: true })}
                   <div>
                     <div class="qa-block-kicker">${esc(partner.name)}’s Daily Q&amp;A</div>
                     <div class="qa-block-meta">
@@ -11335,7 +11398,7 @@
             </div>
           ` : `
             <div class="qa-partner-waiting" data-qa-partner-revealed="false">
-              ${renderSanctuaryAvatar(pair.pairKey, partner, { size: 'xs' })}
+              ${renderSanctuaryAvatar(pair.pairKey, partner, { size: 'kw-sm', previewable: true })}
               <div class="qa-waiting-copy">
                 Waiting for <strong>${esc(partner.name)}</strong> to submit today’s Q&amp;A — their question and answer will appear right here above yours the moment they submit.
               </div>
@@ -11345,8 +11408,8 @@
           <!-- Your Daily Q&A — Below Partner's Q&A -->
           <div class="qa-self-box">
             <div class="qa-block-head">
-              <div class="row" style="gap:10px;">
-                ${renderSanctuaryAvatar(pair.pairKey, viewer, { size: 'sm' })}
+              <div class="row" style="gap:12px;">
+                ${renderSanctuaryAvatar(pair.pairKey, viewer, { size: 'kw-md', previewable: true })}
                 <div>
                   <div class="qa-block-kicker">Your Daily Q&amp;A · ${esc(viewer.name)}</div>
                   <div class="qa-block-meta">
@@ -11429,8 +11492,8 @@
       return `
         <div class="vibe-person-card ${isSelfCard ? 'is-self' : 'is-partner'}">
           <div class="vibe-person-head">
-            <div class="row" style="gap:10px;min-width:0;">
-              ${renderSanctuaryAvatar(pair.pairKey, mem, { size: 'sm' })}
+            <div class="row" style="gap:12px;min-width:0;flex-wrap:nowrap;align-items:center;">
+              ${renderSanctuaryAvatar(pair.pairKey, mem, { size: 'kw-md', previewable: true })}
               <div style="min-width:0;">
                 <div class="row" style="gap:6px;flex-wrap:wrap;">
                   <strong style="font-size:0.96rem;">${esc(mem.name)}</strong>
@@ -15221,17 +15284,19 @@
                   const ciMember = getMemberById(ci.memberId);
                   return `
                   <div class="item-row">
-                    <div style="flex:1;">
-                      <div class="row" style="gap:6px;">
-                        ${renderSanctuaryAvatar(pair.pairKey, ciMember, { size: 'xs' })}
-                        <span class="item-title">${esc(getMemberName(ci.memberId))}</span>
-                        <span class="badge badge-neutral">${esc(ci.date)}</span>
-                        <span class="badge badge-indigo">Trust ${ci.trust}/10</span>
-                        <span class="badge badge-ochre">Happiness ${ci.happiness}/10</span>
-                        <span class="badge badge-rose">Love ${ci.love}/10</span>
-                        <span class="badge badge-plum">Intimacy ${ci.intimacy}/10</span>
+                    <div class="row" style="align-items:flex-start;gap:12px;flex:1;flex-wrap:nowrap;">
+                      ${renderSanctuaryAvatar(pair.pairKey, ciMember, { size: 'kw-sm', previewable: true })}
+                      <div style="flex:1;min-width:0;">
+                        <div class="row" style="gap:6px;">
+                          <span class="item-title">${esc(getMemberName(ci.memberId))}</span>
+                          <span class="badge badge-neutral">${esc(ci.date)}</span>
+                          <span class="badge badge-indigo">Trust ${ci.trust}/10</span>
+                          <span class="badge badge-ochre">Happiness ${ci.happiness}/10</span>
+                          <span class="badge badge-rose">Love ${ci.love}/10</span>
+                          <span class="badge badge-plum">Intimacy ${ci.intimacy}/10</span>
+                        </div>
+                        ${ci.note ? `<div class="partner-note-quote">“${esc(ci.note)}”</div>` : ''}
                       </div>
-                      ${ci.note ? `<div class="partner-note-quote">“${esc(ci.note)}”</div>` : ''}
                     </div>
                     <button type="button" class="icon-btn" title="Delete check-in" data-del-partner-checkin="${esc(pair.pairKey)}|${esc(ci.id)}">✕</button>
                   </div>
@@ -15459,8 +15524,8 @@
 
           <div class="token-wallet-bar">
             <div class="token-wallet-pill">
-              <div class="row" style="gap:10px;">
-                ${renderSanctuaryAvatar(pair.pairKey, mA, { size: 'sm' })}
+              <div class="row" style="gap:12px;flex-wrap:nowrap;">
+                ${renderSanctuaryAvatar(pair.pairKey, mA, { size: 'kw-md', previewable: true })}
                 <div>
                   <div style="font-weight:700;font-size:0.9rem;">${esc(mA.name)}’s Token Wallet</div>
                   <div style="font-size:0.76rem;color:var(--text-secondary);">${pm.tokensPendingA > 0 ? `${pm.tokensPendingA} redeemed awaiting fulfillment` : 'Ready to redeem anytime'}</div>
@@ -15469,8 +15534,8 @@
               <span class="badge badge-ochre tabular" style="font-size:0.84rem;">🎟️ ${pm.tokensAvailableA} left</span>
             </div>
             <div class="token-wallet-pill">
-              <div class="row" style="gap:10px;">
-                ${renderSanctuaryAvatar(pair.pairKey, mB, { size: 'sm' })}
+              <div class="row" style="gap:12px;flex-wrap:nowrap;">
+                ${renderSanctuaryAvatar(pair.pairKey, mB, { size: 'kw-md', previewable: true })}
                 <div>
                   <div style="font-weight:700;font-size:0.9rem;">${esc(mB.name)}’s Token Wallet</div>
                   <div style="font-size:0.76rem;color:var(--text-secondary);">${pm.tokensPendingB > 0 ? `${pm.tokensPendingB} redeemed awaiting fulfillment` : 'Ready to redeem anytime'}</div>
@@ -15500,15 +15565,16 @@
                   const authorMem = getMemberById(nt.authorId);
                   return `
                     <div class="item-row">
-                      <div style="flex:1;">
-                        <div class="row" style="gap:6px;">
-                          ${renderSanctuaryAvatar(pair.pairKey, authorMem, { size: 'xs' })}
-                          <span class="item-title">From ${esc(getMemberName(nt.authorId))} → ${esc(getMemberName(recipientId))}</span>
-                          <span class="badge ${nt.tag === 'Trust' ? 'badge-indigo' : nt.tag === 'Desire' ? 'badge-plum' : nt.tag === 'Gratitude' ? 'badge-ochre' : 'badge-rose'}">${esc(nt.tag)}</span>
-                          <span class="badge badge-neutral">${esc(nt.date)}</span>
-                          ${tk ? `<span class="badge badge-ochre">🎟️ Includes Action Token</span>` : ''}
-                        </div>
-                        <div class="partner-note-quote" style="margin-top:8px;">“${esc(nt.message)}”</div>
+                      <div class="row" style="align-items:flex-start;gap:12px;flex:1;flex-wrap:nowrap;">
+                        ${renderSanctuaryAvatar(pair.pairKey, authorMem, { size: 'kw-sm', previewable: true })}
+                        <div style="flex:1;min-width:0;">
+                          <div class="row" style="gap:6px;">
+                            <span class="item-title">From ${esc(getMemberName(nt.authorId))} → ${esc(getMemberName(recipientId))}</span>
+                            <span class="badge ${nt.tag === 'Trust' ? 'badge-indigo' : nt.tag === 'Desire' ? 'badge-plum' : nt.tag === 'Gratitude' ? 'badge-ochre' : 'badge-rose'}">${esc(nt.tag)}</span>
+                            <span class="badge badge-neutral">${esc(nt.date)}</span>
+                            ${tk ? `<span class="badge badge-ochre">🎟️ Includes Action Token</span>` : ''}
+                          </div>
+                          <div class="partner-note-quote" style="margin-top:8px;">“${esc(nt.message)}”</div>
 
                         ${tk ? `
                           <div class="action-token-ticket ${usesLeft === 0 ? 'depleted' : ''}">
@@ -15556,6 +15622,7 @@
                             ` : ''}
                           </div>
                         ` : ''}
+                        </div>
                       </div>
                       <button type="button" class="icon-btn" title="Delete note" data-del-partner-note="${esc(pair.pairKey)}|${esc(nt.id)}">✕</button>
                     </div>
@@ -15607,10 +15674,11 @@
       return `
         <div class="item-row" style="flex-direction:column;align-items:stretch;gap:10px;background:#fff;">
           <div class="row-between">
-            <div class="row" style="gap:10px;">
+            <div class="row" style="gap:12px;flex-wrap:nowrap;">
               ${renderSanctuaryAvatar(pair.pairKey, stats.member, {
-                size: 'sm',
-                editable: canEditSlot,
+                size: 'kw-md',
+                editable: canEditSlot && !getPermanentSanctuaryAvatar(stats.member),
+                previewable: true,
                 editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(stats.member.id)}"`,
                 editTitle: `Change ${stats.member.name}’s Knot & Weave avatar`,
               })}
@@ -15661,14 +15729,16 @@
             <div class="sanctuary-pair-lockup">
               <div class="sanctuary-avatars">
                 ${renderSanctuaryAvatar(pair.pairKey, mA, {
-                  size: 'lg',
-                  editable: canEditMember(mA.id),
+                  size: 'kw-hero',
+                  editable: canEditMember(mA.id) && !getPermanentSanctuaryAvatar(mA),
+                  previewable: true,
                   editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(mA.id)}"`,
                   editTitle: `Change ${mA.name}’s private Knot & Weave avatar`,
                 })}
                 ${renderSanctuaryAvatar(pair.pairKey, mB, {
-                  size: 'lg',
-                  editable: canEditMember(mB.id),
+                  size: 'kw-hero',
+                  editable: canEditMember(mB.id) && !getPermanentSanctuaryAvatar(mB),
+                  previewable: true,
                   editAttrs: `data-partner-avatars="${esc(pair.pairKey)}|${esc(mB.id)}"`,
                   editTitle: `Change ${mB.name}’s private Knot & Weave avatar`,
                 })}
@@ -16505,6 +16575,15 @@
     document.getElementById('modal-backdrop').addEventListener('click', (e) => {
       if (e.target.id === 'modal-backdrop' || e.target.closest('[data-close-modal]')) {
         closeModal();
+        return;
+      }
+      const avatarBtn = e.target.closest('[data-kw-avatar-preview]');
+      if (avatarBtn) {
+        openKwArtPreviewModal(
+          avatarBtn.dataset.kwAvatarPreview,
+          avatarBtn.dataset.kwAvatarTitle || 'Knot & Weave Avatar',
+          { photo: true }
+        );
       }
     });
     document.addEventListener('keydown', (e) => {
@@ -16555,6 +16634,14 @@
         const target = e.target.closest('button');
         if (!target) return;
 
+        if (target.dataset.kwAvatarPreview) {
+          openKwArtPreviewModal(
+            target.dataset.kwAvatarPreview,
+            target.dataset.kwAvatarTitle || 'Knot & Weave Avatar',
+            { photo: true }
+          );
+          return;
+        }
         if (target.dataset.partnerReplyAlert) {
           const [pairKey, alertId, myId] = target.dataset.partnerReplyAlert.split('|');
           acknowledgePartnerAlert(pairKey, alertId);
@@ -16613,12 +16700,16 @@
 
       if (target.dataset.kwArtPreview) {
         const art = KW_MODULE_ARTWORK[target.dataset.kwArtPreview];
-        if (art) {
-          openModal(
-            art.label,
-            `<div class="kw-art-modal-wrap"><img src="${esc(art.src)}" alt="${esc(art.label)}" class="kw-art-modal-img" /></div>`
-          );
-        }
+        if (art) openKwArtPreviewModal(art.src, art.label);
+        return;
+      }
+
+      if (target.dataset.kwAvatarPreview) {
+        openKwArtPreviewModal(
+          target.dataset.kwAvatarPreview,
+          target.dataset.kwAvatarTitle || 'Knot & Weave Avatar',
+          { photo: true }
+        );
         return;
       }
 
