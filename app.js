@@ -44,6 +44,11 @@
   ];
 
   const KW_MODULE_ARTWORK = {
+    hero: { src: 'assets/kw-main-1-hero.jpg', label: 'Knot & Weave Sanctuary Artwork' },
+    vibe: { src: 'assets/kw-main-2-vibe.jpg', label: 'Live Mood, Horniness & Alerts Artwork' },
+    qa: { src: 'assets/kw-main-3-qa.jpg', label: 'Daily Random Q&A Artwork' },
+    scale: { src: 'assets/kw-main-4-scale.jpg', label: 'Partner Initiation & Intimate Care Scale Artwork' },
+    partners: { src: 'assets/kw-main-5-partners.jpg', label: 'Trust, Happiness & Love Artwork' },
     moments: { src: 'assets/kw-module-1-moments.png', label: 'Intimate & Romantic Moments Artwork' },
     vault: { src: 'assets/kw-module-2-vault.png', label: 'Private Photos & Videos Vault Artwork' },
     notes: { src: 'assets/kw-module-3-notes.png', label: 'Love Notes & Action Tokens Artwork' },
@@ -52,11 +57,12 @@
     aria: { src: 'assets/kw-module-6-aria.png', label: 'Aria (Bonded) Artwork' },
   };
 
-  function renderKwModuleArt(key) {
+  function renderKwModuleArt(key, extraClass = '') {
     const art = KW_MODULE_ARTWORK[key];
     if (!art) return '';
+    const cls = ['kw-module-art', extraClass].filter(Boolean).join(' ');
     return `
-      <button type="button" class="kw-module-art" data-kw-art-preview="${esc(key)}" title="View full artwork" aria-label="View full ${esc(art.label)}">
+      <button type="button" class="${cls}" data-kw-art-preview="${esc(key)}" title="View full artwork" aria-label="View full ${esc(art.label)}">
         <img src="${esc(art.src)}" alt="${esc(art.label)}" class="kw-module-art-img" />
       </button>
     `;
@@ -11262,28 +11268,31 @@
 
     return `
       <section class="card sanctuary-qa-card" id="sanctuary-daily-qa">
-        <div class="qa-card-header">
-          <div style="min-width:0;">
-            <div class="row" style="gap:8px;flex-wrap:wrap;">
-              <h3 class="card-title" style="margin:0;">💬 Daily Random Q&amp;A</h3>
-              <span class="badge badge-rose">${esc(fmtPrettyDate(today))}</span>
-              <span class="badge badge-plum">
-                ${qa.questionBank.length > 0
-                  ? `📄 ${qa.questionBank.length} Uploaded/Custom${qa.includeBuiltIn ? ` + ${PARTNER_QA_DEFAULT_QUESTIONS.length} Built-in` : ''}`
-                  : `${PARTNER_QA_DEFAULT_QUESTIONS.length} Built-in Prompts`
-                }
-              </span>
+        <div class="qa-card-header kw-module-header">
+          <div class="kw-module-header-main">
+            <div style="min-width:0;">
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <h3 class="card-title" style="margin:0;">💬 Daily Random Q&amp;A</h3>
+                <span class="badge badge-rose">${esc(fmtPrettyDate(today))}</span>
+                <span class="badge badge-plum">
+                  ${qa.questionBank.length > 0
+                    ? `📄 ${qa.questionBank.length} Uploaded/Custom${qa.includeBuiltIn ? ` + ${PARTNER_QA_DEFAULT_QUESTIONS.length} Built-in` : ''}`
+                    : `${PARTNER_QA_DEFAULT_QUESTIONS.length} Built-in Prompts`
+                  }
+                </span>
+              </div>
+              <p class="card-subtitle" style="margin-top:4px;">
+                A fresh random question each day — <strong>${esc(partner.name)}’s question &amp; answer appear right above yours as soon as they submit.</strong>
+              </p>
             </div>
-            <p class="card-subtitle" style="margin-top:4px;">
-              A fresh random question each day — <strong>${esc(partner.name)}’s question &amp; answer appear right above yours as soon as they submit.</strong>
-            </p>
+            <div class="kw-module-header-actions">
+              <button type="button" class="btn btn-sm btn-rose" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A List</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-qa-reroll="${esc(pair.pairKey)}|${esc(viewer.id)}" ${bothAnswered ? 'disabled title="Both partners already answered today"' : 'title="Draw a different random question for today"'}>🎲 New Question</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-qa-open-bank="${esc(pair.pairKey)}">📚 Bank (${activePool.length})</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-qa-open-history="${esc(pair.pairKey)}">📖 History (${historyCount})</button>
+            </div>
           </div>
-          <div class="row" style="gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-rose" data-qa-open-upload="${esc(pair.pairKey)}">📄 Upload Q&amp;A List</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-qa-reroll="${esc(pair.pairKey)}|${esc(viewer.id)}" ${bothAnswered ? 'disabled title="Both partners already answered today"' : 'title="Draw a different random question for today"'}>🎲 New Question</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-qa-open-bank="${esc(pair.pairKey)}">📚 Bank (${activePool.length})</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-qa-open-history="${esc(pair.pairKey)}">📖 History (${historyCount})</button>
-          </div>
+          ${renderKwModuleArt('qa')}
         </div>
 
         ${isAdmin() ? `
@@ -11527,38 +11536,41 @@
 
     return `
       <section class="card partner-vibe-card" id="knot-weave-vibe-hub">
-        <div class="vibe-hub-header">
-          <div style="min-width:0;">
-            <div class="row" style="gap:8px;flex-wrap:wrap;">
-              <h3 class="card-title" style="margin:0;">🔥 Live Mood, Horniness &amp; Partner Alerts</h3>
-              <span class="badge badge-rose">Real-Time Sync</span>
+        <div class="vibe-hub-header kw-module-header">
+          <div class="kw-module-header-main">
+            <div style="min-width:0;">
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                <h3 class="card-title" style="margin:0;">🔥 Live Mood, Horniness &amp; Partner Alerts</h3>
+                <span class="badge badge-rose">Real-Time Sync</span>
+              </div>
+              <p class="card-subtitle" style="margin-top:3px;">
+                Share how you’re feeling right now and tap <strong>${viewerMeta.emoji} ${viewerMeta.label}</strong> to buzz ${esc(partnerFirst)}’s phone instantly.
+              </p>
             </div>
-            <p class="card-subtitle" style="margin-top:3px;">
-              Share how you’re feeling right now and tap <strong>${viewerMeta.emoji} ${viewerMeta.label}</strong> to buzz ${esc(partnerFirst)}’s phone instantly.
-            </p>
+            <div class="kw-module-header-actions">
+              ${!isAdmin() ? `
+                <button type="button" class="btn ${viewerMeta.styleClass}" data-partner-send-alert="${esc(pair.pairKey)}|${esc(viewer.id)}">
+                  ${viewerMeta.emoji} ${viewerMeta.label} ${esc(partnerFirst)}
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary" data-partner-alert-note="${esc(pair.pairKey)}|${esc(viewer.id)}" title="Send ${viewerMeta.label} with a custom note">
+                  💬 Note
+                </button>
+              ` : ''}
+              ${notifPerm !== 'granted' ? `
+                <button type="button" class="btn btn-sm btn-primary" data-partner-enable-notifs="${esc(pair.pairKey)}">
+                  🔔 Enable Phone Alerts
+                </button>
+              ` : `
+                <button type="button" class="btn btn-sm btn-secondary" data-partner-notif-settings="${esc(pair.pairKey)}">
+                  🔔 Alerts On · Settings
+                </button>
+              `}
+              ${notifPerm !== 'granted' ? `
+                <button type="button" class="icon-btn" title="Alert & Gender Settings" data-partner-notif-settings="${esc(pair.pairKey)}">⚙️</button>
+              ` : ''}
+            </div>
           </div>
-          <div class="row" style="gap:8px;flex-wrap:wrap;">
-            ${!isAdmin() ? `
-              <button type="button" class="btn ${viewerMeta.styleClass}" data-partner-send-alert="${esc(pair.pairKey)}|${esc(viewer.id)}">
-                ${viewerMeta.emoji} ${viewerMeta.label} ${esc(partnerFirst)}
-              </button>
-              <button type="button" class="btn btn-sm btn-secondary" data-partner-alert-note="${esc(pair.pairKey)}|${esc(viewer.id)}" title="Send ${viewerMeta.label} with a custom note">
-                💬 Note
-              </button>
-            ` : ''}
-            ${notifPerm !== 'granted' ? `
-              <button type="button" class="btn btn-sm btn-primary" data-partner-enable-notifs="${esc(pair.pairKey)}">
-                🔔 Enable Phone Alerts
-              </button>
-            ` : `
-              <button type="button" class="btn btn-sm btn-secondary" data-partner-notif-settings="${esc(pair.pairKey)}">
-                🔔 Alerts On · Settings
-              </button>
-            `}
-            ${notifPerm !== 'granted' ? `
-              <button type="button" class="icon-btn" title="Alert & Gender Settings" data-partner-notif-settings="${esc(pair.pairKey)}">⚙️</button>
-            ` : ''}
-          </div>
+          ${renderKwModuleArt('vibe')}
         </div>
 
         <div class="partner-vibe-grid">
@@ -15671,13 +15683,16 @@
                 </p>
               </div>
             </div>
-            ${isAdmin() && pairs.length > 1 ? `
-              <div>
-                <select id="partner-pair-select" class="select-input compact" style="background:#fff;color:var(--text-primary);min-width:220px;">
-                  ${pairs.map((p) => `<option value="${esc(p.pairKey)}" ${p.pairKey === pair.pairKey ? 'selected' : ''}>${esc(p.members[0].name)} &amp; ${esc(p.members[1].name)}</option>`).join('')}
-                </select>
-              </div>
-            ` : ''}
+            <div class="sanctuary-hero-aside">
+              ${isAdmin() && pairs.length > 1 ? `
+                <div>
+                  <select id="partner-pair-select" class="select-input compact" style="background:#fff;color:var(--text-primary);min-width:220px;">
+                    ${pairs.map((p) => `<option value="${esc(p.pairKey)}" ${p.pairKey === pair.pairKey ? 'selected' : ''}>${esc(p.members[0].name)} &amp; ${esc(p.members[1].name)}</option>`).join('')}
+                  </select>
+                </div>
+              ` : ''}
+              ${renderKwModuleArt('hero', 'is-hero')}
+            </div>
           </div>
           <div class="sanctuary-actions">
             ${heroMe && heroPartner && heroMeta ? `
@@ -15746,12 +15761,17 @@
         <!-- Intimate Balance Scale & Individual Partner Breakdown -->
         <div class="grid grid-2">
           <section class="card scale-card intimacy">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Partner Initiation &amp; Intimate Care Scale</h3>
-                <p class="card-subtitle">Measures mutual initiation, affectionate notes, and fulfilling each other’s wishes.</p>
+            <div class="kw-module-header is-compact">
+              <div class="kw-module-header-main">
+                <div>
+                  <h3 class="card-title">Partner Initiation &amp; Intimate Care Scale</h3>
+                  <p class="card-subtitle">Measures mutual initiation, affectionate notes, and fulfilling each other’s wishes.</p>
+                </div>
+                <div class="kw-module-header-actions">
+                  <span class="badge badge-rose">Private Balance</span>
+                </div>
               </div>
-              <span class="badge badge-rose">Private Balance</span>
+              ${renderKwModuleArt('scale', 'is-compact')}
             </div>
             <div class="scale-svg-wrap">
               ${renderBalanceScaleSvg({
@@ -15778,11 +15798,14 @@
           </section>
 
           <section class="card">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Each Partner’s Trust, Happiness &amp; Love</h3>
-                <p class="card-subtitle">How your intimate &amp; romantic life attributes to each partner’s wellbeing.</p>
+            <div class="kw-module-header is-compact">
+              <div class="kw-module-header-main">
+                <div>
+                  <h3 class="card-title">Each Partner’s Trust, Happiness &amp; Love</h3>
+                  <p class="card-subtitle">How your intimate &amp; romantic life attributes to each partner’s wellbeing.</p>
+                </div>
               </div>
+              ${renderKwModuleArt('partners', 'is-compact')}
             </div>
             <div class="stack" style="gap:12px;">
               ${renderPartnerMeters(pm.memberA)}
