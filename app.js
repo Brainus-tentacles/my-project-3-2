@@ -5627,28 +5627,28 @@
     return `
       <svg class="balance-scale-svg" viewBox="0 0 300 145" role="img" aria-label="${esc(leftLabel)} ${esc(leftDisplay)} vs ${esc(rightLabel)} ${esc(rightDisplay)}">
         <!-- Base & Pillar -->
-        <path d="M108 134 H192" stroke="#2f3e3d" stroke-width="5" stroke-linecap="round" />
-        <path d="M126 134 L150 120 L174 134 Z" fill="#2f3e3d" />
-        <line x1="150" y1="36" x2="150" y2="124" stroke="#2f3e3d" stroke-width="4.5" stroke-linecap="round" />
-        <circle cx="150" cy="34" r="5" fill="#c68b2c" />
+        <path d="M108 134 H192" stroke="#5c3d1e" stroke-width="5" stroke-linecap="round" />
+        <path d="M126 134 L150 120 L174 134 Z" fill="#5c3d1e" />
+        <line x1="150" y1="36" x2="150" y2="124" stroke="#5c3d1e" stroke-width="4.5" stroke-linecap="round" />
+        <circle cx="150" cy="34" r="5" fill="#c89434" />
 
         <!-- Tilting Beam & Hanging Pans -->
         <g class="scale-beam-group" style="transform: rotate(${angle.toFixed(2)}deg);">
-          <line x1="48" y1="52" x2="252" y2="52" stroke="#2f3e3d" stroke-width="4.5" stroke-linecap="round" />
-          <circle cx="150" cy="52" r="6" fill="#ffffff" stroke="#2f3e3d" stroke-width="3" />
+          <line x1="48" y1="52" x2="252" y2="52" stroke="#5c3d1e" stroke-width="4.5" stroke-linecap="round" />
+          <circle cx="150" cy="52" r="6" fill="#fbf5e8" stroke="#5c3d1e" stroke-width="3" />
 
           <!-- Left Pan (counter-rotated slightly for natural hang) -->
           <g transform="translate(56, 52) rotate(${(-angle * 0.85).toFixed(2)})">
-            <line x1="0" y1="0" x2="-22" y2="42" stroke="#85929e" stroke-width="1.6" />
-            <line x1="0" y1="0" x2="22" y2="42" stroke="#85929e" stroke-width="1.6" />
+            <line x1="0" y1="0" x2="-22" y2="42" stroke="#9e7b44" stroke-width="1.6" />
+            <line x1="0" y1="0" x2="22" y2="42" stroke="#9e7b44" stroke-width="1.6" />
             <path d="M-28 42 Q0 58 28 42 Z" fill="${leftColor}" />
             <circle cx="0" cy="0" r="3.2" fill="${leftColor}" />
           </g>
 
           <!-- Right Pan -->
           <g transform="translate(244, 52) rotate(${(-angle * 0.85).toFixed(2)})">
-            <line x1="0" y1="0" x2="-22" y2="42" stroke="#85929e" stroke-width="1.6" />
-            <line x1="0" y1="0" x2="22" y2="42" stroke="#85929e" stroke-width="1.6" />
+            <line x1="0" y1="0" x2="-22" y2="42" stroke="#9e7b44" stroke-width="1.6" />
+            <line x1="0" y1="0" x2="22" y2="42" stroke="#9e7b44" stroke-width="1.6" />
             <path d="M-28 42 Q0 58 28 42 Z" fill="${rightColor}" />
             <circle cx="0" cy="0" r="3.2" fill="${rightColor}" />
           </g>
