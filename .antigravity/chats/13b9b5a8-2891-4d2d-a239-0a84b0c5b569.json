@@ -1060,6 +1060,42 @@
       "created_at": "2026-12-16T23:59:25.523Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "30857b40-aa13-4c4d-84ac-c41c71e7c2aa",
+      "role": "user",
+      "content": "how do I sync each account again?",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-17T16:27:13.750Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "9f5144e5-9f38-4541-8bcd-b7d5abfad71e",
+      "role": "agent",
+      "content": "In HearthScale, all family accounts (profiles, PINs, chores, scales, budgets, and Knot & Weave) live inside one shared household state, so you sync accounts across devices by connecting each phone to the **same sync room** and having each person sign into **their own profile**.\n\n---\n\n### Option 1: Family Cloud Sync (Wi-Fi & Cellular — Recommended)\nImplemented in [app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L5115-L5356) and [renderNetworkView](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L17552-L17628).\n\n1. **Connect the first device (Admin / primary device):**\n   - Open **Cloud Sync & App** in the sidebar (or tap the sync status card at the bottom of the sidebar).\n   - Under **Family Cloud Sync (Wi-Fi & Cellular)**, enter:\n     - **Firebase Realtime Database URL** (e.g. `https://your-project-default-rtdb.firebaseio.com` — expand **60-Second Free Firebase Setup Guide** right below the form if you need to create one).\n     - **Private Household Room Code** (or click `🎲` to generate one).\n     - **Auth Token (Optional)** (leave blank if using Database rules).\n   - Click **Connect Family Cloud Sync**.\n\n2. **Connect every other family member's phone/device:**\n   - **Browser / PWA (1-Tap):** Copy the **Invite Link** (`#cloud=…`) from **Cloud Sync & App** and open it on the other device — it auto-connects on load.\n   - **Android APK (or already-installed app):**\n     1. Copy the **Family Sync Code** (`HS-SYNC:…`) from **Cloud Sync & App** on the connected device.\n     2. On the other phone's Sign-In screen, tap **☁️ Join Family Cloud Sync** at the bottom (or open **Cloud Sync & App** and use **Quick Join — Paste Family Sync Code** → **Join**).\n     3. Paste the `HS-SYNC:…` code (or invite link) and tap **☁️ Connect & Sync**.\n\n3. **Sign into each person's account on their phone:**\n   - Once synced, all profiles appear on the Sign-In screen. Each person taps their own profile card (or uses **Profiles & Access → ⇄ Switch Profile / Sign Out**) and enters/sets their personal PIN.\n   - Updates sync live automatically (with a **↻ Sync Now** button in **Cloud Sync & App** if you ever want to force a refresh).\n\n---\n\n### Option 2: Home Wi-Fi Only (Local LAN Server)\nImplemented in [server.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/server.js) and documented in [README.md](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/README.md#L13-L22).\n\n1. Run `npm start` on your host computer.\n2. Open the printed `http://<local-ip>:3000` URL (also listed under **Optional Home Wi-Fi LAN Server** in **Cloud Sync & App**) on each phone connected to the same Wi-Fi.\n3. Have each person pick and sign into their own profile.\n   - *Note:* If a device was previously connected to Cloud Sync, click **Disconnect** in **Cloud Sync & App** first so it uses LAN mode instead ([initSyncAndData](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L5358-L5395)).\n\n*(Admin can also manually move household data anytime under **Cloud Sync & App → Household Settings & Backup** using **⬇ Export Family JSON** and **⬆ Import Family JSON**.)*\n\n---\n\n### If you meant linking two partner accounts (Knot & Weave)\nImplemented in [renderPartnerLinkCard](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js#L13492-L13562).\n\n- Both profiles must be **Adult · Parent / Guardian**.\n- Each partner signs into their own profile, opens **Profiles & Access** (or their member profile), selects the other person under **💞 Partner Connection → Selected Partner**, and clicks **Save Partner** (or **💞 Confirm Partner**). Once mutual, **Knot & Weave** unlocks for both partners and Admin.",
+      "status": "completed",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "30857b40-aa13-4c4d-84ac-c41c71e7c2aa",
+      "created_at": "2026-12-17T16:27:53.376Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "298019eb-b7bb-4307-b734-9ab22c0fe22b",
+      "role": "user",
+      "content": "npx skills add firebase/agent-skills --agent=antigravity",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-17T16:33:42.800Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
