@@ -232,6 +232,7 @@
     bdDictatingKey: null,
     bdSpeechRec: null,
     partnerTab: 'moments',
+    partnerModule: null, // null = Dashboard Hub | 'vibe' | 'qa' | 'sexlife' | 'moments' | 'vault' | 'notes' | 'checkins' | 'wishes' | 'scale' | 'partners' | 'aria'
     partnerAriaExpanded: false,
     sexLifeSpinning: false,
     sexLifeWheelAngle: 0,
@@ -1156,6 +1157,7 @@
           try { window.focus(); } catch {}
           if (pairKey && canAccessPairKey(pairKey)) {
             appState.selectedPartnerPairKey = pairKey;
+            appState.partnerModule = 'vibe';
             switchView('partners');
           }
           n.close();
@@ -10351,6 +10353,7 @@
             token: tokenObj,
           });
           appState.partnerTab = 'notes';
+          appState.partnerModule = 'notes';
           persistState();
           closeModal();
           renderApp();
@@ -10563,6 +10566,7 @@
               });
             }
             appState.partnerTab = 'vault';
+            appState.partnerModule = 'vault';
             appState.partnerVaultFilter = collection;
             persistState();
             closeModal();
@@ -10680,6 +10684,7 @@
               });
             }
             appState.partnerTab = 'vault';
+            appState.partnerModule = 'vault';
             appState.partnerVaultFilter = 'photo-shoots';
             persistState();
             closeModal();
@@ -16516,21 +16521,255 @@
     const space = pm.space;
 
     const PARTNER_ARIA_URL = 'https://aria.bonded.me/';
+    const slGame = normalizeSexLifeSchema(space, pair.pairKey);
 
-    const tabs = [
-      { id: 'moments', label: `Intimate & Romantic Moments (${pm.logsCount})` },
-      { id: 'vault', label: `📸 Private Photos & Videos (${pm.mediaCount} items · ${pm.shootsCount} shoots)` },
-      { id: 'notes', label: `💌 Love Notes & Action Tokens (${pm.notesCount} · ${pm.tokensAvailableTotal}🎟️)` },
-      { id: 'checkins', label: `Trust, Happiness & Love Check-Ins (${pm.checkInsCount})` },
-      { id: 'wishes', label: `Wishes, Preferences & Boundaries (${pm.wishesOpen} open)` },
-      { id: 'sexlife', label: `🎲 SEX LIFE (${pm.sexLifeAchievementsCount})` },
-      { id: 'aria', label: '✨ Aria (Bonded)' },
+    // Live context strings for Dashboard Icon Launcher buttons
+    const viewerMem = !isAdmin() && currentMemberId()
+      ? (pair.members.find((m) => m.id === currentMemberId()) || mA)
+      : mA;
+    const otherMem = pair.members.find((m) => m.id !== viewerMem.id) || mB;
+    const otherVibe = getMemberLiveStatus(pair.pairKey, otherMem.id);
+    const otherFirst = otherMem.name.split(' ')[0];
+    let vibeStatusText = `${(space.alerts || []).length} alert${(space.alerts || []).length === 1 ? '' : 's'}`;
+    if (typeof otherVibe.horniness === 'number') {
+      const hInfo = getHorninessInfo(otherVibe.horniness);
+      vibeStatusText = `${otherFirst}: ${hInfo.emoji} ${otherVibe.horniness}/10 · ${(space.alerts || []).length} alerts`;
+    } else if (otherVibe.mood) {
+      vibeStatusText = `${otherFirst}: ${otherVibe.moodEmoji} ${otherVibe.mood}`;
+    }
+
+    const todayQa = ensureTodayQaEntry(pair.pairKey, mA, mB);
+    const qaHasViewer = Boolean(todayQa.answers?.[viewerMem.id]?.answer);
+    const qaHasOther = Boolean(todayQa.answers?.[otherMem.id]?.answer);
+    const qaStatusText = qaHasViewer && qaHasOther
+      ? '✓ Both answered today'
+      : qaHasOther
+        ? `✨ ${otherFirst} answered!`
+        : qaHasViewer
+          ? `Waiting on ${otherFirst}`
+          : 'Today’s prompt ready';
+
+    const dashboardModules = [
+      {
+        id: 'vibe',
+        artKey: 'vibe',
+        emoji: '🔥',
+        title: 'Live Mood & Alerts',
+        shortTitle: 'Mood & Alerts',
+        subtitle: 'Mood, horniness & Poke/Purr buzzes',
+        statusText: vibeStatusText,
+        badgeClass: 'badge-rose',
+      },
+      {
+        id: 'qa',
+        artKey: 'qa',
+        emoji: '💬',
+        title: 'Daily Random Q&A',
+        shortTitle: 'Daily Q&A',
+        subtitle: 'Fresh daily couple prompt & history',
+        statusText: qaStatusText,
+        badgeClass: qaHasOther ? 'badge-sage' : 'badge-plum',
+      },
+      {
+        id: 'sexlife',
+        artKey: null,
+        isSexLifeIcon: true,
+        emoji: '🎲',
+        title: 'SEX LIFE Game',
+        shortTitle: 'SEX LIFE',
+        subtitle: 'Kinky board game with avatar pieces',
+        statusText: `${pm.sexLifeAchievementsCount} unlocked · Rd ${slGame.round}`,
+        badgeClass: 'badge-ochre',
+      },
+      {
+        id: 'moments',
+        artKey: 'moments',
+        emoji: '💞',
+        title: 'Intimate Moments',
+        shortTitle: 'Moments',
+        subtitle: 'Romantic & sexual connection log',
+        statusText: `${pm.logsCount} logged`,
+        badgeClass: 'badge-rose',
+      },
+      {
+        id: 'vault',
+        artKey: 'vault',
+        emoji: '🔒',
+        title: 'Private Media Vault',
+        shortTitle: 'Vault',
+        subtitle: 'Private photos, videos & shoots',
+        statusText: `${pm.mediaCount} items · ${pm.shootsCount} shoots`,
+        badgeClass: 'badge-plum',
+      },
+      {
+        id: 'notes',
+        artKey: 'notes',
+        emoji: '💌',
+        title: 'Love Notes & Tokens',
+        shortTitle: 'Notes & Tokens',
+        subtitle: 'Affirmations & redeemable tokens',
+        statusText: `${pm.notesCount} notes · ${pm.tokensAvailableTotal}🎟️`,
+        badgeClass: 'badge-ochre',
+      },
+      {
+        id: 'checkins',
+        artKey: 'checkins',
+        emoji: '✨',
+        title: 'Pulse Check-Ins',
+        shortTitle: 'Check-Ins',
+        subtitle: 'Trust, happiness, love & intimacy',
+        statusText: `${pm.checkInsCount} check-in${pm.checkInsCount === 1 ? '' : 's'}`,
+        badgeClass: 'badge-indigo',
+      },
+      {
+        id: 'wishes',
+        artKey: 'wishes',
+        emoji: '🌙',
+        title: 'Wishes & Boundaries',
+        shortTitle: 'Wishes',
+        subtitle: 'Desires, ideas & comfort limits',
+        statusText: `${pm.wishesOpen} open · ${pm.wishesEnjoyed} enjoyed`,
+        badgeClass: 'badge-rose',
+      },
+      {
+        id: 'scale',
+        artKey: 'scale',
+        emoji: '⚖️',
+        title: 'Intimate Care Scale',
+        shortTitle: 'Care Scale',
+        subtitle: 'Mutual initiation & effort balance',
+        statusText: `${pm.aCarePoints} vs ${pm.bCarePoints} pts`,
+        badgeClass: 'badge-plum',
+      },
+      {
+        id: 'partners',
+        artKey: 'partners',
+        emoji: '💗',
+        title: 'Partner Bond Meters',
+        shortTitle: 'Bond Meters',
+        subtitle: 'Individual Trust, Happiness & Love',
+        statusText: `Bond ${pm.overall !== null ? `${pm.overall}%` : '—'}`,
+        badgeClass: 'badge-sage',
+      },
+      {
+        id: 'aria',
+        artKey: 'aria',
+        emoji: '✨',
+        title: 'Aria (Bonded)',
+        shortTitle: 'Aria',
+        subtitle: 'Embedded private AI companion',
+        statusText: 'AI Companion',
+        badgeClass: 'badge-indigo',
+      },
     ];
 
-    let tabHtml = '';
+    const validModuleIds = new Set(dashboardModules.map((m) => m.id));
+    const activeModuleId = appState.partnerModule && validModuleIds.has(appState.partnerModule)
+      ? appState.partnerModule
+      : null;
 
-    if (appState.partnerTab === 'moments') {
-      tabHtml = `
+    function renderModuleThumbHtml(mod) {
+      if (mod.isSexLifeIcon) {
+        const srcA = getMemberSanctuaryAvatar(pair.pairKey, mA.id);
+        const srcB = getMemberSanctuaryAvatar(pair.pairKey, mB.id);
+        if (isValidAvatarSrc(srcA) && isValidAvatarSrc(srcB)) {
+          return `
+            <div class="kw-launcher-sexlife-pair">
+              <img src="${esc(srcA)}" alt="${esc(mA.name)}" class="kw-launcher-pair-img" />
+              <span class="kw-launcher-vs-badge" aria-hidden="true">🎲</span>
+              <img src="${esc(srcB)}" alt="${esc(mB.name)}" class="kw-launcher-pair-img" />
+            </div>
+          `;
+        }
+        return `<div class="kw-launcher-fallback-emoji" aria-hidden="true">🎲</div>`;
+      }
+      const art = KW_MODULE_ARTWORK[mod.artKey];
+      if (!art) return `<div class="kw-launcher-fallback-emoji" aria-hidden="true">${mod.emoji}</div>`;
+      return `<img src="${esc(art.src)}" alt="${esc(mod.title)}" class="kw-launcher-icon-img" />`;
+    }
+
+    function renderQuickPillThumb(mod) {
+      if (mod.isSexLifeIcon) {
+        return `<span class="kw-quick-emoji" aria-hidden="true">🎲</span>`;
+      }
+      const art = KW_MODULE_ARTWORK[mod.artKey];
+      if (!art) return `<span class="kw-quick-emoji" aria-hidden="true">${mod.emoji}</span>`;
+      return `<img src="${esc(art.src)}" alt="" class="kw-quick-thumb" />`;
+    }
+
+    let activeModuleHtml = '';
+
+    if (activeModuleId === 'vibe') {
+      activeModuleHtml = renderPartnerVibeAndAlertCard(pair, mA, mB);
+    } else if (activeModuleId === 'qa') {
+      activeModuleHtml = renderDailyQaCard(pair, mA, mB);
+    } else if (activeModuleId === 'scale') {
+      activeModuleHtml = `
+        <section class="card scale-card intimacy">
+          <div class="kw-module-header">
+            <div class="kw-module-header-main">
+              <div>
+                <div class="row" style="gap:8px;flex-wrap:wrap;">
+                  <h3 class="card-title" style="margin:0;">⚖️ Partner Initiation &amp; Intimate Care Scale</h3>
+                  <span class="badge badge-rose">Private Balance</span>
+                </div>
+                <p class="card-subtitle" style="margin-top:4px;">Measures mutual initiation, affectionate notes, and fulfilling each other’s wishes.</p>
+              </div>
+              <div class="kw-module-header-actions">
+                <button type="button" class="btn btn-sm btn-rose" data-partner-moment="${esc(pair.pairKey)}">+ Log Moment</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-partner-wish="${esc(pair.pairKey)}">🌙 + Wish</button>
+              </div>
+            </div>
+            ${renderKwModuleArt('scale')}
+          </div>
+          <div class="scale-svg-wrap">
+            ${renderBalanceScaleSvg({
+              leftLabel: mA.name.split(' ')[0],
+              leftDisplay: `${pm.aCarePoints} pts`,
+              rightLabel: mB.name.split(' ')[0],
+              rightDisplay: `${pm.bCarePoints} pts`,
+              leftValue: pm.aCarePoints,
+              rightValue: pm.bCarePoints,
+              leftColor: mA.color || '#9c4a5b',
+              rightColor: mB.color || '#6d597a',
+            })}
+          </div>
+          <p style="margin:8px 0 0;font-size:0.86rem;color:var(--text-secondary);text-align:center;">
+            ${!pm.hasData
+              ? 'Log your first intimate moment, pulse check-in, or private note to start tracking your mutual balance.'
+              : Math.abs(pm.aCarePoints - pm.bCarePoints) <= 2
+                ? 'Beautifully balanced mutual initiation and romantic effort between both partners.'
+                : pm.aCarePoints > pm.bCarePoints
+                  ? `${esc(mA.name)} has been leading more lately — a great moment for ${esc(mB.name)} to surprise them!`
+                  : `${esc(mB.name)} has been leading more lately — a great moment for ${esc(mA.name)} to surprise them!`
+            }
+          </p>
+        </section>
+      `;
+    } else if (activeModuleId === 'partners') {
+      activeModuleHtml = `
+        <section class="card">
+          <div class="kw-module-header">
+            <div class="kw-module-header-main">
+              <div>
+                <h3 class="card-title">💗 Each Partner’s Trust, Happiness &amp; Love</h3>
+                <p class="card-subtitle">How your intimate &amp; romantic life attributes to each partner’s wellbeing.</p>
+              </div>
+              <div class="kw-module-header-actions">
+                <button type="button" class="btn btn-sm btn-rose" data-partner-checkin="${esc(pair.pairKey)}">✨ + Pulse Check-In</button>
+              </div>
+            </div>
+            ${renderKwModuleArt('partners')}
+          </div>
+          <div class="grid grid-2" style="gap:12px;">
+            ${renderPartnerMeters(pm.memberA)}
+            ${renderPartnerMeters(pm.memberB)}
+          </div>
+        </section>
+      `;
+    } else if (activeModuleId === 'moments') {
+      activeModuleHtml = `
         <section class="card kw-module-card kw-module-moments">
           <div class="kw-module-header">
             <div class="kw-module-header-main">
@@ -16575,8 +16814,8 @@
           }
         </section>
       `;
-    } else if (appState.partnerTab === 'checkins') {
-      tabHtml = `
+    } else if (activeModuleId === 'checkins') {
+      activeModuleHtml = `
         <section class="card kw-module-card kw-module-checkins">
           <div class="kw-module-header">
             <div class="kw-module-header-main">
@@ -16619,8 +16858,8 @@
           }
         </section>
       `;
-    } else if (appState.partnerTab === 'wishes') {
-      tabHtml = `
+    } else if (activeModuleId === 'wishes') {
+      activeModuleHtml = `
         <section class="card kw-module-card kw-module-wishes">
           <div class="kw-module-header">
             <div class="kw-module-header-main">
@@ -16663,7 +16902,7 @@
           }
         </section>
       `;
-    } else if (appState.partnerTab === 'vault') {
+    } else if (activeModuleId === 'vault') {
       const vf = appState.partnerVaultFilter || 'all';
       const forPartnerItems = space.media.filter((m) => m.collection === 'for-partner');
       const togetherVideos = space.media.filter((m) => m.collection === 'together-videos');
@@ -16715,7 +16954,7 @@
       const showTogetherVideos = vf === 'all' || vf === 'together-videos';
       const showShoots = vf === 'all' || vf === 'photo-shoots';
 
-      tabHtml = `
+      activeModuleHtml = `
         <div class="stack">
           <section class="card kw-module-card kw-module-vault">
             <div class="kw-module-header">
@@ -16810,7 +17049,7 @@
           </section>
         </div>
       `;
-    } else if (appState.partnerTab === 'notes') {
+    } else if (activeModuleId === 'notes') {
       const nf = appState.partnerNotesFilter || 'all';
       const filteredNotes = space.notes.filter((nt) => {
         if (nf === 'available-tokens') return Boolean(nt.token && (Number(nt.token.usesRemaining) || 0) > 0);
@@ -16819,7 +17058,7 @@
         return true;
       });
 
-      tabHtml = `
+      activeModuleHtml = `
         <section class="card kw-module-card kw-module-notes">
           <div class="kw-module-header">
             <div class="kw-module-header-main">
@@ -16945,11 +17184,11 @@
           }
         </section>
       `;
-    } else if (appState.partnerTab === 'sexlife') {
-      tabHtml = renderSexLifeTab(pair, mA, mB, pm);
-    } else if (appState.partnerTab === 'aria') {
+    } else if (activeModuleId === 'sexlife') {
+      activeModuleHtml = renderSexLifeTab(pair, mA, mB, pm);
+    } else if (activeModuleId === 'aria') {
       const expanded = Boolean(appState.partnerAriaExpanded);
-      tabHtml = `
+      activeModuleHtml = `
         <section class="card aria-embed-card kw-module-card kw-module-aria ${expanded ? 'is-expanded' : ''}" id="partner-aria-card">
           <div class="aria-embed-toolbar kw-module-header">
             <div class="kw-module-header-main">
@@ -17036,6 +17275,67 @@
     const heroPartner = heroMe ? pair.members.find((m) => m.id !== heroMe.id) : null;
     const heroMeta = heroMe ? getPartnerAlertMeta(heroMe) : null;
 
+    const activeModMeta = activeModuleId ? dashboardModules.find((m) => m.id === activeModuleId) : null;
+
+    if (activeModuleId && activeModMeta) {
+      return `
+        <div class="stack">
+          <nav class="card kw-module-nav-bar" aria-label="Knot &amp; Weave Module Navigation">
+            <div class="kw-module-nav-top">
+              <div class="row" style="gap:10px;flex-wrap:wrap;min-width:0;">
+                <button type="button" class="btn btn-sm btn-secondary kw-back-btn" data-kw-back-dashboard>
+                  ← Back to Dashboard
+                </button>
+                <div class="kw-nav-identity">
+                  <div class="kw-nav-mini-avatars">
+                    ${renderSanctuaryAvatar(pair.pairKey, mA, { size: 'kw-sm', previewable: false })}
+                    ${renderSanctuaryAvatar(pair.pairKey, mB, { size: 'kw-sm', previewable: false })}
+                  </div>
+                  <div style="min-width:0;">
+                    <div class="kw-nav-module-title">${activeModMeta.emoji} ${esc(activeModMeta.title)}</div>
+                    <div class="kw-nav-module-sub">${esc(mA.name)} &amp; ${esc(mB.name)} · Knot &amp; Weave</div>
+                  </div>
+                </div>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;">
+                ${isAdmin() && pairs.length > 1 ? `
+                  <select id="partner-pair-select" class="select-input compact" style="background:#fff;color:var(--text-primary);min-width:200px;">
+                    ${pairs.map((p) => `<option value="${esc(p.pairKey)}" ${p.pairKey === pair.pairKey ? 'selected' : ''}>${esc(p.members[0].name)} &amp; ${esc(p.members[1].name)}</option>`).join('')}
+                  </select>
+                ` : ''}
+                ${heroMe && heroPartner && heroMeta ? `
+                  <button type="button" class="btn btn-sm ${heroMeta.styleClass}" data-partner-send-alert="${esc(pair.pairKey)}|${esc(heroMe.id)}">
+                    ${heroMeta.emoji} ${heroMeta.label} ${esc(heroPartner.name.split(' ')[0])}
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <div class="kw-module-quickbar" role="tablist" aria-label="Switch Knot &amp; Weave Module">
+              ${dashboardModules.map((mod) => `
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="${mod.id === activeModuleId ? 'true' : 'false'}"
+                  class="kw-quick-pill ${mod.id === activeModuleId ? 'active' : ''}"
+                  data-kw-open-module="${esc(mod.id)}"
+                  title="Open ${esc(mod.title)}"
+                >
+                  ${renderQuickPillThumb(mod)}
+                  <span>${esc(mod.shortTitle)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </nav>
+
+          ${activeModuleHtml}
+
+          <!-- Personal & Family Advice Resource -->
+          ${renderAdviceResourceCard({ sanctuary: true })}
+        </div>
+      `;
+    }
+
     return `
       <div class="stack">
         <!-- Knot & Weave Private Header -->
@@ -17064,7 +17364,7 @@
                   <span class="badge" style="background:rgba(242,208,139,0.2);color:#f2d08b;">🔒 Knot &amp; Weave · Partners &amp; Admin Only</span>
                 </div>
                 <p class="sanctuary-subtitle">
-                  Private Knot &amp; Weave space for nurturing healthy sexual &amp; romantic intimacy — with live Mood &amp; Horniness sharing, Poke/Purr phone alerts, and separate private Avatars.
+                  Private Knot &amp; Weave dashboard — tap any module icon below to jump straight into Live Mood &amp; Alerts, Daily Q&amp;A, SEX LIFE, Vault, Notes, Check-Ins, Wishes, Scales, or Aria.
                 </p>
               </div>
             </div>
@@ -17098,12 +17398,6 @@
             <button type="button" class="btn btn-sanctuary-ghost" data-partner-note="${esc(pair.pairKey)}">💌 + Love Note</button>
           </div>
         </section>
-
-        <!-- Live Mood, Horniness & Poke/Purr Partner Alerts -->
-        ${renderPartnerVibeAndAlertCard(pair, mA, mB)}
-
-        <!-- Daily Random Q&A (Mainpage Centerpiece) -->
-        ${renderDailyQaCard(pair, mA, mB)}
 
         <!-- 4 Core Pillar KPI Cards -->
         <div class="grid grid-4">
@@ -17144,68 +17438,39 @@
           </div>
         </div>
 
-        <!-- Intimate Balance Scale & Individual Partner Breakdown -->
-        <div class="grid grid-2">
-          <section class="card scale-card intimacy">
-            <div class="kw-module-header is-compact">
-              <div class="kw-module-header-main">
-                <div>
-                  <h3 class="card-title">Partner Initiation &amp; Intimate Care Scale</h3>
-                  <p class="card-subtitle">Measures mutual initiation, affectionate notes, and fulfilling each other’s wishes.</p>
-                </div>
-                <div class="kw-module-header-actions">
-                  <span class="badge badge-rose">Private Balance</span>
-                </div>
-              </div>
-              ${renderKwModuleArt('scale', 'is-compact')}
+        <!-- Interactive Dashboard Module Icon Launcher Grid -->
+        <section class="card kw-hub-launcher-card" aria-label="Knot &amp; Weave Module Buttons">
+          <div class="card-header" style="margin-bottom:14px;">
+            <div>
+              <h3 class="card-title">Knot &amp; Weave Modules</h3>
+              <p class="card-subtitle">Tap any artwork icon button below to open that section or module of Knot &amp; Weave.</p>
             </div>
-            <div class="scale-svg-wrap">
-              ${renderBalanceScaleSvg({
-                leftLabel: mA.name.split(' ')[0],
-                leftDisplay: `${pm.aCarePoints} pts`,
-                rightLabel: mB.name.split(' ')[0],
-                rightDisplay: `${pm.bCarePoints} pts`,
-                leftValue: pm.aCarePoints,
-                rightValue: pm.bCarePoints,
-                leftColor: mA.color || '#9c4a5b',
-                rightColor: mB.color || '#6d597a',
-              })}
-            </div>
-            <p style="margin:6px 0 0;font-size:0.82rem;color:var(--text-secondary);text-align:center;">
-              ${!pm.hasData
-                ? 'Log your first intimate moment, pulse check-in, or private note to start tracking your mutual balance.'
-                : Math.abs(pm.aCarePoints - pm.bCarePoints) <= 2
-                  ? 'Beautifully balanced mutual initiation and romantic effort between both partners.'
-                  : pm.aCarePoints > pm.bCarePoints
-                    ? `${esc(mA.name)} has been leading more lately — a great moment for ${esc(mB.name)} to surprise them!`
-                    : `${esc(mB.name)} has been leading more lately — a great moment for ${esc(mA.name)} to surprise them!`
-              }
-            </p>
-          </section>
+            <span class="badge badge-rose">${dashboardModules.length} Modules</span>
+          </div>
 
-          <section class="card">
-            <div class="kw-module-header is-compact">
-              <div class="kw-module-header-main">
-                <div>
-                  <h3 class="card-title">Each Partner’s Trust, Happiness &amp; Love</h3>
-                  <p class="card-subtitle">How your intimate &amp; romantic life attributes to each partner’s wellbeing.</p>
+          <div class="kw-module-launcher-grid">
+            ${dashboardModules.map((mod) => `
+              <button
+                type="button"
+                class="kw-module-launcher-btn ${mod.isSexLifeIcon ? 'is-sexlife' : ''}"
+                data-kw-open-module="${esc(mod.id)}"
+                aria-label="Open ${esc(mod.title)}"
+              >
+                <div class="kw-launcher-icon-frame">
+                  ${renderModuleThumbHtml(mod)}
                 </div>
-              </div>
-              ${renderKwModuleArt('partners', 'is-compact')}
-            </div>
-            <div class="stack" style="gap:12px;">
-              ${renderPartnerMeters(pm.memberA)}
-              ${renderPartnerMeters(pm.memberB)}
-            </div>
-          </section>
-        </div>
-
-        <!-- Sub-Tabs -->
-        <div class="tabs" style="margin-bottom:0;">
-          ${tabs.map((t) => `<button type="button" class="tab-btn ${appState.partnerTab === t.id ? 'active' : ''}" data-partner-tab="${t.id}">${esc(t.label)}</button>`).join('')}
-        </div>
-
-        ${tabHtml}
+                <div class="kw-launcher-meta">
+                  <div class="kw-launcher-title-row">
+                    <span class="kw-launcher-title">${mod.emoji} ${esc(mod.title)}</span>
+                    <span class="kw-launcher-arrow" aria-hidden="true">→</span>
+                  </div>
+                  <p class="kw-launcher-desc">${esc(mod.subtitle)}</p>
+                  <span class="badge ${mod.badgeClass} kw-launcher-status">${esc(mod.statusText)}</span>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        </section>
 
         <!-- Personal & Family Advice Resource -->
         ${renderAdviceResourceCard({ sanctuary: true })}
@@ -17706,7 +17971,13 @@
   function bindGlobalEvents() {
     // Sidebar nav
     document.querySelectorAll('.nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => switchView(btn.dataset.view));
+      btn.addEventListener('click', () => {
+        if (btn.dataset.view === 'partners' && appState.currentView === 'partners' && appState.partnerModule !== null) {
+          appState.partnerModule = null;
+          appState.partnerAriaExpanded = false;
+        }
+        switchView(btn.dataset.view);
+      });
     });
 
     // Mobile drawer
@@ -17970,6 +18241,7 @@
           if (pairKey && canAccessPairKey(pairKey)) {
             appState.selectedPartnerPairKey = pairKey;
           }
+          appState.partnerModule = 'vibe';
           switchView('partners');
           return;
         }
@@ -18008,17 +18280,39 @@
         return renderApp();
       }
 
+      if (target.dataset.kwOpenModule) {
+        const modId = target.dataset.kwOpenModule;
+        appState.partnerModule = modId;
+        if (['moments', 'vault', 'notes', 'checkins', 'wishes', 'sexlife', 'aria'].includes(modId)) {
+          appState.partnerTab = modId;
+        }
+        if (modId !== 'aria') appState.partnerAriaExpanded = false;
+        renderApp();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      if (target.hasAttribute('data-kw-back-dashboard')) {
+        appState.partnerModule = null;
+        appState.partnerAriaExpanded = false;
+        renderApp();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
       if (target.dataset.partnerTab) {
         appState.partnerTab = target.dataset.partnerTab;
+        appState.partnerModule = target.dataset.partnerTab;
         if (appState.partnerTab !== 'aria') appState.partnerAriaExpanded = false;
         return renderApp();
       }
 
       if (target.hasAttribute('data-goto-sexlife')) {
         appState.partnerTab = 'sexlife';
+        appState.partnerModule = 'sexlife';
         appState.partnerAriaExpanded = false;
         renderApp();
-        document.getElementById('knot-weave-sexlife')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
@@ -18212,6 +18506,7 @@
         if (pairKey && canAccessPairKey(pairKey)) {
           appState.selectedPartnerPairKey = pairKey;
         }
+        appState.partnerModule = 'vibe';
         switchView('partners');
         return;
       }
@@ -19692,6 +19987,7 @@
         if (pairKey && canAccessPairKey(pairKey)) {
           appState.selectedPartnerPairKey = pairKey;
         }
+        appState.partnerModule = 'vibe';
         switchView('partners');
       } else {
         appState.pendingOpenPartnersView = true;

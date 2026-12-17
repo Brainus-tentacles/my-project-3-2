@@ -3109,6 +3109,335 @@ table.data-table tbody tr:hover {
   border-radius: var(--radius-sm);
 }
 
+/* Knot & Weave Dashboard Icon-Button Launcher Grid & Module Nav */
+.kw-hub-launcher-card {
+  border-color: #dfbfca;
+  background: linear-gradient(180deg, #fffdfd 0%, #fcf5f8 100%);
+}
+
+.kw-module-launcher-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 14px;
+}
+
+.kw-module-launcher-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid rgba(156, 74, 91, 0.24);
+  background: linear-gradient(155deg, #ffffff 0%, #faf0f4 100%);
+  box-shadow: 0 3px 12px rgba(84, 34, 50, 0.07);
+  cursor: pointer;
+  color: var(--text-primary);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.kw-module-launcher-btn:hover {
+  transform: translateY(-3px);
+  border-color: var(--rose);
+  box-shadow: 0 10px 24px rgba(120, 42, 66, 0.15), 0 0 0 1px rgba(222, 179, 92, 0.38);
+}
+
+.kw-module-launcher-btn:active {
+  transform: scale(0.985);
+}
+
+.kw-module-launcher-btn:focus-visible {
+  outline: 2px solid var(--rose);
+  outline-offset: 2px;
+}
+
+.kw-launcher-icon-frame {
+  width: 100%;
+  height: 150px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(184, 134, 45, 0.26);
+  background: linear-gradient(145deg, #fffbfd 0%, #f7eaf0 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.kw-launcher-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  mix-blend-mode: multiply;
+  filter: contrast(1.06);
+  transition: transform 0.18s ease;
+}
+
+.kw-module-launcher-btn:hover .kw-launcher-icon-img {
+  transform: scale(1.04);
+}
+
+.kw-module-launcher-btn.is-sexlife .kw-launcher-icon-frame {
+  background: linear-gradient(145deg, #321927 0%, #20101a 100%);
+  border-color: rgba(242, 208, 139, 0.65);
+}
+
+.kw-launcher-sexlife-pair {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+}
+
+.kw-launcher-pair-img {
+  height: 100%;
+  max-height: 128px;
+  width: auto;
+  max-width: 44%;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1.5px solid rgba(242, 208, 139, 0.78);
+  background: #1a0f17;
+  display: block;
+  transition: transform 0.18s ease;
+}
+
+.kw-module-launcher-btn:hover .kw-launcher-pair-img {
+  transform: scale(1.04);
+}
+
+.kw-launcher-vs-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff7e6 0%, #e7c076 100%);
+  border: 1.5px solid #361927;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.92rem;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  z-index: 2;
+}
+
+.kw-launcher-fallback-emoji {
+  font-size: 2.6rem;
+}
+
+.kw-launcher-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.kw-launcher-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kw-launcher-title {
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #3f1c2b;
+  line-height: 1.25;
+}
+
+.kw-launcher-arrow {
+  font-weight: 800;
+  color: var(--rose);
+  font-size: 0.95rem;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.kw-module-launcher-btn:hover .kw-launcher-arrow {
+  transform: translateX(3px);
+}
+
+.kw-launcher-desc {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.kw-launcher-status {
+  align-self: flex-start;
+  margin-top: auto;
+  font-size: 0.72rem;
+}
+
+/* Opened Module Navigation Bar & Quick-Switch Icon Strip */
+.kw-module-nav-bar {
+  padding: 14px 16px;
+  border-color: rgba(222, 179, 92, 0.45);
+  background: linear-gradient(135deg, #432234 0%, #5e2a3f 100%);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kw-module-nav-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kw-back-btn {
+  background: rgba(255, 255, 255, 0.94);
+  color: #3d1c2b;
+  border-color: rgba(242, 208, 139, 0.75);
+  font-weight: 700;
+}
+
+.kw-back-btn:hover {
+  background: #ffffff;
+  color: #24101a;
+}
+
+.kw-nav-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kw-nav-mini-avatars {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kw-nav-mini-avatars .avatar-kw-sm.has-photo {
+  height: 46px;
+  border-radius: 7px;
+}
+
+.kw-nav-module-title {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #ffe7b8;
+  line-height: 1.2;
+}
+
+.kw-nav-module-sub {
+  font-size: 0.76rem;
+  color: #ebd5de;
+}
+
+.kw-module-quickbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.kw-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fbf3f6;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.kw-quick-pill:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(242, 208, 139, 0.7);
+}
+
+.kw-quick-pill.active {
+  background: #ffffff;
+  color: #4b2033;
+  border-color: #f2d08b;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+}
+
+.kw-quick-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: contain;
+  background: #fff9fb;
+  padding: 2px;
+  mix-blend-mode: normal;
+  display: block;
+}
+
+.kw-quick-emoji {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+}
+
+.kw-quick-pill.active .kw-quick-emoji {
+  background: #fceef3;
+}
+
+@media (max-width: 640px) {
+  .kw-module-launcher-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kw-module-launcher-btn {
+    padding: 9px;
+    gap: 8px;
+  }
+
+  .kw-launcher-icon-frame {
+    height: 112px;
+    padding: 6px;
+  }
+
+  .kw-launcher-title {
+    font-size: 0.84rem;
+  }
+
+  .kw-launcher-desc {
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 370px) {
+  .kw-module-launcher-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1120px) {
   .sanctuary-pair-lockup {
     flex-direction: column;
