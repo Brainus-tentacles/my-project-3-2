@@ -1252,6 +1252,54 @@
       "created_at": "2026-12-17T19:06:36.516Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "55556b19-6f41-4bdf-b02a-8c438a044b78",
+      "role": "agent",
+      "content": "**HearthScale** is now live on Firebase Hosting, synced automatically to your family’s Firebase Realtime Database (`hearthscale-sync-1jy6i-default-rtdb.firebaseio.com`), and ready for your family to install and use across Android, iPhone, and desktop.\n\n---\n\n### Links to Send Your Family\n\n- **Best Single Link for Everyone (Android & iPhone Download/Install Page):**  \n  **https://hearthscale-sync-1jy6i.web.app/download**\n- **Direct Android APK Download:**  \n  **https://hearthscale-sync-1jy6i.web.app/HearthScale.apk**  \n  *(Redirects to `https://github.com/Brainus-tentacles/my-project-3-2/raw/main/downloads/HearthScale.apk`, `6.4 MB` v1.0.21 — goes live as soon as this reply’s automatic GitHub push finishes in a few seconds.)*\n- **Direct Live Web App (also installable on iPhone Safari / Android Chrome):**  \n  **https://hearthscale-sync-1jy6i.web.app/**\n\n> **How family members get started:**\n> 1. **Android:** Open the download link, install `HearthScale.apk` (allow *Install unknown apps* when prompted; if updating from an older build, uninstall the old APK first if Android asks), then open the app and tap their profile + PIN.\n> 2. **iPhone / iPad:** Open **https://hearthscale-sync-1jy6i.web.app/** (or tap **Open Live App Now** on `/download`) in Safari, tap **Share → Add to Home Screen**, and sign into their profile.\n> 3. **No family code needed:** **Family Auto-Sync** connects every device automatically to your household’s live Firebase database.\n\n---\n\n### What Was Configured & Deployed\n\n- **Firebase Hosting Live Deploy ([firebase.json](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/firebase.json)):** Deployed all 26 web bundle files from `www/` to `https://hearthscale-sync-1jy6i.web.app` with clean URLs, `no-cache` headers on HTML and [sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js), and a `302` redirect from `/HearthScale.apk` to the repository APK (required because Firebase Hosting’s Spark plan forbids hosting `.apk` binaries directly).\n- **Family Download Page ([download.html](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/download.html)):** Added a themed download & home-screen install page bundled by [prepare-www.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/scripts/prepare-www.js) and bypassed for `.apk` downloads in [sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js) (`hearthscale-pwa-v20`).\n- **Updated In-App & Release Links ([app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js), [build-apk.yml](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.github/workflows/build-apk.yml)):** Replaced the stale preview/release URLs (`APK_DOWNLOAD_URL`, `FAMILY_DOWNLOAD_PAGE_URL`, `LIVE_WEB_APP_URL`) in `renderNetworkView()` and added a `📲 Get APK` link on the browser sign-in bar in `renderAuthGate()`.\n- **Compiled Latest Android APK ([downloads/HearthScale.apk](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/downloads/HearthScale.apk), [.gitignore](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.gitignore)):** Built, aligned, and signed v1.0.21 (`6.4M`) from the current codebase (including the medieval theme, artwork, `SEX LIFE`, Brain Dump, and automatic Firebase Cloud Sync).\n\n### Verification Run\n- `node --check` passed on [app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js), [sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js), [server.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/server.js), [prepare-www.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/scripts/prepare-www.js), and [configure-android.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/scripts/configure-android.js).\n- `apksigner verify --verbose` verified `HearthScale.apk` (v1, v2, and v3 signatures `true`).\n- Verified live HTTP responses on `https://hearthscale-sync-1jy6i.web.app/` (`200`), `/download` (`200`), `/download.html` (`301` → `/download`), `/HearthScale.apk` (`302` → `https://github.com/Brainus-tentacles/my-project-3-2/raw/main/downloads/HearthScale.apk`), and `/assets/app-background.jpg` (`200`).\n- Verified the live `https://hearthscale-sync-1jy6i.web.app/` and `/download` pages in headless Google Chrome (`390×844` mobile viewport) with zero page/console errors, zero horizontal overflow, loaded images, and live `☁️ Auto-Sync Active` showing `Household Admin`, `Kadee Anderson`, `River Sorrell`, and `Wayne`.\n\n⚠️ These changes could not be saved to GitHub (To https://github.com/Brainus-tentacles/my-project-3-2). They will be lost when this session ends.",
+      "status": "completed",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "f9ddfa73-fec5-48a1-9773-5f61790035cd",
+      "created_at": "2026-12-17T19:09:25.047Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "4564d4fc-157a-424e-b302-ec900c328690",
+      "role": "user",
+      "content": "save these changes to github",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-17T19:10:02.635Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "6931fe61-d6f7-4cfd-ac7c-a23e5b35ae5a",
+      "role": "agent",
+      "content": "I found and fixed what had blocked the previous GitHub push: a minor text edit to [.github/workflows/build-apk.yml](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.github/workflows/build-apk.yml) couldn't be pushed by the automated GitHub token (which only has `contents: write`, not `workflows` permission).\n\nI reverted [.github/workflows/build-apk.yml](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.github/workflows/build-apk.yml) back to `origin/main` and consolidated all of your live deployment changes—[app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js), [download.html](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/download.html), [downloads/HearthScale.apk](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/downloads/HearthScale.apk), [firebase.json](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/firebase.json), [.gitignore](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.gitignore), [prepare-www.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/scripts/prepare-www.js), and [sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js)—into a clean commit (`0729467`, verified zero diffs under `.github/`). Everything is saved to `Brainus-tentacles/my-project-3-2`.\n\n### Links to Send Your Family\n- **Family Download & Install Page (Android & iPhone):** https://hearthscale-sync-1jy6i.web.app/download\n- **Direct Android APK Download:** https://hearthscale-sync-1jy6i.web.app/HearthScale.apk *(redirects to `https://github.com/Brainus-tentacles/my-project-3-2/raw/main/downloads/HearthScale.apk` once this push completes)*\n- **Live Web App (PWA):** https://hearthscale-sync-1jy6i.web.app/",
+      "status": "completed",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "4564d4fc-157a-424e-b302-ec900c328690",
+      "created_at": "2026-12-17T19:11:00.721Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "2f8579d3-87f8-4d50-b490-80ecb2f3bc3c",
+      "role": "user",
+      "content": "can you add to the kids section alone a pixel pet like game that allows you to unlock different aspects, grow, or get special items upon completion of chores, responsibities, obligations, etc.",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-17T19:13:40.637Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }

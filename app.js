@@ -263,6 +263,12 @@
     budgetExpenseSearch: '',
     budgetSelectedKidId: null,
     budgetKidPurchaseFilter: 'all', // 'all' | 'need' | 'want'
+    kidsSectionTab: 'budget', // 'budget' | 'pet' (inside Kids section)
+    kidPetSubtab: 'quests', // 'quests' | 'bag' | 'aspects' | 'shop'
+    kidPetSound: false,
+    kidPetAnimState: null, // { type, trickId, until, text }
+    kidPetAnimRaf: null,
+    kidPetParticles: [],
     networkMode: 'local', // 'local' | 'lan' | 'cloud'
     networkInfo: null,
     cloudConfig: null, // { dbUrl, roomKey, authToken }
@@ -3312,6 +3318,1126 @@
   }
 
   /* =========================
+     Kids-Only Pixel Pet Adventure
+     ========================= */
+
+  const KID_PET_LEVEL_XP = [0, 40, 100, 180, 280, 400, 550, 730, 950, 1200];
+
+  const KID_PET_STAGES = [
+    { id: 'egg', minLevel: 1, label: 'Mystic Egg', emoji: '🥚', desc: 'Complete 2 chores, responsibilities, or obligations to hatch!' },
+    { id: 'hatchling', minLevel: 2, label: 'Hatchling', emoji: '🐣', desc: 'Freshly hatched and eager to explore!' },
+    { id: 'sprout', minLevel: 4, label: 'Sprout', emoji: '🌱', desc: 'Growing stronger with every finished duty!' },
+    { id: 'guardian', minLevel: 6, label: 'Guardian', emoji: '🛡️', desc: 'Trusted companion radiating steady sparkle!' },
+    { id: 'legend', minLevel: 8, label: 'Mythic Legend', emoji: '👑', desc: 'Fully evolved starlight champion!' },
+  ];
+
+  const KID_PET_SPECIES = [
+    { id: 'fox', name: 'Ember Fox', icon: '🦊', starter: true, cost: 0, unlockText: 'Starter companion' },
+    { id: 'cat', name: 'Starry Cat', icon: '🐱', starter: true, cost: 0, unlockText: 'Starter companion' },
+    { id: 'dino', name: 'Sprout Dino', icon: '🦕', starter: true, cost: 0, unlockText: 'Starter companion' },
+    { id: 'owl', name: 'Moonlight Owl', icon: '🦉', starter: false, cost: 80, unlockText: 'Complete 3 Responsibilities or reach Lv. 3' },
+    { id: 'dragon', name: 'Crystal Dragon', icon: '🐉', starter: false, cost: 120, unlockText: 'Complete 5 Chores or reach Lv. 5' },
+    { id: 'unicorn', name: 'Celestial Unicorn', icon: '🦄', starter: false, cost: 160, unlockText: 'Complete 3 Obligations & 2 Goals or reach Lv. 8' },
+  ];
+
+  const KID_PET_PALETTES = [
+    { id: 'classic', name: 'Warm Ember', swatch: ['#e07a3f', '#6b2d18', '#fbe5c0'], starter: true, cost: 0, unlockText: 'Starter coat' },
+    { id: 'moss', name: 'Druid Moss', swatch: ['#4c956c', '#1e4430', '#d8f3dc'], starter: false, cost: 35, unlockText: 'Complete 2 Chores' },
+    { id: 'sakura', name: 'Blossom Berry', swatch: ['#ec7d9b', '#6d2140', '#ffe3ec'], starter: false, cost: 35, unlockText: 'Complete 2 Responsibilities' },
+    { id: 'midnight', name: 'Starlight Indigo', swatch: ['#5c6bc0', '#1d2457', '#dbe4ff'], starter: false, cost: 40, unlockText: 'Complete 2 Obligations' },
+    { id: 'frost', name: 'Crystal Frost', swatch: ['#4ea8de', '#184e77', '#e0fbfc'], starter: false, cost: 45, unlockText: 'Complete 1 Goal or Care Act' },
+    { id: 'royal', name: 'Royal Gold', swatch: ['#eab308', '#78350f', '#fef9c3'], starter: false, cost: 75, unlockText: 'Reach Level 6' },
+  ];
+
+  const KID_PET_HABITATS = [
+    { id: 'meadow', name: 'Sunny Meadow', icon: '🌼', starter: true, cost: 0, unlockText: 'Starter habitat' },
+    { id: 'cottage', name: 'Cozy Cottage', icon: '🏡', starter: false, cost: 45, unlockText: 'Complete 3 Chores' },
+    { id: 'forest', name: 'Enchanted Woods', icon: '🌲', starter: false, cost: 50, unlockText: 'Complete 3 Responsibilities' },
+    { id: 'camp', name: 'Starlight Camp', icon: '⛺', starter: false, cost: 55, unlockText: 'Complete 3 Obligations' },
+    { id: 'cavern', name: 'Crystal Cavern', icon: '💎', starter: false, cost: 65, unlockText: 'Complete 8 total tasks' },
+    { id: 'castle', name: 'Sky Castle', icon: '🏰', starter: false, cost: 95, unlockText: 'Reach Level 7' },
+  ];
+
+  const KID_PET_TRICKS = [
+    { id: 'boop', name: 'Heart Boop', icon: '💖', starter: true, unlockText: 'Unlocked at start' },
+    { id: 'bounce', name: 'Happy Hop', icon: '🐾', starter: false, unlockText: 'Hatch your pet (Lv. 2)' },
+    { id: 'sparkle', name: 'Sparkle Spin', icon: '✨', starter: false, cost: 0, unlockText: 'Complete 3 Chores' },
+    { id: 'sniff', name: 'Treasure Sniff', icon: '🔍', starter: false, unlockText: 'Complete 3 Responsibilities' },
+    { id: 'nap', name: 'Cozy Nap', icon: '💤', starter: false, unlockText: 'Complete 2 Obligations' },
+    { id: 'rainbow', name: 'Star Shower', icon: '🌠', starter: false, unlockText: 'Reach Level 5' },
+  ];
+
+  const KID_PET_ACCESSORIES = [
+    { id: 'bow', name: 'Leaf Ribbon Bow', icon: '🎀', rarity: 'Common', cost: 25, desc: 'A cheerful pixel bow perched above the ear.' },
+    { id: 'scarf', name: 'Cozy Berry Scarf', icon: '🧣', rarity: 'Common', cost: 30, desc: 'Warm knitted pixel scarf for chilly quests.' },
+    { id: 'shades', name: 'Pixel Star Shades', icon: '🕶️', rarity: 'Uncommon', cost: 40, desc: 'Cool shades earned by reliable helpers.' },
+    { id: 'wizard_hat', name: 'Starry Wizard Hat', icon: '🧙', rarity: 'Uncommon', cost: 50, desc: 'Pointed enchanted hat sprinkled with gold stars.' },
+    { id: 'wings', name: 'Fairy Pixel Wings', icon: '🧚', rarity: 'Rare', cost: 65, desc: 'Shimmering translucent wings on your pet.' },
+    { id: 'cape', name: 'Hero Adventure Cape', icon: '🦸', rarity: 'Rare', cost: 70, desc: 'Crimson hero cape for finishing tough work!' },
+    { id: 'crown', name: 'Golden Tiny Crown', icon: '👑', rarity: 'Epic', cost: 90, desc: 'Royal pixel crown for true household champions.' },
+    { id: 'halo', name: 'Starlight Halo', icon: '😇', rarity: 'Epic', cost: 100, desc: 'Floating golden pixel halo of kindness.' },
+  ];
+
+  const KID_PET_DECOR = [
+    { id: 'sprout', name: 'Potted Sun-Sprout', icon: '🌱', cost: 20, desc: 'A little pixel plant growing alongside your pet.' },
+    { id: 'yarn', name: 'Bouncy Yarn Ball', icon: '🧶', cost: 25, desc: 'A playful crimson yarn ball in the yard.' },
+    { id: 'mushroom', name: 'Glowing Toadstool', icon: '🍄', cost: 30, desc: 'A spotted forest mushroom that glows softly.' },
+    { id: 'lamp', name: 'Moon Lantern', icon: '🏮', cost: 40, desc: 'Warm golden lantern lighting up the habitat.' },
+    { id: 'books', name: 'Mini Bookshelf', icon: '📚', cost: 45, desc: 'Stack of cozy adventure storybooks.' },
+    { id: 'campfire', name: 'Cozy Campfire', icon: '🔥', cost: 55, desc: 'Crackling pixel campfire with rising embers.' },
+    { id: 'trophy', name: 'Golden Star Trophy', icon: '🏆', cost: 75, desc: 'Shining trophy celebrating finished goals.' },
+    { id: 'chest', name: 'Treasure Chest', icon: '🧰', cost: 85, desc: 'Gleaming wooden chest overflowing with gems.' },
+  ];
+
+  const KID_PET_ITEMS = [
+    { id: 'sunberry', name: 'Sunberry Snack', icon: '🍓', cost: 8, desc: '+20 Fullness & +10 Happiness', effect: { fullness: 20, happiness: 10, xp: 4 } },
+    { id: 'cupcake', name: 'Starlight Cupcake', icon: '🧁', cost: 16, desc: '+35 Fullness, +25 Happiness & +15 XP', effect: { fullness: 35, happiness: 25, xp: 15 } },
+    { id: 'bubble_soap', name: 'Sparkle Bubbles', icon: '🫧', cost: 12, desc: '+35 Sparkle & +15 Happiness', effect: { sparkle: 35, happiness: 15, xp: 5 } },
+    { id: 'growth_elixir', name: 'Growth Elixir', icon: '🧪', cost: 28, desc: 'Instant +45 XP boost toward next evolution!', effect: { xp: 45, happiness: 10 } },
+    { id: 'golden_clover', name: 'Lucky Clover', icon: '🍀', cost: 22, desc: '+20 XP, +20 Happiness & +30 Starberries', effect: { xp: 20, happiness: 20, coins: 30 } },
+    { id: 'mystery_chest', name: 'Mystery Loot Chest', icon: '🎁', cost: 35, desc: 'Opens for a guaranteed new Accessory, Decor, Aspect, or Bonus!', isChest: true },
+  ];
+
+  function createDefaultKidPet(kidName = '') {
+    const first = String(kidName || '').trim().split(/\s+/)[0];
+    return {
+      name: first ? `${first}’s Pip` : 'Pip',
+      species: 'fox',
+      palette: 'classic',
+      habitat: 'meadow',
+      xp: 0,
+      coins: 20,
+      happiness: 85,
+      fullness: 80,
+      sparkle: 85,
+      lastCareAt: new Date().toISOString(),
+      equippedAccessory: null,
+      equippedDecor: [],
+      unlockedSpecies: ['fox', 'cat', 'dino'],
+      unlockedPalettes: ['classic'],
+      unlockedHabitats: ['meadow'],
+      unlockedTricks: ['boop'],
+      unlockedAccessories: [],
+      unlockedDecor: [],
+      inventory: { sunberry: 2 },
+      stats: {
+        choresDone: 0,
+        responsibilitiesDone: 0,
+        obligationsDone: 0,
+        goalsDone: 0,
+        careDone: 0,
+        mindspaceDone: 0,
+        chestsOpened: 0,
+      },
+      rewardedKeys: {},
+      dailyCounts: {},
+      recentEvents: [
+        {
+          id: uid('pe'),
+          icon: '🥚',
+          text: 'Your Mystic Egg arrived! Complete chores, responsibilities, or obligations to hatch it!',
+          date: localTodayIso(),
+        },
+      ],
+    };
+  }
+
+  function ensureKidPetsSchema(data) {
+    if (!data || typeof data !== 'object') return data;
+    if (!data.kidPets || typeof data.kidPets !== 'object') data.kidPets = {};
+    const members = Array.isArray(data.members) ? data.members : [];
+    const childIds = new Set();
+    for (const m of members) {
+      if (!isChildMember(m)) continue;
+      childIds.add(m.id);
+      if (!data.kidPets[m.id] || typeof data.kidPets[m.id] !== 'object') {
+        data.kidPets[m.id] = createDefaultKidPet(m.name);
+        continue;
+      }
+      const p = data.kidPets[m.id];
+      if (!p.name || typeof p.name !== 'string') p.name = 'Pip';
+      if (!KID_PET_SPECIES.some((s) => s.id === p.species)) p.species = 'fox';
+      if (!KID_PET_PALETTES.some((x) => x.id === p.palette)) p.palette = 'classic';
+      if (!KID_PET_HABITATS.some((x) => x.id === p.habitat)) p.habitat = 'meadow';
+      p.xp = Math.max(0, Math.round(Number(p.xp) || 0));
+      p.coins = Math.max(0, Math.round(Number(p.coins) || 0));
+      p.happiness = Math.max(25, Math.min(100, Math.round(Number(p.happiness) ?? 80)));
+      p.fullness = Math.max(25, Math.min(100, Math.round(Number(p.fullness) ?? 80)));
+      p.sparkle = Math.max(25, Math.min(100, Math.round(Number(p.sparkle) ?? 80)));
+      if (!p.lastCareAt) p.lastCareAt = new Date().toISOString();
+      if (typeof p.equippedAccessory !== 'string') p.equippedAccessory = null;
+      if (!Array.isArray(p.equippedDecor)) p.equippedDecor = [];
+      if (!Array.isArray(p.unlockedSpecies) || p.unlockedSpecies.length === 0) {
+        p.unlockedSpecies = ['fox', 'cat', 'dino'];
+      }
+      for (const starterId of ['fox', 'cat', 'dino']) {
+        if (!p.unlockedSpecies.includes(starterId)) p.unlockedSpecies.push(starterId);
+      }
+      if (!Array.isArray(p.unlockedPalettes) || p.unlockedPalettes.length === 0) p.unlockedPalettes = ['classic'];
+      if (!p.unlockedPalettes.includes('classic')) p.unlockedPalettes.unshift('classic');
+      if (!Array.isArray(p.unlockedHabitats) || p.unlockedHabitats.length === 0) p.unlockedHabitats = ['meadow'];
+      if (!p.unlockedHabitats.includes('meadow')) p.unlockedHabitats.unshift('meadow');
+      if (!Array.isArray(p.unlockedTricks) || p.unlockedTricks.length === 0) p.unlockedTricks = ['boop'];
+      if (!p.unlockedTricks.includes('boop')) p.unlockedTricks.unshift('boop');
+      if (!Array.isArray(p.unlockedAccessories)) p.unlockedAccessories = [];
+      if (!Array.isArray(p.unlockedDecor)) p.unlockedDecor = [];
+      if (p.equippedAccessory && !p.unlockedAccessories.includes(p.equippedAccessory)) p.equippedAccessory = null;
+      p.equippedDecor = p.equippedDecor.filter((id) => p.unlockedDecor.includes(id)).slice(0, 3);
+      if (!p.inventory || typeof p.inventory !== 'object') p.inventory = {};
+      if (!p.stats || typeof p.stats !== 'object') p.stats = {};
+      for (const sk of ['choresDone', 'responsibilitiesDone', 'obligationsDone', 'goalsDone', 'careDone', 'mindspaceDone', 'chestsOpened']) {
+        p.stats[sk] = Math.max(0, Math.round(Number(p.stats[sk]) || 0));
+      }
+      if (!p.rewardedKeys || typeof p.rewardedKeys !== 'object') p.rewardedKeys = {};
+      if (!p.dailyCounts || typeof p.dailyCounts !== 'object') p.dailyCounts = {};
+      if (!Array.isArray(p.recentEvents)) p.recentEvents = [];
+    }
+    for (const k of Object.keys(data.kidPets)) {
+      if (!childIds.has(k)) delete data.kidPets[k];
+    }
+    return data;
+  }
+
+  function getKidPet(kidId) {
+    ensureKidPetsSchema(appState.data);
+    return appState.data?.kidPets?.[kidId] || null;
+  }
+
+  function canEditKidPet(kidId) {
+    return canEditMember(kidId);
+  }
+
+  function guardKidPetEdit(kidId) {
+    if (canEditKidPet(kidId)) return true;
+    showToast('You can only care for and customize your own Pixel Pet!');
+    return false;
+  }
+
+  function computeKidPetLevelInfo(xp = 0) {
+    const totalXp = Math.max(0, Math.round(Number(xp) || 0));
+    let level = 1;
+    let currentFloor = 0;
+    let nextFloor = KID_PET_LEVEL_XP[1];
+
+    for (let i = 0; i < KID_PET_LEVEL_XP.length; i++) {
+      if (totalXp >= KID_PET_LEVEL_XP[i]) {
+        level = i + 1;
+        currentFloor = KID_PET_LEVEL_XP[i];
+        nextFloor = i + 1 < KID_PET_LEVEL_XP.length ? KID_PET_LEVEL_XP[i + 1] : KID_PET_LEVEL_XP[i] + 300;
+      } else {
+        break;
+      }
+    }
+    while (totalXp >= nextFloor) {
+      level += 1;
+      currentFloor = nextFloor;
+      nextFloor += 300;
+    }
+
+    const span = Math.max(1, nextFloor - currentFloor);
+    const inLevel = Math.max(0, totalXp - currentFloor);
+    const pct = Math.min(100, Math.round((inLevel / span) * 100));
+    let stage = KID_PET_STAGES[0];
+    for (const st of KID_PET_STAGES) {
+      if (level >= st.minLevel) stage = st;
+    }
+    return {
+      level,
+      totalXp,
+      currentFloor,
+      nextFloor,
+      inLevel,
+      xpToNext: Math.max(0, nextFloor - totalXp),
+      pct,
+      stage,
+    };
+  }
+
+  function getKidPetCareStats(pet) {
+    if (!pet) return { happiness: 80, fullness: 80, sparkle: 80 };
+    const lastMs = pet.lastCareAt ? Date.parse(pet.lastCareAt) : Date.now();
+    const elapsedHrs = Number.isFinite(lastMs) ? Math.max(0, (Date.now() - lastMs) / 3600000) : 0;
+    const decay = Math.min(30, Math.floor(elapsedHrs * 1.1));
+    return {
+      happiness: Math.max(25, Math.min(100, (pet.happiness ?? 80) - decay)),
+      fullness: Math.max(25, Math.min(100, (pet.fullness ?? 80) - decay)),
+      sparkle: Math.max(25, Math.min(100, (pet.sparkle ?? 80) - Math.floor(decay * 0.8))),
+    };
+  }
+
+  function pushKidPetEvent(pet, icon, text) {
+    if (!pet) return;
+    if (!Array.isArray(pet.recentEvents)) pet.recentEvents = [];
+    pet.recentEvents.unshift({
+      id: uid('pe'),
+      icon: icon || '🐾',
+      text,
+      date: todayIso(),
+    });
+    if (pet.recentEvents.length > 25) {
+      pet.recentEvents.length = 25;
+    }
+  }
+
+  function checkKidPetMilestoneUnlocks(pet) {
+    if (!pet) return [];
+    const unlocked = [];
+    const lvl = computeKidPetLevelInfo(pet.xp).level;
+    const st = pet.stats || {};
+    const totalTasks = (st.choresDone || 0) + (st.responsibilitiesDone || 0) + (st.obligationsDone || 0) + (st.goalsDone || 0);
+
+    const grant = (arrKey, id, label, icon) => {
+      if (!Array.isArray(pet[arrKey])) pet[arrKey] = [];
+      if (!pet[arrKey].includes(id)) {
+        pet[arrKey].push(id);
+        unlocked.push({ label, icon });
+        pushKidPetEvent(pet, icon, `Unlocked ${label}!`);
+      }
+    };
+
+    if (st.responsibilitiesDone >= 3 || lvl >= 3) grant('unlockedSpecies', 'owl', 'Moonlight Owl form', '🦉');
+    if (st.choresDone >= 5 || lvl >= 5) grant('unlockedSpecies', 'dragon', 'Crystal Dragon form', '🐉');
+    if ((st.obligationsDone >= 3 && st.goalsDone >= 2) || lvl >= 8) grant('unlockedSpecies', 'unicorn', 'Celestial Unicorn form', '🦄');
+
+    if (st.choresDone >= 2) grant('unlockedPalettes', 'moss', 'Druid Moss coat', '🌿');
+    if (st.responsibilitiesDone >= 2) grant('unlockedPalettes', 'sakura', 'Blossom Berry coat', '🌸');
+    if (st.obligationsDone >= 2) grant('unlockedPalettes', 'midnight', 'Starlight Indigo coat', '🌙');
+    if (st.goalsDone >= 1 || st.careDone >= 1) grant('unlockedPalettes', 'frost', 'Crystal Frost coat', '❄️');
+    if (lvl >= 6) grant('unlockedPalettes', 'royal', 'Royal Gold coat', '👑');
+
+    if (st.choresDone >= 3) grant('unlockedHabitats', 'cottage', 'Cozy Cottage habitat', '🏡');
+    if (st.responsibilitiesDone >= 3) grant('unlockedHabitats', 'forest', 'Enchanted Woods habitat', '🌲');
+    if (st.obligationsDone >= 3) grant('unlockedHabitats', 'camp', 'Starlight Camp habitat', '⛺');
+    if (totalTasks >= 8) grant('unlockedHabitats', 'cavern', 'Crystal Cavern habitat', '💎');
+    if (lvl >= 7) grant('unlockedHabitats', 'castle', 'Sky Castle habitat', '🏰');
+
+    if (lvl >= 2) grant('unlockedTricks', 'bounce', 'Happy Hop trick', '🐾');
+    if (st.choresDone >= 3) grant('unlockedTricks', 'sparkle', 'Sparkle Spin trick', '✨');
+    if (st.responsibilitiesDone >= 3) grant('unlockedTricks', 'sniff', 'Treasure Sniff trick', '🔍');
+    if (st.obligationsDone >= 2) grant('unlockedTricks', 'nap', 'Cozy Nap trick', '💤');
+    if (lvl >= 5) grant('unlockedTricks', 'rainbow', 'Star Shower trick', '🌠');
+
+    return unlocked;
+  }
+
+  function grantRandomSpecialDrop(pet, { guaranteed = false, preferRare = false } = {}) {
+    if (!pet) return null;
+    if (!guaranteed && Math.random() > 0.72) return null;
+
+    const lockedAcc = KID_PET_ACCESSORIES.filter((a) => !pet.unlockedAccessories.includes(a.id));
+    const lockedDecor = KID_PET_DECOR.filter((d) => !pet.unlockedDecor.includes(d.id));
+    const roll = Math.random();
+
+    if ((preferRare || roll < 0.34) && (lockedAcc.length > 0 || lockedDecor.length > 0)) {
+      const pickPool = lockedAcc.length > 0 && (lockedDecor.length === 0 || Math.random() < 0.52)
+        ? { list: lockedAcc, key: 'unlockedAccessories', equipKey: 'equippedAccessory', kind: 'Accessory' }
+        : { list: lockedDecor, key: 'unlockedDecor', kind: 'Habitat Item' };
+      const chosen = pickPool.list[Math.floor(Math.random() * pickPool.list.length)];
+      pet[pickPool.key].push(chosen.id);
+      if (pickPool.equipKey && !pet[pickPool.equipKey]) pet[pickPool.equipKey] = chosen.id;
+      if (pickPool.key === 'unlockedDecor' && pet.equippedDecor.length < 3) pet.equippedDecor.push(chosen.id);
+      pushKidPetEvent(pet, chosen.icon, `Found special ${pickPool.kind}: ${chosen.name}!`);
+      return { icon: chosen.icon, name: chosen.name, kind: pickPool.kind };
+    }
+
+    const itemPool = preferRare
+      ? ['mystery_chest', 'growth_elixir', 'cupcake', 'golden_clover']
+      : ['sunberry', 'sunberry', 'cupcake', 'bubble_soap', 'growth_elixir', 'golden_clover', 'mystery_chest'];
+    const pickedId = itemPool[Math.floor(Math.random() * itemPool.length)];
+    const itemDef = KID_PET_ITEMS.find((x) => x.id === pickedId) || KID_PET_ITEMS[0];
+    pet.inventory[itemDef.id] = (pet.inventory[itemDef.id] || 0) + 1;
+    pushKidPetEvent(pet, itemDef.icon, `Found special item: ${itemDef.name}!`);
+    return { icon: itemDef.icon, name: itemDef.name, kind: 'Item' };
+  }
+
+  function playKidPetChime(kind = 'happy') {
+    if (!appState.kidPetSound || typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      const ctx = new AudioCtx();
+      const notes = kind === 'hatch' || kind === 'level'
+        ? [523, 659, 784, 1046]
+        : kind === 'eat' ? [440, 554, 659]
+        : [587, 784];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + idx * 0.07;
+        gain.gain.setValueAtTime(0.035, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.095);
+      });
+      setTimeout(() => { try { ctx.close(); } catch {} }, 600);
+    } catch {}
+  }
+
+  function triggerKidPetAnim(type, { trickId = '', text = '', duration = 2200 } = {}) {
+    appState.kidPetAnimState = {
+      type,
+      trickId,
+      text,
+      until: Date.now() + duration,
+    };
+    const count = type === 'hatch' || type === 'level' ? 18 : 10;
+    const palette = type === 'eat' ? ['#ef4444', '#f59e0b', '#fde047']
+      : type === 'sparkle' || type === 'hatch' || type === 'level' ? ['#fde047', '#f472b6', '#38bdf8', '#a7f3d0']
+      : ['#f472b6', '#fb7185', '#fde047'];
+    for (let i = 0; i < count; i++) {
+      appState.kidPetParticles.push({
+        x: 72 + Math.random() * 56,
+        y: 66 + Math.random() * 24,
+        vx: (Math.random() - 0.5) * 1.4,
+        vy: -0.7 - Math.random() * 1.3,
+        life: 1,
+        color: palette[i % palette.length],
+        shape: type === 'happy' || trickId === 'boop' ? 'heart' : 'star',
+      });
+    }
+    playKidPetChime(type);
+  }
+
+  function awardKidPetForTask(memberId, { kind, sourceId, title = '', weight = 2 } = {}) {
+    const member = getMemberById(memberId);
+    if (!isChildMember(member)) return null;
+    const pet = getKidPet(memberId);
+    if (!pet) return null;
+
+    const today = todayIso();
+    const isPermanent = kind === 'goal' || kind === 'care' || kind === 'emotional';
+    const rewardKey = isPermanent ? `${kind}:${sourceId}` : `${kind}:${sourceId}:${today}`;
+    if (pet.rewardedKeys[rewardKey]) {
+      return { alreadyRewarded: true };
+    }
+
+    if (kind === 'mindspace') {
+      if (!pet.dailyCounts[today]) pet.dailyCounts[today] = {};
+      const usedToday = Number(pet.dailyCounts[today].mindspace) || 0;
+      if (usedToday >= 5) {
+        return { dailyCapReached: true };
+      }
+      pet.dailyCounts[today].mindspace = usedToday + 1;
+    }
+
+    pet.rewardedKeys[rewardKey] = true;
+    const ledgerKeys = Object.keys(pet.rewardedKeys);
+    if (ledgerKeys.length > 160) {
+      for (const oldKey of ledgerKeys.slice(0, ledgerKeys.length - 120)) {
+        delete pet.rewardedKeys[oldKey];
+      }
+    }
+
+    const beforeInfo = computeKidPetLevelInfo(pet.xp);
+    let xpGain = 15;
+    let coinGain = 10;
+    let guaranteedDrop = false;
+    let preferRare = false;
+
+    if (kind === 'chore') {
+      const w = Math.max(1, Math.min(5, Number(weight) || 2));
+      xpGain = 12 + w * 4;
+      coinGain = 8 + w * 3;
+      pet.stats.choresDone += 1;
+      guaranteedDrop = pet.stats.choresDone === 1 || w >= 4;
+    } else if (kind === 'responsibility') {
+      const w = Math.max(1, Math.min(5, Number(weight) || 2));
+      xpGain = 14 + w * 3;
+      coinGain = 10 + w * 2;
+      pet.stats.responsibilitiesDone += 1;
+      guaranteedDrop = pet.stats.responsibilitiesDone === 1 || w >= 4;
+    } else if (kind === 'obligation') {
+      const hrs = Math.max(1, Math.min(10, Number(weight) || 2));
+      xpGain = 16 + hrs;
+      coinGain = 12;
+      pet.stats.obligationsDone += 1;
+      guaranteedDrop = pet.stats.obligationsDone === 1;
+    } else if (kind === 'goal') {
+      xpGain = 45;
+      coinGain = 35;
+      pet.stats.goalsDone += 1;
+      guaranteedDrop = true;
+      preferRare = true;
+    } else if (kind === 'care' || kind === 'emotional') {
+      xpGain = 25;
+      coinGain = 20;
+      pet.stats.careDone += 1;
+      guaranteedDrop = true;
+      preferRare = kind === 'care';
+    } else if (kind === 'mindspace') {
+      xpGain = 10;
+      coinGain = 8;
+      pet.stats.mindspaceDone += 1;
+      guaranteedDrop = false;
+    }
+
+    const care = getKidPetCareStats(pet);
+    pet.xp += xpGain;
+    pet.coins += coinGain;
+    pet.happiness = Math.min(100, care.happiness + 12);
+    pet.fullness = Math.min(100, care.fullness + 6);
+    pet.sparkle = Math.min(100, care.sparkle + 10);
+    pet.lastCareAt = new Date().toISOString();
+
+    if (title) {
+      pushKidPetEvent(pet, '⭐', `Finished “${title}” (+${xpGain} XP, +${coinGain} 🍓)`);
+    }
+
+    const afterInfo = computeKidPetLevelInfo(pet.xp);
+    const hatched = beforeInfo.stage.id === 'egg' && afterInfo.stage.id !== 'egg';
+    const leveledUp = afterInfo.level > beforeInfo.level;
+    if (hatched) {
+      pushKidPetEvent(pet, '🐣', `${pet.name} hatched into a ${KID_PET_SPECIES.find((s) => s.id === pet.species)?.name || 'Pixel Pet'}!`);
+    } else if (leveledUp) {
+      pushKidPetEvent(pet, '⬆️', `${pet.name} grew to Level ${afterInfo.level} (${afterInfo.stage.label})!`);
+    }
+
+    const drop = grantRandomSpecialDrop(pet, { guaranteed: guaranteedDrop || leveledUp, preferRare });
+    const unlocks = checkKidPetMilestoneUnlocks(pet);
+
+    triggerKidPetAnim(hatched ? 'hatch' : (leveledUp ? 'level' : 'happy'), {
+      text: hatched ? 'HATCHED!' : (leveledUp ? `LEVEL ${afterInfo.level}!` : `+${xpGain} XP`),
+    });
+
+    const parts = [`🐾 +${xpGain} XP`, `+${coinGain} 🍓`];
+    if (hatched) parts.push('🐣 Pet Hatched!');
+    else if (leveledUp) parts.push(`⬆️ Lv.${afterInfo.level}!`);
+    if (drop) parts.push(`${drop.icon} ${drop.name}!`);
+    if (unlocks.length > 0) parts.push(`✨ Unlocked ${unlocks.map((u) => u.label).join(', ')}`);
+
+    return {
+      xpGain,
+      coinGain,
+      hatched,
+      leveledUp,
+      drop,
+      unlocks,
+      summaryText: parts.join(' · '),
+    };
+  }
+
+  function applyKidPetInventoryItem(kidId, itemId) {
+    if (!guardKidPetEdit(kidId)) return;
+    const pet = getKidPet(kidId);
+    const itemDef = KID_PET_ITEMS.find((x) => x.id === itemId);
+    if (!pet || !itemDef || (pet.inventory[itemId] || 0) <= 0) return;
+
+    pet.inventory[itemId] -= 1;
+    if (pet.inventory[itemId] <= 0) delete pet.inventory[itemId];
+
+    if (itemDef.isChest) {
+      pet.stats.chestsOpened += 1;
+      const before = computeKidPetLevelInfo(pet.xp);
+      const drop = grantRandomSpecialDrop(pet, { guaranteed: true, preferRare: true });
+      const bonusCoins = 15 + Math.floor(Math.random() * 15);
+      pet.coins += bonusCoins;
+      pet.xp += 15;
+      const after = computeKidPetLevelInfo(pet.xp);
+      const unlocks = checkKidPetMilestoneUnlocks(pet);
+      triggerKidPetAnim(after.level > before.level ? 'level' : 'sparkle', { text: 'CHEST!' });
+      persistState();
+      renderApp();
+      const extra = unlocks.length > 0 ? ` & unlocked ${unlocks[0].label}` : '';
+      showToast(`🎁 Opened Mystery Chest! Got ${drop ? `${drop.icon} ${drop.name}` : 'bonus treats'} + ${bonusCoins} 🍓${extra}`);
+      return;
+    }
+
+    const before = computeKidPetLevelInfo(pet.xp);
+    const care = getKidPetCareStats(pet);
+    const eff = itemDef.effect || {};
+    pet.happiness = Math.min(100, care.happiness + (eff.happiness || 0));
+    pet.fullness = Math.min(100, care.fullness + (eff.fullness || 0));
+    pet.sparkle = Math.min(100, care.sparkle + (eff.sparkle || 0));
+    pet.xp += eff.xp || 0;
+    pet.coins += eff.coins || 0;
+    pet.lastCareAt = new Date().toISOString();
+
+    const after = computeKidPetLevelInfo(pet.xp);
+    const hatched = before.stage.id === 'egg' && after.stage.id !== 'egg';
+    const leveledUp = after.level > before.level;
+    const unlocks = checkKidPetMilestoneUnlocks(pet);
+    pushKidPetEvent(pet, itemDef.icon, `Used ${itemDef.name} on ${pet.name}!`);
+    triggerKidPetAnim(hatched ? 'hatch' : (leveledUp ? 'level' : 'eat'), { text: itemDef.icon });
+    persistState();
+    renderApp();
+    showToast(`${itemDef.icon} ${pet.name} loved the ${itemDef.name}!${leveledUp ? ` ⬆️ Level ${after.level}!` : ''}${unlocks.length ? ` ✨ ${unlocks[0].label}` : ''}`);
+  }
+
+  /* Pixel Sprite Matrices (16x16):
+     . = transparent, 1 = primary, 2 = outline/dark, 3 = belly/light, 4 = eye/dark-feature, 5 = accent/blush/horn */
+  const KID_PET_SPRITES = {
+    egg: [
+      '......2222......',
+      '....22111122....',
+      '...2113311112...',
+      '..211333311512..',
+      '.21111331155112.',
+      '.21151111111112.',
+      '2115511113311112',
+      '2111111133331112',
+      '2111111113311512',
+      '2113311111115512',
+      '.21333111111112.',
+      '.21111115511112.',
+      '..211111511112..',
+      '...2211111122...',
+      '.....222222.....',
+      '................',
+    ],
+    fox: [
+      '..22........22..',
+      '.2112......2112.',
+      '.21312222221312.',
+      '.21111111111112.',
+      '..211111111112..',
+      '..214113311412..',
+      '..211114411112..',
+      '...2113333112...',
+      '...211133111222.',
+      '..21111331112132',
+      '..21111331121132',
+      '..2111111112112.',
+      '...21122211222..',
+      '...2332..2332...',
+      '...222....222...',
+      '................',
+    ],
+    cat: [
+      '.22..........22.',
+      '.212........212.',
+      '.21522222222512.',
+      '.21111111111112.',
+      '.21111111111112.',
+      '.21411111111412.',
+      '.21511344311512.',
+      '..211133331112..',
+      '...2115555112...',
+      '..2111333311122.',
+      '..2111333311212.',
+      '..2111111111212.',
+      '...21122211222..',
+      '...2332..2332...',
+      '...222....222...',
+      '................',
+    ],
+    dino: [
+      '.....222222.....',
+      '....21111112....',
+      '...2111141112...',
+      '..251111111112..',
+      '..211111133312..',
+      '.251111112222...',
+      '.211111112......',
+      '25111133112.....',
+      '211111331112....',
+      '2111113311112...',
+      '.211113311112...',
+      '..2111111112....',
+      '...21122112.....',
+      '...2112.2112....',
+      '...222...222....',
+      '................',
+    ],
+    owl: [
+      '..22........22..',
+      '.25122222222152.',
+      '..211111111112..',
+      '.21133311333112.',
+      '.21344311344312.',
+      '.21133555533112.',
+      '.21111555511112.',
+      '2121133333311212',
+      '2121131331311212',
+      '2121133113311212',
+      '.22111333311122.',
+      '..211111111112..',
+      '...2111111112...',
+      '....252..252....',
+      '...2552..2552...',
+      '................',
+    ],
+    dragon: [
+      '.25..........52.',
+      '..22.222222.22..',
+      '...2211111122...',
+      '..211141141112..',
+      '.25111111111152.',
+      '2552113553112552',
+      '2532113333112352',
+      '2522113333112252',
+      '.2.2113333112.2.',
+      '...2113333112...',
+      '...21111111122..',
+      '..2111222211152.',
+      '..2332....2332..',
+      '..222......222..',
+      '................',
+      '................',
+    ],
+    unicorn: [
+      '.......55.......',
+      '......2552......',
+      '...55.2112......',
+      '..255211112.....',
+      '..2511141112....',
+      '..25111111312...',
+      '..2511111222....',
+      '.251111112......',
+      '.251113311122...',
+      '25111133111152..',
+      '252111331111552.',
+      '...211111111252.',
+      '...211222112....',
+      '...242...242....',
+      '...222...222....',
+      '................',
+    ],
+  };
+
+  function drawPixelSprite(ctx, matrix, x, y, px, colors, { flipX = false, blink = false } = {}) {
+    const rows = matrix.length;
+    const cols = matrix[0].length;
+    for (let r = 0; r < rows; r++) {
+      const row = matrix[r];
+      for (let c = 0; c < cols; c++) {
+        const ch = row[flipX ? cols - 1 - c : c];
+        if (ch === '.') continue;
+        let fill = colors[ch] || colors['1'];
+        if (blink && ch === '4' && r <= 6) fill = colors['2'];
+        ctx.fillStyle = fill;
+        ctx.fillRect(Math.round(x + c * px), Math.round(y + r * px), Math.ceil(px), Math.ceil(px));
+      }
+    }
+  }
+
+  function drawPixelHabitat(ctx, habitatId, t) {
+    const W = 200;
+    const H = 140;
+    const groundY = 102;
+
+    if (habitatId === 'cottage') {
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(0, 0, W, 38);
+      ctx.fillStyle = '#fbcfe8';
+      ctx.fillRect(0, 38, W, 36);
+      ctx.fillStyle = '#dbeafe';
+      ctx.fillRect(0, 74, W, groundY - 74);
+      // Sun
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(160, 14, 18, 18);
+      // Little cottage silhouette on left
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(14, 62, 42, 40);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(10, 56, 50, 8);
+      ctx.fillRect(18, 48, 34, 8);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(22, 72, 10, 10);
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(38, 76, 12, 26);
+      // Grass
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(0, groundY, W, 8);
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(0, groundY + 8, W, H - groundY - 8);
+    } else if (habitatId === 'forest') {
+      ctx.fillStyle = '#064e3b';
+      ctx.fillRect(0, 0, W, groundY);
+      ctx.fillStyle = '#047857';
+      ctx.fillRect(0, 35, W, groundY - 35);
+      // Pine silhouettes
+      for (const tx of [10, 42, 148, 176]) {
+        ctx.fillStyle = '#065f46';
+        ctx.fillRect(tx + 8, 32, 6, 70);
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(tx + 4, 34, 14, 14);
+        ctx.fillRect(tx, 48, 22, 18);
+        ctx.fillRect(tx - 2, 66, 26, 20);
+      }
+      // Fireflies
+      const pulse = Math.floor(t / 400) % 2;
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(34, 48 + pulse * 2, 2, 2);
+      ctx.fillRect(154, 42 - pulse * 2, 2, 2);
+      ctx.fillStyle = '#34d399';
+      ctx.fillRect(0, groundY, W, 7);
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(0, groundY + 7, W, H - groundY - 7);
+    } else if (habitatId === 'camp') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, W, groundY);
+      ctx.fillStyle = '#1e1b4b';
+      ctx.fillRect(0, 45, W, groundY - 45);
+      // Stars & crescent moon
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(162, 14, 14, 14);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(167, 14, 10, 10);
+      for (const [sx, sy] of [[24, 16], [56, 28], [98, 12], [130, 24], [186, 36]]) {
+        ctx.fillStyle = (Math.floor(t / 500) + sx) % 2 === 0 ? '#fde047' : '#94a3b8';
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+      // Tent
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(14, 78, 38, 24);
+      ctx.fillRect(20, 68, 26, 10);
+      ctx.fillRect(26, 60, 14, 8);
+      ctx.fillStyle = '#431407';
+      ctx.fillRect(28, 82, 10, 20);
+      ctx.fillStyle = '#166534';
+      ctx.fillRect(0, groundY, W, 8);
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(0, groundY + 8, W, H - groundY - 8);
+    } else if (habitatId === 'cavern') {
+      ctx.fillStyle = '#1e1b4b';
+      ctx.fillRect(0, 0, W, groundY);
+      ctx.fillStyle = '#312e81';
+      ctx.fillRect(0, 0, W, 16);
+      // Stalactites & crystals
+      for (const [cx, cw, ch, col] of [[22, 8, 22, '#38bdf8'], [68, 6, 14, '#e879f9'], [142, 8, 20, '#38bdf8'], [178, 6, 16, '#c084fc']]) {
+        ctx.fillStyle = col;
+        ctx.fillRect(cx, 10, cw, ch);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(cx + 2, 12, 2, Math.max(4, ch - 6));
+      }
+      ctx.fillStyle = '#4338ca';
+      ctx.fillRect(0, groundY, W, 8);
+      ctx.fillStyle = '#312e81';
+      ctx.fillRect(0, groundY + 8, W, H - groundY - 8);
+    } else if (habitatId === 'castle') {
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(0, 0, W, 50);
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(0, 50, W, groundY - 50);
+      // Castle in background
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(18, 44, 18, 58);
+      ctx.fillRect(40, 58, 28, 44);
+      ctx.fillRect(154, 52, 20, 50);
+      ctx.fillStyle = '#db2777';
+      ctx.fillRect(16, 36, 22, 8);
+      ctx.fillRect(152, 44, 24, 8);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(26, 28, 2, 8);
+      ctx.fillRect(162, 36, 2, 8);
+      // Cloud floor
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, groundY, W, 12);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(0, groundY + 12, W, H - groundY - 12);
+    } else {
+      // Sunny Meadow (default)
+      ctx.fillStyle = '#60a5fa';
+      ctx.fillRect(0, 0, W, 48);
+      ctx.fillStyle = '#93c5fd';
+      ctx.fillRect(0, 48, W, groundY - 48);
+      // Sun
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(166, 12, 16, 16);
+      // Clouds drifting gently
+      const cloudShift = Math.floor(t / 140) % 240;
+      const cx1 = (cloudShift + 20) % 220 - 20;
+      const cx2 = (cloudShift + 120) % 220 - 20;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx1, 18, 24, 8);
+      ctx.fillRect(cx1 + 6, 14, 12, 6);
+      ctx.fillRect(cx2, 28, 20, 6);
+      ctx.fillRect(cx2 + 4, 24, 10, 5);
+      // Rolling hill
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(0, groundY - 8, 90, 8);
+      ctx.fillRect(120, groundY - 6, 80, 6);
+      // Grass
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(0, groundY, W, 8);
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(0, groundY + 8, W, H - groundY - 8);
+      // Tiny meadow flowers
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(18, groundY + 12, 4, 4);
+      ctx.fillRect(168, groundY + 18, 4, 4);
+      ctx.fillStyle = '#f472b6';
+      ctx.fillRect(36, groundY + 22, 4, 4);
+    }
+  }
+
+  function drawPixelDecorItem(ctx, decorId, x, y, t) {
+    if (decorId === 'sprout') {
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(x + 2, y + 8, 10, 8);
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(x + 6, y + 2, 2, 6);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(x + 2, y, 4, 4);
+      ctx.fillRect(x + 8, y + 1, 4, 3);
+    } else if (decorId === 'yarn') {
+      ctx.fillStyle = '#e11d48';
+      ctx.fillRect(x + 2, y + 4, 10, 10);
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(x + 4, y + 6, 6, 4);
+      ctx.fillStyle = '#e11d48';
+      ctx.fillRect(x + 12, y + 12, 4, 2);
+    } else if (decorId === 'mushroom') {
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(x + 5, y + 8, 4, 8);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(x + 1, y + 2, 12, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + 3, y + 4, 2, 2);
+      ctx.fillRect(x + 9, y + 3, 2, 2);
+    } else if (decorId === 'lamp') {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x + 5, y, 4, 2);
+      ctx.fillRect(x + 3, y + 2, 8, 12);
+      ctx.fillStyle = (Math.floor(t / 300) % 2 === 0) ? '#fde047' : '#fbbf24';
+      ctx.fillRect(x + 5, y + 4, 4, 8);
+    } else if (decorId === 'books') {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x, y + 12, 14, 4);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(x + 1, y + 6, 12, 6);
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(x + 2, y + 1, 10, 5);
+    } else if (decorId === 'campfire') {
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x + 1, y + 12, 12, 4);
+      const flick = Math.floor(t / 180) % 2;
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(x + 3, y + 4 + flick, 8, 8);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x + 5, y + 6 - flick, 4, 6);
+    } else if (decorId === 'trophy') {
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(x + 2, y, 10, 8);
+      ctx.fillRect(x + 5, y + 8, 4, 4);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x + 3, y + 12, 8, 4);
+    } else if (decorId === 'chest') {
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(x, y + 4, 16, 12);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(x + 2, y + 6, 12, 2);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x + 6, y + 7, 4, 4);
+    }
+  }
+
+  function drawPixelAccessory(ctx, accId, petX, petY, px, t) {
+    if (!accId) return;
+    if (accId === 'crown') {
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(petX + 5 * px, petY - 2 * px, 6 * px, 2 * px);
+      ctx.fillRect(petX + 5 * px, petY - 3 * px, px, px);
+      ctx.fillRect(petX + 7.5 * px, petY - 3.5 * px, px, 1.5 * px);
+      ctx.fillRect(petX + 10 * px, petY - 3 * px, px, px);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(petX + 7.5 * px, petY - 1.5 * px, px, px);
+    } else if (accId === 'wizard_hat') {
+      ctx.fillStyle = '#4f46e5';
+      ctx.fillRect(petX + 3 * px, petY - 1 * px, 10 * px, 1.5 * px);
+      ctx.fillRect(petX + 5 * px, petY - 3 * px, 6 * px, 2 * px);
+      ctx.fillRect(petX + 6 * px, petY - 5 * px, 4 * px, 2 * px);
+      ctx.fillRect(petX + 7 * px, petY - 6.5 * px, 2 * px, 1.5 * px);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(petX + 7 * px, petY - 3 * px, px, px);
+    } else if (accId === 'bow') {
+      ctx.fillStyle = '#ec4899';
+      ctx.fillRect(petX + 9 * px, petY + 0.5 * px, 3 * px, 2 * px);
+      ctx.fillStyle = '#be185d';
+      ctx.fillRect(petX + 10 * px, petY + 1 * px, px, px);
+    } else if (accId === 'scarf') {
+      ctx.fillStyle = '#e11d48';
+      ctx.fillRect(petX + 4 * px, petY + 8 * px, 8 * px, 1.8 * px);
+      ctx.fillRect(petX + 9 * px, petY + 9.5 * px, 2 * px, 2.5 * px);
+    } else if (accId === 'shades') {
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(petX + 3.5 * px, petY + 5 * px, 3.5 * px, 2 * px);
+      ctx.fillRect(petX + 9 * px, petY + 5 * px, 3.5 * px, 2 * px);
+      ctx.fillRect(petX + 7 * px, petY + 5.5 * px, 2 * px, 0.8 * px);
+    } else if (accId === 'wings') {
+      const flap = Math.sin(t / 180) * 1.5;
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(petX - 2.5 * px, petY + (5 + flap * 0.3) * px, 3 * px, 4 * px);
+      ctx.fillRect(petX + 15.5 * px, petY + (5 + flap * 0.3) * px, 3 * px, 4 * px);
+    } else if (accId === 'cape') {
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(petX + 11.5 * px, petY + 8 * px, 3 * px, 5.5 * px);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(petX + 11 * px, petY + 8 * px, px, px);
+    } else if (accId === 'halo') {
+      const floatY = Math.sin(t / 250) * 1.5;
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(petX + 5 * px, petY - 3 * px + floatY, 6 * px, px);
+    }
+  }
+
+  function drawPixelPetScene(canvas, kidId, now = Date.now()) {
+    if (!canvas) return;
+    const pet = getKidPet(kidId);
+    if (!pet) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+
+    const info = computeKidPetLevelInfo(pet.xp);
+    const pal = KID_PET_PALETTES.find((p) => p.id === pet.palette) || KID_PET_PALETTES[0];
+    const anim = appState.kidPetAnimState && appState.kidPetAnimState.until > now ? appState.kidPetAnimState : null;
+    if (!anim && appState.kidPetAnimState) appState.kidPetAnimState = null;
+
+    // 1. Habitat background
+    drawPixelHabitat(ctx, pet.habitat, now);
+
+    // 2. Equipped Habitat Decor (up to 3 slots)
+    const decorSlots = [
+      [14, 96],
+      [168, 96],
+      [144, 108],
+    ];
+    (pet.equippedDecor || []).slice(0, 3).forEach((decId, idx) => {
+      const [dx, dy] = decorSlots[idx];
+      drawPixelDecorItem(ctx, decId, dx, dy, now);
+    });
+
+    // 3. Stage scale & animation offset
+    const isEgg = info.stage.id === 'egg';
+    const px = isEgg ? 3 : (info.level <= 3 ? 3 : (info.level <= 7 ? 3.5 : 4));
+    const spriteSize = 16 * px;
+    let offsetX = 0;
+    let offsetY = Math.floor(now / 450) % 2 === 0 ? 0 : -2;
+    let flipX = false;
+
+    if (isEgg) {
+      offsetY = 0;
+      const wobble = Math.floor(now / 360) % 4;
+      offsetX = wobble === 1 ? -2 : (wobble === 3 ? 2 : 0);
+    }
+    if (anim) {
+      if (anim.type === 'happy' || anim.type === 'eat' || anim.type === 'hatch' || anim.type === 'level') {
+        offsetY = -Math.abs(Math.round(Math.sin(now / 90) * 10));
+      } else if (anim.type === 'trick') {
+        if (anim.trickId === 'bounce' || anim.trickId === 'rainbow') {
+          offsetY = -Math.abs(Math.round(Math.sin(now / 75) * 14));
+        } else if (anim.trickId === 'sparkle') {
+          flipX = Math.floor(now / 140) % 2 === 1;
+          offsetY = -4;
+        } else if (anim.trickId === 'sniff') {
+          offsetX = Math.round(Math.sin(now / 130) * 16);
+          flipX = Math.cos(now / 130) < 0;
+        } else if (anim.trickId === 'nap') {
+          offsetY = 2;
+        }
+      }
+    }
+
+    const petX = Math.round((200 - spriteSize) / 2 + offsetX);
+    const petY = Math.round(112 - spriteSize + offsetY);
+
+    // Shadow on ground
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(Math.round(100 - spriteSize * 0.34 + offsetX), 110, Math.round(spriteSize * 0.68), 4);
+
+    // Guardian / Legend aura sparkles
+    if (!isEgg && info.level >= 6) {
+      const angle = now / 380;
+      const ax = Math.round(100 + Math.cos(angle) * (spriteSize * 0.6));
+      const ay = Math.round(petY + spriteSize * 0.4 + Math.sin(angle) * 10);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(ax, ay, 3, 3);
+      if (info.level >= 8) {
+        const ax2 = Math.round(100 + Math.cos(angle + Math.PI) * (spriteSize * 0.64));
+        const ay2 = Math.round(petY + spriteSize * 0.4 + Math.sin(angle + Math.PI) * 10);
+        ctx.fillStyle = '#f472b6';
+        ctx.fillRect(ax2, ay2, 3, 3);
+      }
+    }
+
+    // 4. Pet Sprite
+    const matrix = isEgg ? KID_PET_SPRITES.egg : (KID_PET_SPRITES[pet.species] || KID_PET_SPRITES.fox);
+    const blink = (now % 3800) < 160 || (anim?.trickId === 'nap');
+    drawPixelSprite(ctx, matrix, petX, petY, px, {
+      '1': pal.swatch[0],
+      '2': pal.swatch[1],
+      '3': pal.swatch[2],
+      '4': '#1f2937',
+      '5': pal.id === 'royal' ? '#f59e0b' : '#f472b6',
+    }, { flipX, blink });
+
+    // Egg crack hint near hatching (>= 20 XP)
+    if (isEgg && pet.xp >= 20) {
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(petX + 7 * px, petY + 5 * px, px, 2 * px);
+      ctx.fillRect(petX + 8 * px, petY + 6 * px, px, 2 * px);
+      ctx.fillRect(petX + 6 * px, petY + 7 * px, px, px);
+    }
+
+    // 5. Wearable Accessory (only once hatched)
+    if (!isEgg && pet.equippedAccessory) {
+      drawPixelAccessory(ctx, pet.equippedAccessory, petX, petY, px, now);
+    }
+
+    // 6. Floating particles (hearts/stars)
+    if (appState.kidPetParticles.length > 0) {
+      const nextParticles = [];
+      for (const pt of appState.kidPetParticles) {
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.life -= 0.025;
+        if (pt.life <= 0) continue;
+        ctx.fillStyle = pt.color;
+        const x = Math.round(pt.x);
+        const y = Math.round(pt.y);
+        if (pt.shape === 'heart') {
+          ctx.fillRect(x - 2, y, 2, 2);
+          ctx.fillRect(x + 1, y, 2, 2);
+          ctx.fillRect(x - 2, y + 2, 5, 2);
+          ctx.fillRect(x - 1, y + 4, 3, 1);
+        } else {
+          ctx.fillRect(x, y - 2, 2, 6);
+          ctx.fillRect(x - 2, y, 6, 2);
+        }
+        nextParticles.push(pt);
+      }
+      appState.kidPetParticles = nextParticles;
+    }
+
+    // 7. Floating event callout text
+    if (anim?.text) {
+      ctx.fillStyle = 'rgba(17, 24, 39, 0.72)';
+      ctx.fillRect(58, 8, 84, 15);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(anim.text.slice(0, 14), 100, 18);
+    }
+  }
+
+  function startKidPetAnimationLoop() {
+    if (appState.kidPetAnimRaf) {
+      cancelAnimationFrame(appState.kidPetAnimRaf);
+      appState.kidPetAnimRaf = null;
+    }
+    const tick = () => {
+      const canvas = document.getElementById('pixel-pet-canvas');
+      if (!canvas) {
+        appState.kidPetAnimRaf = null;
+        return;
+      }
+      const kidId = canvas.dataset.kidPetId;
+      if (kidId) {
+        drawPixelPetScene(canvas, kidId, Date.now());
+      }
+      appState.kidPetAnimRaf = requestAnimationFrame(tick);
+    };
+    if (document.getElementById('pixel-pet-canvas')) {
+      appState.kidPetAnimRaf = requestAnimationFrame(tick);
+    }
+  }
+
+  /* =========================
      Profile Brain Dump & Personal Notepad
      ========================= */
 
@@ -3966,6 +5092,7 @@
     }
     ensureBudgetSchema(data);
     ensureBrainDumpSchema(data);
+    ensureKidPetsSchema(data);
     if (ensureHouseholdBlueprintSchema(data)) {
       appState._blueprintJustApplied = true;
     }
@@ -4830,9 +5957,11 @@
       ]),
       partnerSpaces: {},
       profileMindspaces: {},
+      kidPets: {},
       householdBlueprint: { activeRotationWeek: 1, appliedVersion: 0 },
     };
     applyHouseholdBlueprintToData(data, { onlyIfEmpty: true });
+    ensureKidPetsSchema(data);
     return data;
   }
 
@@ -4861,6 +5990,7 @@
       budgetPlanner: createDefaultBudgetPlanner([]),
       partnerSpaces: {},
       profileMindspaces: {},
+      kidPets: {},
       householdBlueprint: { activeRotationWeek: 1, appliedVersion: 0 },
     };
   }
@@ -7683,8 +8813,9 @@
           const impact = Number(body.querySelector('#ff-impact').value) || 3;
           const description = body.querySelector('#ff-desc').value.trim();
 
+          const nfId = uid('nf');
           appState.data.needFulfillments.unshift({
-            id: uid('nf'),
+            id: nfId,
             helperId: helper,
             recipientId: recipient,
             needId: linkedNeedId,
@@ -7693,6 +8824,7 @@
             impact,
             date: todayIso(),
           });
+          const petRes = awardKidPetForTask(helper, { kind: 'care', sourceId: nfId, title: description });
 
           if (linkedNeedId && markMetInput.checked && canEditMember(recipient)) {
             const rm = getMemberById(recipient);
@@ -7716,7 +8848,7 @@
           persistState();
           closeModal();
           renderApp();
-          showToast('Need fulfillment recorded!');
+          showToast(petRes?.summaryText ? `Need fulfillment recorded! ${petRes.summaryText}` : 'Need fulfillment recorded!');
         });
       }
     );
@@ -7808,8 +8940,9 @@
             showToast('Giver and receiver should be two different members');
             return;
           }
+          const elId = uid('el');
           appState.data.emotionalLogs.unshift({
-            id: uid('el'),
+            id: elId,
             giverId,
             receiverId,
             category: body.querySelector('#ef-cat').value,
@@ -7818,10 +8951,11 @@
             date: todayIso(),
             createdBy: isAdmin() ? 'admin' : me,
           });
+          const petRes = awardKidPetForTask(giverId, { kind: 'emotional', sourceId: elId, title: body.querySelector('#ef-cat').value });
           persistState();
           closeModal();
           renderApp();
-          showToast('Emotional scale updated');
+          showToast(petRes?.summaryText ? `Emotional scale updated · ${petRes.summaryText}` : 'Emotional scale updated');
         });
       }
     );
@@ -14336,27 +15470,36 @@
               ${mem.responsibilities.length === 0
                 ? `<div class="empty-state">No responsibilities defined yet.</div>`
                 : `<div class="item-list">
-                    ${mem.responsibilities.map((r) => `
-                      <div class="item-row">
-                        <div style="flex:1;">
-                          <div class="row" style="gap:6px;">
-                            <span class="item-title">${esc(r.title)}</span>
-                            <span class="badge badge-pine">${esc(r.frequency)}</span>
-                            <span class="badge badge-neutral">Weight ${r.weight}/5</span>
+                    ${mem.responsibilities.map((r) => {
+                      const checkedToday = r.lastCompletedDate === todayIso();
+                      return `
+                        <div class="item-row">
+                          <div style="flex:1;">
+                            <div class="row" style="gap:6px;">
+                              <span class="item-title">${esc(r.title)}</span>
+                              <span class="badge badge-pine">${esc(r.frequency)}</span>
+                              <span class="badge badge-neutral">Weight ${r.weight}/5</span>
+                              ${isChildMember(mem) ? `<span class="badge badge-ochre">🐾 +XP</span>` : ''}
+                            </div>
+                            ${r.notes ? `<div class="item-meta">${esc(r.notes)}</div>` : ''}
+                            <div class="row" style="margin-top:8px;flex-wrap:wrap;">
+                              <span style="font-size:0.78rem;color:var(--text-secondary);">Consistency:</span>
+                              ${canEdit
+                                ? `<input type="range" min="0" max="100" step="5" value="${r.consistency}" data-resp-slider="${esc(mem.id)}|${esc(r.id)}" style="width:120px;accent-color:var(--pine);" />`
+                                : `<div class="meter-track" style="width:120px;"><div class="meter-fill pine" style="width:${r.consistency}%;"></div></div>`
+                              }
+                              <strong class="tabular" style="font-size:0.82rem;">${r.consistency}%</strong>
+                              ${canEdit ? `
+                                <button type="button" class="btn btn-sm ${checkedToday ? 'btn-secondary' : 'btn-primary'}" data-check-resp="${esc(mem.id)}|${esc(r.id)}">
+                                  ${checkedToday ? '✓ Done Today' : '✓ Log Done'}
+                                </button>
+                              ` : ''}
+                            </div>
                           </div>
-                          ${r.notes ? `<div class="item-meta">${esc(r.notes)}</div>` : ''}
-                          <div class="row" style="margin-top:8px;">
-                            <span style="font-size:0.78rem;color:var(--text-secondary);">Consistency:</span>
-                            ${canEdit
-                              ? `<input type="range" min="0" max="100" step="5" value="${r.consistency}" data-resp-slider="${esc(mem.id)}|${esc(r.id)}" style="width:130px;accent-color:var(--pine);" />`
-                              : `<div class="meter-track" style="width:130px;"><div class="meter-fill pine" style="width:${r.consistency}%;"></div></div>`
-                            }
-                            <strong class="tabular" style="font-size:0.82rem;">${r.consistency}%</strong>
-                          </div>
+                          ${canEdit ? `<button class="icon-btn" title="Remove responsibility" data-del-resp="${esc(mem.id)}|${esc(r.id)}">✕</button>` : ''}
                         </div>
-                        ${canEdit ? `<button class="icon-btn" title="Remove responsibility" data-del-resp="${esc(mem.id)}|${esc(r.id)}">✕</button>` : ''}
-                      </div>
-                    `).join('')}
+                      `;
+                    }).join('')}
                   </div>`
               }
             </div>
@@ -14372,19 +15515,30 @@
               ${mem.obligations.length === 0
                 ? `<div class="empty-state">No obligations listed yet.</div>`
                 : `<div class="item-list">
-                    ${mem.obligations.map((o) => `
-                      <div class="item-row">
-                        <div>
-                          <div class="row" style="gap:6px;">
-                            <span class="item-title">${esc(o.title)}</span>
-                            <span class="badge badge-indigo">${esc(o.category)}</span>
-                            <span class="badge badge-neutral tabular">${o.hoursPerWeek} hrs/wk</span>
+                    ${mem.obligations.map((o) => {
+                      const checkedToday = o.lastCompletedDate === todayIso();
+                      return `
+                        <div class="item-row">
+                          <div style="flex:1;">
+                            <div class="row" style="gap:6px;">
+                              <span class="item-title">${esc(o.title)}</span>
+                              <span class="badge badge-indigo">${esc(o.category)}</span>
+                              <span class="badge badge-neutral tabular">${o.hoursPerWeek} hrs/wk</span>
+                              ${isChildMember(mem) ? `<span class="badge badge-ochre">🐾 +XP</span>` : ''}
+                            </div>
+                            ${o.notes ? `<div class="item-meta">${esc(o.notes)}</div>` : ''}
+                            ${canEdit ? `
+                              <div class="row" style="margin-top:8px;">
+                                <button type="button" class="btn btn-sm ${checkedToday ? 'btn-secondary' : 'btn-primary'}" data-check-ob="${esc(mem.id)}|${esc(o.id)}">
+                                  ${checkedToday ? '✓ Checked In Today' : '✓ Check In Today'}
+                                </button>
+                              </div>
+                            ` : ''}
                           </div>
-                          ${o.notes ? `<div class="item-meta">${esc(o.notes)}</div>` : ''}
+                          ${canEdit ? `<button class="icon-btn" title="Remove obligation" data-del-ob="${esc(mem.id)}|${esc(o.id)}">✕</button>` : ''}
                         </div>
-                        ${canEdit ? `<button class="icon-btn" title="Remove obligation" data-del-ob="${esc(mem.id)}|${esc(o.id)}">✕</button>` : ''}
-                      </div>
-                    `).join('')}
+                      `;
+                    }).join('')}
                   </div>`
               }
             </div>
@@ -14699,6 +15853,23 @@
                     `).join('')}
                   </div>
                 </div>
+                ${(() => {
+                  const pet = getKidPet(mem.id);
+                  if (!pet) return '';
+                  const info = computeKidPetLevelInfo(pet.xp);
+                  const sp = KID_PET_SPECIES.find((x) => x.id === pet.species) || KID_PET_SPECIES[0];
+                  return `
+                    <div class="card">
+                      <div class="card-header">
+                        <div>
+                          <h3 class="card-title">${esc(info.stage.id === 'egg' ? '🥚' : sp.icon)} ${esc(mem.name)}’s Pixel Pet — ${esc(pet.name)}</h3>
+                          <p class="card-subtitle">Lv. ${info.level} ${esc(info.stage.label)} · ${pet.xp} XP · 🍓 ${pet.coins} Starberries</p>
+                        </div>
+                        <button class="btn btn-sm btn-primary" data-open-kid-pet="${esc(mem.id)}">Open Pixel Pet →</button>
+                      </div>
+                    </div>
+                  `;
+                })()}
               `;
             }
             if (!viewerIsParent) return '';
@@ -15930,6 +17101,562 @@
     `;
   }
 
+  function renderKidPetWorkspace(kidId) {
+    const kid = getMemberById(kidId);
+    const pet = getKidPet(kidId);
+    if (!kid || !pet) return '';
+    const canEdit = canEditKidPet(kidId);
+    const info = computeKidPetLevelInfo(pet.xp);
+    const care = getKidPetCareStats(pet);
+    const sp = KID_PET_SPECIES.find((x) => x.id === pet.species) || KID_PET_SPECIES[0];
+    const hab = KID_PET_HABITATS.find((x) => x.id === pet.habitat) || KID_PET_HABITATS[0];
+    const acc = pet.equippedAccessory ? KID_PET_ACCESSORIES.find((x) => x.id === pet.equippedAccessory) : null;
+    const sub = ['quests', 'bag', 'aspects', 'shop'].includes(appState.kidPetSubtab) ? appState.kidPetSubtab : 'quests';
+    const chestCount = pet.inventory?.mystery_chest || 0;
+    const totalInvCount = Object.values(pet.inventory || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+    const today = todayIso();
+
+    const myChores = appState.data.chores.filter((c) => c.assignedTo === kid.id);
+    const openChores = myChores.filter((c) => c.status !== 'Completed');
+    const myResps = kid.responsibilities || [];
+    const myObs = kid.obligations || [];
+    const activeGoals = appState.data.goals.filter((g) => g.memberId === kid.id && g.status !== 'Completed');
+    const openQuestCount = openChores.length +
+      myResps.filter((r) => r.lastCompletedDate !== today).length +
+      myObs.filter((o) => o.lastCompletedDate !== today).length +
+      activeGoals.length;
+
+    let tabHtml = '';
+    if (sub === 'quests') {
+      tabHtml = `
+        <div class="stack">
+          <div class="grid grid-2">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🧹 Open Chores</h3>
+                  <p class="card-subtitle">Check off chores to earn XP, Starberries &amp; Mystery Loot drops!</p>
+                </div>
+                <span class="badge badge-pine">${openChores.length} open</span>
+              </div>
+              ${openChores.length === 0
+                ? `<div class="empty-state">All assigned chores completed! Great job! 🎉</div>`
+                : `<div class="item-list">
+                    ${openChores.map((c) => `
+                      <div class="item-row kid-pet-quest-row">
+                        <div style="flex:1;min-width:0;">
+                          <div class="item-title">${esc(c.title)}</div>
+                          <div class="item-meta">Effort ${c.effortWeight || 1}/5 · <strong style="color:var(--pine);">+${12 + (c.effortWeight || 1) * 4} XP · +${8 + (c.effortWeight || 1) * 3} 🍓</strong></div>
+                        </div>
+                        ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-toggle-chore="${esc(c.id)}">✓ Complete</button>` : ''}
+                      </div>
+                    `).join('')}
+                  </div>`
+              }
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">📋 Ongoing Responsibilities</h3>
+                  <p class="card-subtitle">Log today’s duties to hatch, grow &amp; unlock new habitats and forms!</p>
+                </div>
+                <span class="badge badge-sage">${myResps.filter((r) => r.lastCompletedDate === today).length}/${myResps.length} today</span>
+              </div>
+              ${myResps.length === 0
+                ? `<div class="empty-state">No responsibilities listed yet.</div>`
+                : `<div class="item-list">
+                    ${myResps.map((r) => {
+                      const doneToday = r.lastCompletedDate === today;
+                      return `
+                        <div class="item-row kid-pet-quest-row ${doneToday ? 'completed' : ''}">
+                          <div style="flex:1;min-width:0;">
+                            <div class="item-title">${esc(r.title)}</div>
+                            <div class="item-meta">${esc(r.frequency)} · <strong style="color:var(--pine);">+${14 + (r.weight || 2) * 3} XP · +${10 + (r.weight || 2) * 2} 🍓</strong></div>
+                          </div>
+                          ${canEdit ? `
+                            <button type="button" class="btn btn-sm ${doneToday ? 'btn-secondary' : 'btn-primary'}" data-check-resp="${esc(kid.id)}|${esc(r.id)}">
+                              ${doneToday ? '✓ Done' : '✓ Log Done'}
+                            </button>
+                          ` : ''}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>`
+              }
+            </section>
+          </div>
+
+          <div class="grid grid-2">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🎓 Fixed Obligations</h3>
+                  <p class="card-subtitle">Check in on school, homework &amp; daily commitments for bond &amp; items!</p>
+                </div>
+                <span class="badge badge-indigo">${myObs.filter((o) => o.lastCompletedDate === today).length}/${myObs.length} today</span>
+              </div>
+              ${myObs.length === 0
+                ? `<div class="empty-state">No obligations listed yet.</div>`
+                : `<div class="item-list">
+                    ${myObs.map((o) => {
+                      const doneToday = o.lastCompletedDate === today;
+                      return `
+                        <div class="item-row kid-pet-quest-row ${doneToday ? 'completed' : ''}">
+                          <div style="flex:1;min-width:0;">
+                            <div class="item-title">${esc(o.title)}</div>
+                            <div class="item-meta">${esc(o.category)} (${o.hoursPerWeek} hrs/wk) · <strong style="color:var(--indigo);">+${16 + Math.max(1, Math.min(10, Number(o.hoursPerWeek) || 2))} XP · +12 🍓</strong></div>
+                          </div>
+                          ${canEdit ? `
+                            <button type="button" class="btn btn-sm ${doneToday ? 'btn-secondary' : 'btn-primary'}" data-check-ob="${esc(kid.id)}|${esc(o.id)}">
+                              ${doneToday ? '✓ Checked In' : '✓ Check In'}
+                            </button>
+                          ` : ''}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>`
+              }
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🏆 Goals &amp; Care Bonus Quests</h3>
+                  <p class="card-subtitle">Big rewards (+45 XP &amp; guaranteed rare drop on Goals; +25 XP on Helping Others!)</p>
+                </div>
+              </div>
+              <div class="item-list">
+                ${activeGoals.map((g) => `
+                  <div class="item-row kid-pet-quest-row">
+                    <div style="flex:1;min-width:0;">
+                      <div class="item-title">🎯 ${esc(g.title)}</div>
+                      <div class="item-meta">${g.progress}% done · <strong style="color:var(--ochre);">+45 XP · +35 🍓 · Rare Drop!</strong></div>
+                    </div>
+                    ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-complete-goal="${esc(g.id)}">🏆 Complete</button>` : ''}
+                  </div>
+                `).join('')}
+                <div class="item-row kid-pet-quest-row">
+                  <div style="flex:1;min-width:0;">
+                    <div class="item-title">🤝 Fulfill a Family Member’s Need</div>
+                    <div class="item-meta">Help Mom, Wayne, or someone at home · <strong style="color:var(--pine);">+25 XP · +20 🍓 · Guaranteed Item!</strong></div>
+                  </div>
+                  ${canEdit ? `<button type="button" class="btn btn-sm btn-secondary" data-log-fulfill-as="${esc(kid.id)}">+ Log Help</button>` : ''}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+    } else if (sub === 'bag') {
+      const ownedItems = KID_PET_ITEMS.filter((it) => (pet.inventory[it.id] || 0) > 0);
+      tabHtml = `
+        <div class="stack">
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">🎁 Special Treats, Elixirs &amp; Mystery Chests</h3>
+                <p class="card-subtitle">Earned by finishing chores, responsibilities, obligations &amp; care acts.</p>
+              </div>
+              <span class="badge badge-ochre">${totalInvCount} item${totalInvCount === 1 ? '' : 's'}</span>
+            </div>
+            ${ownedItems.length === 0
+              ? `<div class="empty-state">Your backpack is empty — complete tasks in <strong>Pet Quests</strong> or buy treats in the <strong>Pet Boutique</strong>!</div>`
+              : `<div class="kid-pet-grid">
+                  ${ownedItems.map((it) => {
+                    const count = pet.inventory[it.id] || 0;
+                    return `
+                      <div class="kid-pet-tile owned">
+                        <div class="row-between">
+                          <span style="font-size:1.55rem;">${it.icon}</span>
+                          <span class="badge badge-pine tabular">×${count}</span>
+                        </div>
+                        <div style="font-weight:700;font-size:0.9rem;">${esc(it.name)}</div>
+                        <div style="font-size:0.76rem;color:var(--text-secondary);flex:1;">${esc(it.desc)}</div>
+                        ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" data-kidpet-use-item="${esc(kid.id)}|${esc(it.id)}">${it.isChest ? '🎁 Open Chest!' : 'Use Item'}</button>` : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>`
+            }
+          </section>
+
+          <div class="grid grid-2">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">👑 Wearable Accessories (${pet.unlockedAccessories.length}/${KID_PET_ACCESSORIES.length})</h3>
+                  <p class="card-subtitle">Hatched pets can wear special accessories right on screen!</p>
+                </div>
+              </div>
+              <div class="kid-pet-grid">
+                ${KID_PET_ACCESSORIES.map((a) => {
+                  const unlocked = pet.unlockedAccessories.includes(a.id);
+                  const equipped = pet.equippedAccessory === a.id;
+                  return `
+                    <div class="kid-pet-tile ${unlocked ? 'owned' : 'locked'} ${equipped ? 'equipped' : ''}">
+                      <div class="row-between">
+                        <span style="font-size:1.45rem;">${a.icon}</span>
+                        <span class="badge ${equipped ? 'badge-sage' : (unlocked ? 'badge-pine' : 'badge-neutral')}">${equipped ? 'Equipped' : (unlocked ? a.rarity : 'Locked')}</span>
+                      </div>
+                      <div style="font-weight:700;font-size:0.88rem;">${esc(a.name)}</div>
+                      <div style="font-size:0.75rem;color:var(--text-secondary);flex:1;">${esc(a.desc)}</div>
+                      ${unlocked && canEdit ? `<button type="button" class="btn btn-sm ${equipped ? 'btn-secondary' : 'btn-primary'}" data-kidpet-equip-acc="${esc(kid.id)}|${esc(a.id)}">${equipped ? 'Remove' : 'Equip'}</button>` : (!unlocked ? `<span style="font-size:0.74rem;color:var(--text-muted);">Find in drops or 🍓 ${a.cost}</span>` : '')}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🏡 Habitat Decor (${pet.unlockedDecor.length}/${KID_PET_DECOR.length})</h3>
+                  <p class="card-subtitle">Place up to 3 special items in your pet’s yard (${pet.equippedDecor.length}/3 placed).</p>
+                </div>
+              </div>
+              <div class="kid-pet-grid">
+                ${KID_PET_DECOR.map((d) => {
+                  const unlocked = pet.unlockedDecor.includes(d.id);
+                  const placed = pet.equippedDecor.includes(d.id);
+                  return `
+                    <div class="kid-pet-tile ${unlocked ? 'owned' : 'locked'} ${placed ? 'equipped' : ''}">
+                      <div class="row-between">
+                        <span style="font-size:1.45rem;">${d.icon}</span>
+                        <span class="badge ${placed ? 'badge-sage' : (unlocked ? 'badge-pine' : 'badge-neutral')}">${placed ? 'In Yard' : (unlocked ? 'Owned' : 'Locked')}</span>
+                      </div>
+                      <div style="font-weight:700;font-size:0.88rem;">${esc(d.name)}</div>
+                      <div style="font-size:0.75rem;color:var(--text-secondary);flex:1;">${esc(d.desc)}</div>
+                      ${unlocked && canEdit ? `<button type="button" class="btn btn-sm ${placed ? 'btn-secondary' : 'btn-primary'}" data-kidpet-toggle-decor="${esc(kid.id)}|${esc(d.id)}">${placed ? 'Put Away' : 'Place in Yard'}</button>` : (!unlocked ? `<span style="font-size:0.74rem;color:var(--text-muted);">Find in drops or 🍓 ${d.cost}</span>` : '')}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+    } else if (sub === 'aspects') {
+      tabHtml = `
+        <div class="stack">
+          <div class="grid grid-2">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🦊 Companion Species (${pet.unlockedSpecies.length}/${KID_PET_SPECIES.length})</h3>
+                  <p class="card-subtitle">Switch your companion’s pixel species anytime (hatches at Level 2).</p>
+                </div>
+              </div>
+              <div class="kid-pet-grid">
+                ${KID_PET_SPECIES.map((s) => {
+                  const unlocked = pet.unlockedSpecies.includes(s.id);
+                  const active = pet.species === s.id;
+                  return `
+                    <div class="kid-pet-tile ${unlocked ? 'owned' : 'locked'} ${active ? 'equipped' : ''}">
+                      <div class="row-between">
+                        <span style="font-size:1.55rem;">${s.icon}</span>
+                        <span class="badge ${active ? 'badge-sage' : (unlocked ? 'badge-pine' : 'badge-neutral')}">${active ? 'Active' : (unlocked ? 'Unlocked' : 'Locked')}</span>
+                      </div>
+                      <div style="font-weight:700;font-size:0.9rem;">${esc(s.name)}</div>
+                      <div style="font-size:0.75rem;color:var(--text-secondary);flex:1;">${esc(s.unlockText)}</div>
+                      ${unlocked && canEdit && !active ? `<button type="button" class="btn btn-sm btn-primary" data-kidpet-set-species="${esc(kid.id)}|${esc(s.id)}">Choose Form</button>` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🎨 Coat Color Palettes (${pet.unlockedPalettes.length}/${KID_PET_PALETTES.length})</h3>
+                  <p class="card-subtitle">Unlock new pixel coat palettes through chores, duties &amp; leveling!</p>
+                </div>
+              </div>
+              <div class="kid-pet-grid">
+                ${KID_PET_PALETTES.map((p) => {
+                  const unlocked = pet.unlockedPalettes.includes(p.id);
+                  const active = pet.palette === p.id;
+                  return `
+                    <div class="kid-pet-tile ${unlocked ? 'owned' : 'locked'} ${active ? 'equipped' : ''}">
+                      <div class="row-between">
+                        <div class="row" style="gap:4px;">
+                          ${p.swatch.map((col) => `<span style="width:14px;height:14px;border-radius:3px;background:${col};border:1px solid rgba(0,0,0,0.2);display:inline-block;"></span>`).join('')}
+                        </div>
+                        <span class="badge ${active ? 'badge-sage' : (unlocked ? 'badge-pine' : 'badge-neutral')}">${active ? 'Active' : (unlocked ? 'Unlocked' : 'Locked')}</span>
+                      </div>
+                      <div style="font-weight:700;font-size:0.88rem;">${esc(p.name)}</div>
+                      <div style="font-size:0.75rem;color:var(--text-secondary);flex:1;">${esc(p.unlockText)}</div>
+                      ${unlocked && canEdit && !active ? `<button type="button" class="btn btn-sm btn-primary" data-kidpet-set-palette="${esc(kid.id)}|${esc(p.id)}">Apply Coat</button>` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+          </div>
+
+          <div class="grid grid-2">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🏞️ Pixel Habitats (${pet.unlockedHabitats.length}/${KID_PET_HABITATS.length})</h3>
+                  <p class="card-subtitle">Unlock new worlds for your pet to live and play in.</p>
+                </div>
+              </div>
+              <div class="kid-pet-grid">
+                ${KID_PET_HABITATS.map((h) => {
+                  const unlocked = pet.unlockedHabitats.includes(h.id);
+                  const active = pet.habitat === h.id;
+                  return `
+                    <div class="kid-pet-tile ${unlocked ? 'owned' : 'locked'} ${active ? 'equipped' : ''}">
+                      <div class="row-between">
+                        <span style="font-size:1.5rem;">${h.icon}</span>
+                        <span class="badge ${active ? 'badge-sage' : (unlocked ? 'badge-pine' : 'badge-neutral')}">${active ? 'Active' : (unlocked ? 'Unlocked' : 'Locked')}</span>
+                      </div>
+                      <div style="font-weight:700;font-size:0.88rem;">${esc(h.name)}</div>
+                      <div style="font-size:0.75rem;color:var(--text-secondary);flex:1;">${esc(h.unlockText)}</div>
+                      ${unlocked && canEdit && !active ? `<button type="button" class="btn btn-sm btn-primary" data-kidpet-set-habitat="${esc(kid.id)}|${esc(h.id)}">Visit World</button>` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">✨ Tricks &amp; Evolution Stages</h3>
+                  <p class="card-subtitle">Pet grows across 5 stages: Egg → Hatchling → Sprout → Guardian → Legend.</p>
+                </div>
+              </div>
+              <div class="stack" style="gap:10px;">
+                <div class="kid-pet-stage-roadmap">
+                  ${KID_PET_STAGES.map((st) => `
+                    <div class="kid-stage-pill ${info.level >= st.minLevel ? 'unlocked' : ''}">
+                      <span>${st.emoji}</span>
+                      <span>Lv.${st.minLevel}+ ${esc(st.label)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+                <div class="kid-pet-grid">
+                  ${KID_PET_TRICKS.map((tr) => {
+                    const unlocked = pet.unlockedTricks.includes(tr.id);
+                    return `
+                      <div class="kid-pet-tile ${unlocked ? 'owned' : 'locked'}">
+                        <div class="row-between">
+                          <span style="font-size:1.35rem;">${tr.icon}</span>
+                          <span class="badge ${unlocked ? 'badge-pine' : 'badge-neutral'}">${unlocked ? 'Unlocked' : 'Locked'}</span>
+                        </div>
+                        <div style="font-weight:700;font-size:0.86rem;">${esc(tr.name)}</div>
+                        <div style="font-size:0.74rem;color:var(--text-secondary);flex:1;">${esc(tr.unlockText)}</div>
+                        ${unlocked && canEdit ? `<button type="button" class="btn btn-sm btn-secondary" data-kidpet-trick="${esc(kid.id)}|${esc(tr.id)}">Perform!</button>` : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+    } else {
+      const unlockables = [
+        ...KID_PET_ACCESSORIES.filter((a) => !pet.unlockedAccessories.includes(a.id)).map((a) => ({ kind: 'accessory', id: a.id, name: a.name, icon: a.icon, cost: a.cost, desc: `Accessory · ${a.desc}` })),
+        ...KID_PET_DECOR.filter((d) => !pet.unlockedDecor.includes(d.id)).map((d) => ({ kind: 'decor', id: d.id, name: d.name, icon: d.icon, cost: d.cost, desc: `Habitat Decor · ${d.desc}` })),
+        ...KID_PET_PALETTES.filter((p) => !pet.unlockedPalettes.includes(p.id)).map((p) => ({ kind: 'palette', id: p.id, name: p.name, icon: '🎨', cost: p.cost, desc: `Coat Palette · ${p.unlockText}` })),
+        ...KID_PET_HABITATS.filter((h) => !pet.unlockedHabitats.includes(h.id)).map((h) => ({ kind: 'habitat', id: h.id, name: h.name, icon: h.icon, cost: h.cost, desc: `Habitat · ${h.unlockText}` })),
+        ...KID_PET_SPECIES.filter((s) => !pet.unlockedSpecies.includes(s.id)).map((s) => ({ kind: 'species', id: s.id, name: s.name, icon: s.icon, cost: s.cost, desc: `Companion Form · ${s.unlockText}` })),
+      ];
+
+      tabHtml = `
+        <div class="stack">
+          <div class="grid grid-2">
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">🛍️ Starberry Boutique</h3>
+                  <p class="card-subtitle">Spend Starberries earned from chores &amp; duties (never touches real family money!)</p>
+                </div>
+                <span class="badge badge-ochre tabular">🍓 ${pet.coins} Starberries</span>
+              </div>
+              <div class="kid-pet-grid">
+                ${KID_PET_ITEMS.map((it) => `
+                  <div class="kid-pet-tile owned">
+                    <div class="row-between">
+                      <span style="font-size:1.45rem;">${it.icon}</span>
+                      <span class="badge badge-ochre tabular">🍓 ${it.cost}</span>
+                    </div>
+                    <div style="font-weight:700;font-size:0.88rem;">${esc(it.name)}</div>
+                    <div style="font-size:0.75rem;color:var(--text-secondary);flex:1;">${esc(it.desc)}</div>
+                    ${canEdit ? `<button type="button" class="btn btn-sm btn-primary" ${pet.coins < it.cost ? 'disabled' : ''} data-kidpet-buy="item|${esc(kid.id)}|${esc(it.id)}">Buy (🍓 ${it.cost})</button>` : ''}
+                  </div>
+                `).join('')}
+              </div>
+              ${unlockables.length > 0 ? `
+                <h4 style="margin:16px 0 8px;font-family:var(--font-serif);font-size:0.95rem;">Early-Unlock Special Aspects &amp; Gear</h4>
+                <div class="kid-pet-grid">
+                  ${unlockables.map((u) => `
+                    <div class="kid-pet-tile">
+                      <div class="row-between">
+                        <span style="font-size:1.4rem;">${u.icon}</span>
+                        <span class="badge badge-ochre tabular">🍓 ${u.cost}</span>
+                      </div>
+                      <div style="font-weight:700;font-size:0.86rem;">${esc(u.name)}</div>
+                      <div style="font-size:0.74rem;color:var(--text-secondary);flex:1;">${esc(u.desc)}</div>
+                      ${canEdit ? `<button type="button" class="btn btn-sm btn-secondary" ${pet.coins < u.cost ? 'disabled' : ''} data-kidpet-buy="${esc(u.kind)}|${esc(kid.id)}|${esc(u.id)}">Unlock (🍓 ${u.cost})</button>` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `<div class="empty-state" style="margin-top:12px;">🎉 You’ve unlocked every single Aspect, Accessory, and Decor item!</div>`}
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">📜 Adventure &amp; Loot Log</h3>
+                  <p class="card-subtitle">Chores: ${pet.stats.choresDone} · Responsibilities: ${pet.stats.responsibilitiesDone} · Obligations: ${pet.stats.obligationsDone} · Goals: ${pet.stats.goalsDone}</p>
+                </div>
+              </div>
+              ${pet.recentEvents.length === 0
+                ? `<div class="empty-state">No events yet — complete your first chore or responsibility!</div>`
+                : `<div class="item-list">
+                    ${pet.recentEvents.map((ev) => `
+                      <div class="item-row">
+                        <div class="row" style="gap:10px;">
+                          <span style="font-size:1.25rem;">${esc(ev.icon || '🐾')}</span>
+                          <div>
+                            <div style="font-size:0.88rem;font-weight:600;">${esc(ev.text)}</div>
+                            <div style="font-size:0.74rem;color:var(--text-muted);">${esc(ev.date || '')}</div>
+                          </div>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>`
+              }
+            </section>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="stack">
+        <section class="card pixel-pet-stage-card">
+          <div class="pixel-pet-stage-grid">
+            <div class="pixel-pet-handheld">
+              <div class="pixel-pet-bezel-top">
+                <span>PIXEL PET · ${esc(hab.name)}</span>
+                <span>${info.stage.emoji} Lv.${info.level}</span>
+              </div>
+              <div class="pixel-pet-screen-wrap">
+                <canvas id="pixel-pet-canvas" class="pixel-pet-canvas" width="200" height="140" data-kid-pet-id="${esc(kid.id)}"></canvas>
+              </div>
+              ${canEdit ? `
+                <div class="pixel-pet-controls-row">
+                  <button type="button" class="btn btn-sm btn-primary" data-kidpet-action="pet|${esc(kid.id)}">🤚 Pet</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-kidpet-action="feed|${esc(kid.id)}">🍓 Feed Berry</button>
+                  <button type="button" class="btn btn-sm btn-secondary" data-kidpet-action="brush|${esc(kid.id)}">✨ Brush</button>
+                  <button type="button" class="btn btn-sm btn-ghost" data-kidpet-toggle-sound title="Toggle retro sound chimes">${appState.kidPetSound ? '🔊' : '🔇'}</button>
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="pixel-pet-stats-panel">
+              <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+                <div class="row" style="gap:8px;flex-wrap:wrap;">
+                  <h2 style="margin:0;font-family:var(--font-serif);font-size:1.35rem;">
+                    ${info.stage.id === 'egg' ? '🥚' : sp.icon} ${esc(pet.name)}
+                  </h2>
+                  ${canEdit ? `<button type="button" class="btn btn-sm btn-ghost" data-kidpet-rename="${esc(kid.id)}" title="Rename pet">✎</button>` : ''}
+                </div>
+                <div class="row" style="gap:6px;flex-wrap:wrap;">
+                  <span class="badge badge-pine">${esc(info.stage.label)} · ${info.stage.id === 'egg' ? 'Mystery Egg' : esc(sp.name)}</span>
+                  <span class="badge badge-ochre tabular">🍓 ${pet.coins} Starberries</span>
+                </div>
+              </div>
+
+              <div class="pixel-pet-xp-box">
+                <div class="row-between" style="font-size:0.82rem;margin-bottom:5px;">
+                  <strong>Level ${info.level} Growth (${pet.xp} Total XP)</strong>
+                  <span class="tabular" style="color:var(--text-secondary);">
+                    ${info.stage.id === 'egg' ? `${Math.max(0, 40 - pet.xp)} XP to hatch!` : `${info.xpToNext} XP to Lv.${info.level + 1}`}
+                  </span>
+                </div>
+                <div class="meter-track" style="height:12px;">
+                  <div class="meter-fill ochre" style="width:${info.pct}%;"></div>
+                </div>
+                <div style="font-size:0.76rem;color:var(--text-secondary);margin-top:4px;">
+                  ${esc(info.stage.desc)}${acc ? ` · Wearing ${acc.icon} ${esc(acc.name)}` : ''}
+                </div>
+              </div>
+
+              ${chestCount > 0 && canEdit ? `
+                <div class="pixel-pet-chest-banner">
+                  <div>
+                    <strong>🎁 You have ${chestCount} Mystery Loot Chest${chestCount === 1 ? '' : 's'}!</strong>
+                    <div style="font-size:0.78rem;color:var(--text-secondary);">Open it for a guaranteed special item, accessory, or habitat decor!</div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-primary" data-kidpet-use-item="${esc(kid.id)}|mystery_chest">🎁 Open Now</button>
+                </div>
+              ` : ''}
+
+              <div class="kid-pet-meters">
+                <div>
+                  <div class="row-between" style="font-size:0.8rem;margin-bottom:4px;">
+                    <span>❤️ Happiness</span>
+                    <strong class="tabular">${care.happiness}%</strong>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill terracotta" style="width:${care.happiness}%;"></div></div>
+                </div>
+                <div>
+                  <div class="row-between" style="font-size:0.8rem;margin-bottom:4px;">
+                    <span>🍎 Fullness</span>
+                    <strong class="tabular">${care.fullness}%</strong>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill sage" style="width:${care.fullness}%;"></div></div>
+                </div>
+                <div>
+                  <div class="row-between" style="font-size:0.8rem;margin-bottom:4px;">
+                    <span>✨ Sparkle</span>
+                    <strong class="tabular">${care.sparkle}%</strong>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill indigo" style="width:${care.sparkle}%;"></div></div>
+                </div>
+              </div>
+
+              ${canEdit ? `
+                <div>
+                  <div style="font-size:0.76rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Unlocked Tricks</div>
+                  <div class="row" style="gap:6px;flex-wrap:wrap;">
+                    ${(pet.unlockedTricks || ['boop']).map((trId) => {
+                      const tr = KID_PET_TRICKS.find((x) => x.id === trId);
+                      return tr ? `<button type="button" class="btn btn-sm btn-secondary" data-kidpet-trick="${esc(kid.id)}|${esc(tr.id)}">${tr.icon} ${esc(tr.name)}</button>` : '';
+                    }).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        </section>
+
+        <div class="tabs">
+          <button type="button" class="tab-btn ${sub === 'quests' ? 'active' : ''}" data-kidpet-subtab="quests">🎯 Pet Quests (${openQuestCount})</button>
+          <button type="button" class="tab-btn ${sub === 'bag' ? 'active' : ''}" data-kidpet-subtab="bag">🎒 Backpack &amp; Gear (${totalInvCount})</button>
+          <button type="button" class="tab-btn ${sub === 'aspects' ? 'active' : ''}" data-kidpet-subtab="aspects">✨ Aspects &amp; Forms</button>
+          <button type="button" class="tab-btn ${sub === 'shop' ? 'active' : ''}" data-kidpet-subtab="shop">🛍️ Pet Boutique &amp; Log</button>
+        </div>
+
+        ${tabHtml}
+      </div>
+    `;
+  }
+
+  function renderKidPetStandaloneView() {
+    const me = currentMember();
+    if (!isChildMember(me)) return '';
+    return renderKidPetWorkspace(me.id);
+  }
+
   function renderKidsBudgetView() {
     const kids = getChildMembers();
     const viewerMe = currentMember();
@@ -15978,6 +17705,10 @@
 
     const activeWishGoals = ks.kb.savingsGoals.filter((g) => !g.purchased);
     const purchasedWishGoals = ks.kb.savingsGoals.filter((g) => g.purchased);
+    const pet = getKidPet(selectedKidId);
+    const petInfo = pet ? computeKidPetLevelInfo(pet.xp) : null;
+    const petSpecies = pet ? (KID_PET_SPECIES.find((s) => s.id === pet.species) || KID_PET_SPECIES[0]) : null;
+    const kidsSubTab = appState.kidsSectionTab === 'pet' ? 'pet' : 'budget';
 
     return `
       <div class="stack">
@@ -16000,6 +17731,24 @@
             }).join('')}
           </div>
         ` : ''}
+
+        <!-- Kids-Only Section Tabs (Budget Planner vs Pixel Pet Game) -->
+        <div class="kid-section-nav-bar">
+          <div class="tabs" style="margin:0;">
+            <button type="button" class="tab-btn ${kidsSubTab === 'budget' ? 'active' : ''}" data-kids-section-tab="budget">🎒 Kids Budget Planner</button>
+            <button type="button" class="tab-btn ${kidsSubTab === 'pet' ? 'active' : ''}" data-kids-section-tab="pet">
+              ${petInfo ? `${petInfo.stage.id === 'egg' ? '🥚' : petSpecies.icon} Pixel Pet (Lv.${petInfo.level})` : '🐾 Pixel Pet'}
+            </button>
+          </div>
+          ${pet && kidsSubTab === 'budget' ? `
+            <div class="kid-pet-mini-strip">
+              <span>${petInfo.stage.id === 'egg' ? '🥚' : petSpecies.icon} <strong>${esc(pet.name)}</strong> · Lv.${petInfo.level} ${esc(petInfo.stage.label)} · 🍓 ${pet.coins}</span>
+              <button type="button" class="btn btn-sm btn-primary" data-kids-section-tab="pet">Play Pixel Pet →</button>
+            </div>
+          ` : ''}
+        </div>
+
+        ${kidsSubTab === 'pet' ? renderKidPetWorkspace(selectedKidId) : `
 
         <!-- Kid Budget Hero Banner -->
         <section class="kid-hero-banner">
@@ -16389,6 +18138,7 @@
             </div>
           </section>
         ` : ''}
+        `}
       </div>
     `;
   }
@@ -17844,6 +19594,7 @@
     needs: { title: 'Needs & Emotional Care', subtitle: 'Track personal needs, how members fulfill each other’s needs, and emotional given/taken' },
     rewards: { title: 'Goals, Achievements & Rewards', subtitle: 'Celebrate completed milestones and redeem earned points in the family reward catalog' },
     finances: { title: 'Budget Planner', subtitle: 'Real-life household budget planning for Parents & hands-on budgeting practice for Kids' },
+    kidspet: { title: 'Pixel Pet Adventure', subtitle: 'Complete chores, responsibilities, obligations & goals to grow your pixel pet and unlock items & aspects!' },
     advice: { title: 'AI Advice Chat', subtitle: 'Chat with Free AI (not a) Therapist right inside HearthScale — reference tool only, not licensed therapy' },
     partners: { title: 'Knot & Weave', subtitle: 'Private space for mutually linked partners & Admin — live mood, horniness, pokes & purrs, intimacy, trust, happiness, and love' },
     access: { title: 'Profiles & Access', subtitle: 'Admin controls, personal member profiles, and sign-in PIN security' },
@@ -17932,6 +19683,13 @@
     const partnerNavBtn = document.getElementById('nav-partner-space');
     if (partnerNavBtn) partnerNavBtn.classList.toggle('hidden', !hasPartnerAccess);
     if (appState.currentView === 'partners' && !hasPartnerAccess) {
+      appState.currentView = 'overview';
+    }
+    // Enforce Kids-only Pixel Pet sidebar nav visibility & route guard
+    const viewerIsChild = isChildMember(currentMember());
+    const pixelPetNavBtn = document.getElementById('nav-pixel-pet');
+    if (pixelPetNavBtn) pixelPetNavBtn.classList.toggle('hidden', !viewerIsChild);
+    if (appState.currentView === 'kidspet' && !viewerIsChild) {
       appState.currentView = 'overview';
     }
     document.body.classList.toggle('view-partners', appState.currentView === 'partners');
@@ -18035,6 +19793,7 @@
     else if (appState.currentView === 'needs') content.innerHTML = renderNeedsView();
     else if (appState.currentView === 'rewards') content.innerHTML = renderRewardsView();
     else if (appState.currentView === 'finances') content.innerHTML = renderFinancesView();
+    else if (appState.currentView === 'kidspet') content.innerHTML = renderKidPetStandaloneView();
     else if (appState.currentView === 'partners') {
       content.innerHTML = renderPartnersView();
       PartnerMediaStore.hydrateMediaIn(content);
@@ -18070,11 +19829,16 @@
         }
       }
     }
+    startKidPetAnimationLoop();
   }
 
   function switchView(view) {
     if (view === 'partners' && !canAccessPartnerSpace()) {
       showToast('Knot & Weave is restricted to mutually linked partners and Admin');
+      return;
+    }
+    if (view === 'kidspet' && !isChildMember(currentMember())) {
+      showToast('Pixel Pet is exclusive to Kid profiles');
       return;
     }
     if (view !== 'advice' && appState.adviceChatExpanded) {
@@ -18871,8 +20635,215 @@
       }
       if (target.dataset.openKidBudget) {
         appState.budgetTab = 'kids';
+        appState.kidsSectionTab = 'budget';
         appState.budgetSelectedKidId = target.dataset.openKidBudget;
         return switchView('finances');
+      }
+      if (target.dataset.kidsSectionTab) {
+        appState.kidsSectionTab = target.dataset.kidsSectionTab === 'pet' ? 'pet' : 'budget';
+        return renderApp();
+      }
+      if (target.dataset.openKidPet) {
+        const kidId = target.dataset.openKidPet;
+        if (isChildMember(currentMember()) && currentMemberId() === kidId) {
+          return switchView('kidspet');
+        }
+        appState.budgetTab = 'kids';
+        appState.kidsSectionTab = 'pet';
+        appState.budgetSelectedKidId = kidId;
+        return switchView('finances');
+      }
+      if (target.dataset.kidpetSubtab) {
+        appState.kidPetSubtab = target.dataset.kidpetSubtab;
+        return renderApp();
+      }
+      if (target.hasAttribute('data-kidpet-toggle-sound')) {
+        appState.kidPetSound = !appState.kidPetSound;
+        if (appState.kidPetSound) playKidPetChime('happy');
+        return renderApp();
+      }
+      if (target.dataset.kidpetRename) {
+        const kidId = target.dataset.kidpetRename;
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (!pet) return;
+        const nextName = prompt('Name your Pixel Pet:', pet.name || 'Pip');
+        if (nextName === null) return;
+        const clean = nextName.trim().slice(0, 28);
+        if (!clean) return;
+        pet.name = clean;
+        persistState();
+        renderApp();
+        showToast(`Renamed Pixel Pet to ${clean}!`);
+        return;
+      }
+      if (target.dataset.kidpetAction) {
+        const [act, kidId] = target.dataset.kidpetAction.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (!pet) return;
+        const care = getKidPetCareStats(pet);
+        if (act === 'pet') {
+          pet.happiness = Math.min(100, care.happiness + 12);
+          pet.fullness = care.fullness;
+          pet.sparkle = Math.min(100, care.sparkle + 4);
+          pet.lastCareAt = new Date().toISOString();
+          triggerKidPetAnim('happy', { text: '♥ HAPPY!' });
+          persistState();
+          renderApp();
+          showToast(`💖 ${pet.name} loved the head pats!`);
+        } else if (act === 'feed') {
+          if ((pet.inventory.sunberry || 0) > 0) {
+            return applyKidPetInventoryItem(kidId, 'sunberry');
+          }
+          pet.fullness = Math.min(100, care.fullness + 10);
+          pet.happiness = Math.min(100, care.happiness + 5);
+          pet.sparkle = care.sparkle;
+          pet.lastCareAt = new Date().toISOString();
+          triggerKidPetAnim('eat', { text: 'YUM!' });
+          persistState();
+          renderApp();
+          showToast(`🍓 Fed ${pet.name} a free meadow berry (+10 Fullness)!`);
+        } else if (act === 'brush') {
+          pet.sparkle = Math.min(100, care.sparkle + 15);
+          pet.happiness = Math.min(100, care.happiness + 6);
+          pet.fullness = care.fullness;
+          pet.lastCareAt = new Date().toISOString();
+          triggerKidPetAnim('sparkle', { text: '✨ SHINE!' });
+          persistState();
+          renderApp();
+          showToast(`✨ ${pet.name} is sparkling clean!`);
+        }
+        return;
+      }
+      if (target.dataset.kidpetTrick) {
+        const [kidId, trickId] = target.dataset.kidpetTrick.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        const tr = KID_PET_TRICKS.find((x) => x.id === trickId);
+        if (!pet || !tr || !pet.unlockedTricks.includes(trickId)) return;
+        const care = getKidPetCareStats(pet);
+        pet.happiness = Math.min(100, care.happiness + 6);
+        pet.fullness = care.fullness;
+        pet.sparkle = care.sparkle;
+        pet.lastCareAt = new Date().toISOString();
+        triggerKidPetAnim('trick', { trickId, text: tr.name.toUpperCase(), duration: 2400 });
+        persistState();
+        renderApp();
+        return;
+      }
+      if (target.dataset.kidpetUseItem) {
+        const [kidId, itemId] = target.dataset.kidpetUseItem.split('|');
+        return applyKidPetInventoryItem(kidId, itemId);
+      }
+      if (target.dataset.kidpetEquipAcc) {
+        const [kidId, accId] = target.dataset.kidpetEquipAcc.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (!pet || !pet.unlockedAccessories.includes(accId)) return;
+        pet.equippedAccessory = pet.equippedAccessory === accId ? null : accId;
+        triggerKidPetAnim('sparkle', { text: pet.equippedAccessory ? 'EQUIPPED!' : 'REMOVED' });
+        persistState();
+        renderApp();
+        return;
+      }
+      if (target.dataset.kidpetToggleDecor) {
+        const [kidId, decId] = target.dataset.kidpetToggleDecor.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (!pet || !pet.unlockedDecor.includes(decId)) return;
+        if (pet.equippedDecor.includes(decId)) {
+          pet.equippedDecor = pet.equippedDecor.filter((x) => x !== decId);
+        } else {
+          if (pet.equippedDecor.length >= 3) {
+            return showToast('Max 3 decor items in the yard — put one away first!');
+          }
+          pet.equippedDecor.push(decId);
+        }
+        persistState();
+        renderApp();
+        return;
+      }
+      if (target.dataset.kidpetSetSpecies) {
+        const [kidId, spId] = target.dataset.kidpetSetSpecies.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (pet && pet.unlockedSpecies.includes(spId)) {
+          pet.species = spId;
+          triggerKidPetAnim('sparkle', { text: 'NEW FORM!' });
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.kidpetSetPalette) {
+        const [kidId, palId] = target.dataset.kidpetSetPalette.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (pet && pet.unlockedPalettes.includes(palId)) {
+          pet.palette = palId;
+          triggerKidPetAnim('sparkle', { text: 'NEW COAT!' });
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.kidpetSetHabitat) {
+        const [kidId, habId] = target.dataset.kidpetSetHabitat.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (pet && pet.unlockedHabitats.includes(habId)) {
+          pet.habitat = habId;
+          triggerKidPetAnim('sparkle', { text: 'NEW WORLD!' });
+          persistState();
+          renderApp();
+        }
+        return;
+      }
+      if (target.dataset.kidpetBuy) {
+        const [kind, kidId, id] = target.dataset.kidpetBuy.split('|');
+        if (!guardKidPetEdit(kidId)) return;
+        const pet = getKidPet(kidId);
+        if (!pet) return;
+        let item = null;
+        if (kind === 'item') item = KID_PET_ITEMS.find((x) => x.id === id);
+        else if (kind === 'accessory') item = KID_PET_ACCESSORIES.find((x) => x.id === id);
+        else if (kind === 'decor') item = KID_PET_DECOR.find((x) => x.id === id);
+        else if (kind === 'palette') item = KID_PET_PALETTES.find((x) => x.id === id);
+        else if (kind === 'habitat') item = KID_PET_HABITATS.find((x) => x.id === id);
+        else if (kind === 'species') item = KID_PET_SPECIES.find((x) => x.id === id);
+        if (!item) return;
+        if (pet.coins < item.cost) return showToast(`Need ${item.cost - pet.coins} more 🍓 Starberries!`);
+        pet.coins -= item.cost;
+        if (kind === 'item') {
+          pet.inventory[item.id] = (pet.inventory[item.id] || 0) + 1;
+          pushKidPetEvent(pet, item.icon, `Bought ${item.name} in the Boutique!`);
+        } else if (kind === 'accessory') {
+          if (!pet.unlockedAccessories.includes(item.id)) pet.unlockedAccessories.push(item.id);
+          pet.equippedAccessory = item.id;
+          pushKidPetEvent(pet, item.icon, `Unlocked & equipped ${item.name}!`);
+        } else if (kind === 'decor') {
+          if (!pet.unlockedDecor.includes(item.id)) pet.unlockedDecor.push(item.id);
+          if (pet.equippedDecor.length < 3 && !pet.equippedDecor.includes(item.id)) pet.equippedDecor.push(item.id);
+          pushKidPetEvent(pet, item.icon, `Unlocked habitat item: ${item.name}!`);
+        } else if (kind === 'palette') {
+          if (!pet.unlockedPalettes.includes(item.id)) pet.unlockedPalettes.push(item.id);
+          pet.palette = item.id;
+          pushKidPetEvent(pet, '🎨', `Unlocked coat palette: ${item.name}!`);
+        } else if (kind === 'habitat') {
+          if (!pet.unlockedHabitats.includes(item.id)) pet.unlockedHabitats.push(item.id);
+          pet.habitat = item.id;
+          pushKidPetEvent(pet, item.icon, `Unlocked habitat: ${item.name}!`);
+        } else if (kind === 'species') {
+          if (!pet.unlockedSpecies.includes(item.id)) pet.unlockedSpecies.push(item.id);
+          pet.species = item.id;
+          pushKidPetEvent(pet, item.icon, `Unlocked companion form: ${item.name}!`);
+        }
+        triggerKidPetAnim('sparkle', { text: 'UNLOCKED!' });
+        persistState();
+        renderApp();
+        showToast(`🛍️ Got ${item.name}!`);
+        return;
       }
       if (target.dataset.parentSubtab) {
         appState.budgetParentSubtab = target.dataset.parentSubtab;
@@ -19209,8 +21180,14 @@
         const item = ms.items.find((x) => x.id === itemId);
         if (item) {
           item.done = !item.done;
+          let petMsg = '';
+          if (item.done && pk !== 'admin') {
+            const pr = awardKidPetForTask(pk, { kind: 'mindspace', sourceId: item.id, title: item.text });
+            if (pr?.summaryText) petMsg = pr.summaryText;
+          }
           persistState();
           renderApp();
+          if (petMsg) showToast(petMsg);
         }
         return;
       }
@@ -19284,8 +21261,14 @@
         const item = ms.notepad.items.find((x) => x.id === itemId);
         if (item) {
           item.done = !item.done;
+          let petMsg = '';
+          if (item.done && pk !== 'admin') {
+            const pr = awardKidPetForTask(pk, { kind: 'mindspace', sourceId: item.id, title: item.text });
+            if (pr?.summaryText) petMsg = pr.summaryText;
+          }
           persistState();
           renderApp();
+          if (petMsg) showToast(petMsg);
         }
         return;
       }
@@ -19386,6 +21369,7 @@
         appState.data.goals = appState.data.goals.filter((g) => g.memberId !== m.id);
         appState.data.financialItems = appState.data.financialItems.filter((f) => f.memberId !== m.id);
         if (appState.data.budgetPlanner?.kids) delete appState.data.budgetPlanner.kids[m.id];
+        if (appState.data.kidPets) delete appState.data.kidPets[m.id];
         if (appState.budgetSelectedKidId === m.id) appState.budgetSelectedKidId = null;
         if (appState.data.profileMindspaces) delete appState.data.profileMindspaces[m.id];
         if (appState.mindspaceProfileKey === m.id) appState.mindspaceProfileKey = isAdmin() ? 'admin' : null;
@@ -19519,6 +21503,47 @@
         return renderApp();
       }
 
+      // Responsibilities & Obligations quick completion
+      if (target.dataset.checkResp) {
+        const [mid, rid] = target.dataset.checkResp.split('|');
+        if (!guardMemberEdit(mid)) return;
+        const m = getMemberById(mid);
+        const resp = m?.responsibilities.find((r) => r.id === rid);
+        if (!resp) return;
+        const today = todayIso();
+        if (resp.lastCompletedDate === today) {
+          showToast(`Already logged “${resp.title}” today!`);
+          return;
+        }
+        resp.lastCompletedDate = today;
+        resp.completionsCount = (resp.completionsCount || 0) + 1;
+        resp.consistency = Math.min(100, (Number(resp.consistency) || 0) + 5);
+        const petRes = awardKidPetForTask(mid, { kind: 'responsibility', sourceId: resp.id, title: resp.title, weight: resp.weight });
+        persistState();
+        renderApp();
+        showToast(petRes?.summaryText ? `✓ Logged “${resp.title}”! ${petRes.summaryText}` : `✓ Logged “${resp.title}” for today!`);
+        return;
+      }
+      if (target.dataset.checkOb) {
+        const [mid, oid] = target.dataset.checkOb.split('|');
+        if (!guardMemberEdit(mid)) return;
+        const m = getMemberById(mid);
+        const ob = m?.obligations.find((o) => o.id === oid);
+        if (!ob) return;
+        const today = todayIso();
+        if (ob.lastCompletedDate === today) {
+          showToast(`Already checked in on “${ob.title}” today!`);
+          return;
+        }
+        ob.lastCompletedDate = today;
+        ob.completionsCount = (ob.completionsCount || 0) + 1;
+        const petRes = awardKidPetForTask(mid, { kind: 'obligation', sourceId: ob.id, title: ob.title, weight: ob.hoursPerWeek });
+        persistState();
+        renderApp();
+        showToast(petRes?.summaryText ? `✓ Checked in! ${petRes.summaryText}` : `✓ Checked in on “${ob.title}”!`);
+        return;
+      }
+
       // Chores toggle & filter
       if (target.dataset.toggleChore) {
         const c = appState.data.chores.find((x) => x.id === target.dataset.toggleChore);
@@ -19530,7 +21555,12 @@
         } else {
           c.status = 'Completed';
           c.completedAt = todayIso();
-          showToast(`Completed! +${c.rewardPoints} pts for ${getMemberName(c.assignedTo)}`);
+          const petRes = awardKidPetForTask(c.assignedTo, { kind: 'chore', sourceId: c.id, title: c.title, weight: c.effortWeight });
+          showToast(
+            petRes?.summaryText
+              ? `Completed! +${c.rewardPoints} pts · ${petRes.summaryText}`
+              : `Completed! +${c.rewardPoints} pts for ${getMemberName(c.assignedTo)}`
+          );
         }
         persistState();
         return renderApp();
@@ -19583,9 +21613,10 @@
         g.progress = 100;
         g.status = 'Completed';
         g.completedAt = todayIso();
+        const petRes = awardKidPetForTask(g.memberId, { kind: 'goal', sourceId: g.id, title: g.title });
         persistState();
         renderApp();
-        showToast(`🏆 Achievement unlocked! +${g.rewardPoints} pts`);
+        showToast(petRes?.summaryText ? `🏆 Achievement unlocked! +${g.rewardPoints} pts · ${petRes.summaryText}` : `🏆 Achievement unlocked! +${g.rewardPoints} pts`);
         return;
       }
 
@@ -19851,9 +21882,17 @@
         const m = getMemberById(mid);
         const resp = m?.responsibilities.find((r) => r.id === rid);
         if (resp) {
-          resp.consistency = Number(t.value) || 0;
+          const prevVal = Number(resp.consistency) || 0;
+          const nextVal = Number(t.value) || 0;
+          resp.consistency = nextVal;
+          let petMsg = '';
+          if (nextVal > prevVal && nextVal >= 50) {
+            const pr = awardKidPetForTask(mid, { kind: 'responsibility', sourceId: resp.id, title: resp.title, weight: resp.weight });
+            if (pr?.summaryText) petMsg = pr.summaryText;
+          }
           persistState();
           renderApp();
+          if (petMsg) showToast(petMsg);
         }
         return;
       }
@@ -19866,7 +21905,8 @@
         if (g.progress >= 100) {
           g.status = 'Completed';
           g.completedAt = todayIso();
-          showToast(`🏆 Achievement unlocked! +${g.rewardPoints} pts`);
+          const petRes = awardKidPetForTask(g.memberId, { kind: 'goal', sourceId: g.id, title: g.title });
+          showToast(petRes?.summaryText ? `🏆 Achievement unlocked! +${g.rewardPoints} pts · ${petRes.summaryText}` : `🏆 Achievement unlocked! +${g.rewardPoints} pts`);
         } else {
           g.status = 'Active';
           g.completedAt = null;
