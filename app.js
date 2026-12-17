@@ -4,6 +4,11 @@
   const STORAGE_KEY = 'hearthscale_family_state_v3';
   const SESSION_KEY = 'hearthscale_active_session_v1';
   const CLOUD_CONFIG_KEY = 'hearthscale_cloud_sync_v1';
+  const DEFAULT_CLOUD_CONFIG = {
+    dbUrl: 'https://hearthscale-sync-1jy6i-default-rtdb.firebaseio.com',
+    roomKey: 'anderson-sorrell-family',
+    authToken: '',
+  };
   const SEEN_ALERTS_KEY = 'hearthscale_seen_partner_alerts_v1';
   const APK_DOWNLOAD_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases/latest/download/HearthScale.apk';
   const GITHUB_RELEASES_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases';
@@ -264,6 +269,7 @@
     cloudError: '',
     cloudLastSyncedAt: null,
     cloudPollTimer: null,
+    pendingCloudPush: false,
     deferredInstallPrompt: null,
     eventSource: null,
     syncTimer: null,
@@ -3017,11 +3023,6 @@
 
     async function resolveUrl(mediaId, storage = 'idb') {
       if (!mediaId) return null;
-      if (storage === 'cloud' && appState.cloudConfig) {
-        try {
-          await fetch(buildCloudUrl(appState.cloudConfig, `/media/${encodeURIComponent(mediaId)}`), { method: 'DELETE' });
-        } catch {}
-      }
       if (storage === 'lan' && appState.networkMode === 'lan') {
         return `/api/partner-media/${encodeURIComponent(mediaId)}`;
       }
@@ -3925,7 +3926,13 @@
       data.auth.memberPins = {};
     }
     if (!Array.isArray(data.members)) data.members = [];
+    for (const key of ['chores', 'needFulfillments', 'emotionalLogs', 'goals', 'rewards', 'redemptions', 'financialItems']) {
+      if (!Array.isArray(data[key])) data[key] = [];
+    }
     for (const m of data.members) {
+      if (!Array.isArray(m.responsibilities)) m.responsibilities = [];
+      if (!Array.isArray(m.obligations)) m.obligations = [];
+      if (!Array.isArray(m.needs)) m.needs = [];
       normalizeMemberClassification(m);
     }
     // Validate partnerSelectionId references still point to valid Adult Parent / Guardian members
@@ -3938,8 +3945,13 @@
     if (!data.partnerSpaces || typeof data.partnerSpaces !== 'object') {
       data.partnerSpaces = {};
     } else {
-      for (const sp of Object.values(data.partnerSpaces)) {
+      for (const [pairKey, sp] of Object.entries(data.partnerSpaces)) {
         if (!sp || typeof sp !== 'object') continue;
+        for (const key of ['checkIns', 'logs', 'wishes', 'notes', 'media', 'photoShoots', 'alerts']) {
+          if (!Array.isArray(sp[key])) sp[key] = [];
+        }
+        if (!sp.liveStatus || typeof sp.liveStatus !== 'object') sp.liveStatus = {};
+        if (!sp.notificationPrefs || typeof sp.notificationPrefs !== 'object') sp.notificationPrefs = { ntfyTopic: '' };
         if (!sp.avatars || typeof sp.avatars !== 'object') {
           sp.avatars = {};
         } else {
@@ -3948,6 +3960,7 @@
           }
         }
         normalizeDailyQaSchema(sp);
+        normalizeSexLifeSchema(sp, pairKey);
       }
     }
     ensureBudgetSchema(data);
@@ -4907,27 +4920,56 @@
     return `${slug}-${rand}`;
   }
 
+  function getDefaultCloudConfig() {
+    return {
+      dbUrl: DEFAULT_CLOUD_CONFIG.dbUrl,
+      roomKey: DEFAULT_CLOUD_CONFIG.roomKey,
+      authToken: DEFAULT_CLOUD_CONFIG.authToken,
+    };
+  }
+
+  function isUsingDefaultCloudConfig(cfg) {
+    return Boolean(
+      cfg &&
+      normalizeFirebaseDbUrl(cfg.dbUrl) === DEFAULT_CLOUD_CONFIG.dbUrl &&
+      sanitizeRoomKey(cfg.roomKey) === DEFAULT_CLOUD_CONFIG.roomKey
+    );
+  }
+
+  function isValidRemoteCloudSnapshot(remote) {
+    return Boolean(
+      remote &&
+      typeof remote === 'object' &&
+      remote.state &&
+      typeof remote.state === 'object' &&
+      (Array.isArray(remote.state.members) || typeof remote.state.familyName === 'string')
+    );
+  }
+
   function loadCloudConfig() {
     try {
       const raw = localStorage.getItem(CLOUD_CONFIG_KEY);
-      if (!raw) return null;
+      if (!raw) return getDefaultCloudConfig();
       const parsed = JSON.parse(raw);
+      if (parsed?.disabled === true) return null;
       const dbUrl = normalizeFirebaseDbUrl(parsed?.dbUrl);
       const roomKey = sanitizeRoomKey(parsed?.roomKey);
-      if (!dbUrl || roomKey.length < 3) return null;
+      if (!dbUrl || roomKey.length < 3) return getDefaultCloudConfig();
       return {
         dbUrl,
         roomKey,
         authToken: String(parsed?.authToken || '').trim(),
       };
     } catch {
-      return null;
+      return getDefaultCloudConfig();
     }
   }
 
   function saveCloudConfig(cfg) {
     try {
-      if (cfg && cfg.dbUrl && cfg.roomKey) {
+      if (cfg && cfg.disabled === true) {
+        localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify({ disabled: true }));
+      } else if (cfg && cfg.dbUrl && cfg.roomKey) {
         localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify({
           dbUrl: normalizeFirebaseDbUrl(cfg.dbUrl),
           roomKey: sanitizeRoomKey(cfg.roomKey),
@@ -5027,25 +5069,74 @@
     appState.cloudLastSyncedAt = new Date().toISOString();
     appState.cloudStatus = 'connected';
     appState.cloudError = '';
+    appState.pendingCloudPush = false;
     updateSyncBadge();
     return true;
   }
 
-  function applyRemoteCloudPayload(payload, silent = false) {
+  function applyRemoteCloudPayload(payload, silent = false, { force = false } = {}) {
     if (!payload || typeof payload !== 'object' || !payload.state) return false;
     if (payload.clientId === CLIENT_ID) return false;
     const incomingTs = payload.updatedAt || payload.state.updatedAt || '';
-    if (incomingTs && appState.data?.updatedAt && incomingTs === appState.data.updatedAt) {
-      return false;
+    if (!force && incomingTs && appState.data?.updatedAt) {
+      if (appState.pendingCloudPush && incomingTs <= appState.data.updatedAt) {
+        return false;
+      }
+      if (incomingTs === appState.data.updatedAt) {
+        return false;
+      }
     }
     appState.data = ensureAuthSchema(payload.state);
     appState.cloudLastSyncedAt = new Date().toISOString();
+    appState.cloudStatus = 'connected';
+    appState.cloudError = '';
+    appState.pendingCloudPush = false;
     saveLocal();
     validateSession();
     checkIncomingPartnerAlerts({ notify: true });
     renderApp();
     if (!silent) showToast('☁️ Synced live update from family member');
     return true;
+  }
+
+  async function syncCloudState({ silent = true, forcePull = false } = {}) {
+    if (appState.networkMode !== 'cloud' || !appState.cloudConfig) return false;
+    const cfg = appState.cloudConfig;
+    if (appState.pendingCloudPush && !forcePull) {
+      try {
+        const res = await fetch(buildCloudUrl(cfg, '/state/updatedAt'), { cache: 'no-store' });
+        if (res.ok) {
+          const remoteTs = await res.json();
+          if (remoteTs && typeof remoteTs === 'string' && (!appState.data?.updatedAt || remoteTs > appState.data.updatedAt)) {
+            const snap = await cloudFetchSnapshot(cfg);
+            return applyRemoteCloudPayload(snap, silent, { force: true });
+          }
+        }
+        await cloudPushSnapshot(cfg, appState.data);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    try {
+      const res = await fetch(buildCloudUrl(cfg, '/state/updatedAt'), { cache: 'no-store' });
+      if (!res.ok) return false;
+      const remoteTs = await res.json();
+      if (remoteTs && typeof remoteTs === 'string' && remoteTs !== appState.data?.updatedAt) {
+        const snap = await cloudFetchSnapshot(cfg);
+        return applyRemoteCloudPayload(snap, silent, { force: forcePull || !appState.pendingCloudPush });
+      }
+      if (remoteTs === null && appState.data) {
+        await cloudPushSnapshot(cfg, appState.data);
+        return true;
+      }
+      appState.cloudStatus = 'connected';
+      appState.cloudError = '';
+      updateSyncBadge();
+      return false;
+    } catch {
+      return false;
+    }
   }
 
   function disconnectCloudStreams() {
@@ -5097,18 +5188,10 @@
     }
 
     // Lightweight periodic poll fallback for mobile WebViews / background resume
-    appState.cloudPollTimer = setInterval(async () => {
+    appState.cloudPollTimer = setInterval(() => {
       if (appState.networkMode !== 'cloud' || !appState.cloudConfig) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      try {
-        const res = await fetch(buildCloudUrl(appState.cloudConfig, '/state/updatedAt'), { cache: 'no-store' });
-        if (!res.ok) return;
-        const remoteTs = await res.json();
-        if (remoteTs && typeof remoteTs === 'string' && remoteTs !== appState.data?.updatedAt) {
-          const snap = await cloudFetchSnapshot(appState.cloudConfig);
-          applyRemoteCloudPayload(snap, false);
-        }
-      } catch {}
+      syncCloudState({ silent: false });
     }, 10000);
   }
 
@@ -5132,8 +5215,9 @@
     appState.networkMode = 'cloud';
     saveCloudConfig(cleanCfg);
 
-    if (remote && remote.state && Array.isArray(remote.state.members)) {
+    if (isValidRemoteCloudSnapshot(remote)) {
       appState.data = ensureAuthSchema(remote.state);
+      appState.pendingCloudPush = false;
       saveLocal();
       validateSession();
     } else if (pushIfEmpty) {
@@ -5152,7 +5236,11 @@
     updateSyncBadge();
     renderApp();
     if (!silent) {
-      showToast(`☁️ Connected to Family Cloud Sync (${cleanCfg.roomKey})`);
+      showToast(
+        isUsingDefaultCloudConfig(cleanCfg)
+          ? '☁️ Family Auto-Sync connected!'
+          : `☁️ Connected to Family Cloud Sync (${cleanCfg.roomKey})`
+      );
     }
     return true;
   }
@@ -5163,8 +5251,9 @@
     appState.cloudStatus = 'idle';
     appState.cloudError = '';
     appState.cloudLastSyncedAt = null;
+    appState.pendingCloudPush = false;
     appState.networkMode = 'local';
-    saveCloudConfig(null);
+    saveCloudConfig({ disabled: true });
     updateSyncBadge();
     renderApp();
     showToast('Disconnected from Cloud Sync — switched to Local Device Mode');
@@ -5254,6 +5343,7 @@
       appState.broadcastChannel.postMessage({ type: 'state-updated', clientId: CLIENT_ID, data: appState.data });
     }
     if (appState.networkMode === 'cloud' && appState.cloudConfig) {
+      appState.pendingCloudPush = true;
       clearTimeout(appState.syncTimer);
       appState.syncTimer = setTimeout(async () => {
         try {
@@ -5290,10 +5380,13 @@
     if (appState.networkMode === 'cloud' && appState.cloudConfig) {
       card.classList.remove('local');
       card.classList.add('lan');
-      modeLabel.textContent = appState.cloudStatus === 'error' ? 'Cloud Sync Retrying' : 'Cloud Live Sync';
+      const isDefault = isUsingDefaultCloudConfig(appState.cloudConfig);
+      modeLabel.textContent = appState.cloudStatus === 'error'
+        ? 'Cloud Sync Retrying'
+        : (isDefault ? 'Family Auto-Sync' : 'Cloud Live Sync');
       subLabel.textContent = appState.cloudLastSyncedAt
-        ? `Synced ${fmtShortTime(appState.cloudLastSyncedAt)} · ${appState.cloudConfig.roomKey}`
-        : `Room: ${appState.cloudConfig.roomKey}`;
+        ? `Synced ${fmtShortTime(appState.cloudLastSyncedAt)}${isDefault ? '' : ` · ${appState.cloudConfig.roomKey}`}`
+        : (isDefault ? 'Live across devices' : `Room: ${appState.cloudConfig.roomKey}`);
     } else if (appState.networkMode === 'lan') {
       card.classList.remove('local');
       card.classList.add('lan');
@@ -5334,8 +5427,9 @@
       appState.cloudStatus = 'connecting';
       try {
         const remote = await cloudFetchSnapshot(savedCloudCfg);
-        if (remote && remote.state && Array.isArray(remote.state.members)) {
+        if (isValidRemoteCloudSnapshot(remote)) {
           appState.data = ensureAuthSchema(remote.state);
+          appState.pendingCloudPush = false;
           saveLocal();
         } else {
           appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
@@ -5349,7 +5443,9 @@
         console.warn('Cloud sync initial connect failed, falling back to cached state:', err);
         appState.cloudStatus = 'error';
         appState.cloudError = err?.message || 'Offline — using cached household data';
-        appState.data = ensureAuthSchema(loadLocal() || createDefaultHouseholdData());
+        const localData = loadLocal();
+        appState.pendingCloudPush = Boolean(localData);
+        appState.data = ensureAuthSchema(localData || createDefaultHouseholdData());
         startCloudLiveStream(savedCloudCfg);
         cloudConnected = true;
       }
@@ -5445,12 +5541,12 @@
     // Pull latest cloud state immediately when returning to the app on a phone
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && appState.networkMode === 'cloud' && appState.cloudConfig) {
-        cloudFetchSnapshot(appState.cloudConfig).then((snap) => applyRemoteCloudPayload(snap, true)).catch(() => {});
+        syncCloudState({ silent: true });
       }
     });
     window.addEventListener('online', () => {
       if (appState.networkMode === 'cloud' && appState.cloudConfig) {
-        cloudFetchSnapshot(appState.cloudConfig).then((snap) => applyRemoteCloudPayload(snap, true)).catch(() => {});
+        syncCloudState({ silent: true });
       }
     });
 
@@ -6936,15 +7032,23 @@
         <div class="auth-cloud-strip">
           ${appState.networkMode === 'cloud' && appState.cloudConfig ? `
             <div class="row" style="gap:8px;">
-              <span class="badge badge-sage">☁️ Cloud Synced</span>
-              <span style="font-size:0.8rem;color:var(--text-secondary);">Room: <strong>${esc(appState.cloudConfig.roomKey)}</strong></span>
+              <span class="badge badge-sage">${appState.cloudStatus === 'error' ? '☁️ Auto-Sync Cached' : '☁️ Auto-Sync Active'}</span>
+              <span style="font-size:0.8rem;color:var(--text-secondary);">
+                ${isUsingDefaultCloudConfig(appState.cloudConfig)
+                  ? 'All profiles &amp; updates sync automatically across phones — no family code needed.'
+                  : `Room: <strong>${esc(appState.cloudConfig.roomKey)}</strong>`
+                }
+              </span>
             </div>
-            <button type="button" class="btn btn-sm btn-secondary" data-auth-join-cloud>Switch Sync Room</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-auth-join-cloud>${isUsingDefaultCloudConfig(appState.cloudConfig) ? 'Advanced' : 'Switch Sync Room'}</button>
           ` : `
             <div style="font-size:0.81rem;color:var(--text-secondary);">
-              <strong>On a new phone or Android APK?</strong> Connect to your family’s live Cloud Sync room first.
+              <strong>Cloud Sync is currently paused on this device.</strong> Reconnect anytime with one tap — no family code needed.
             </div>
-            <button type="button" class="btn btn-sm btn-primary" data-auth-join-cloud>☁️ Join Family Cloud Sync</button>
+            <div class="row" style="gap:6px;">
+              <button type="button" class="btn btn-sm btn-primary" data-auth-reconnect-default>☁️ Enable Family Auto-Sync</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-auth-join-cloud>Custom Room</button>
+            </div>
           `}
         </div>
       </div>
@@ -17484,11 +17588,12 @@
 
   function renderNetworkView() {
     const isCloud = appState.networkMode === 'cloud' && Boolean(appState.cloudConfig);
+    const isDefaultCloud = isCloud && isUsingDefaultCloudConfig(appState.cloudConfig);
     const isLan = appState.networkMode === 'lan';
     const lanUrls = appState.networkInfo?.lanUrls || [];
     const cfg = appState.cloudConfig || loadCloudConfig();
     const syncCode = cfg ? encodeCloudSyncCode(cfg) : '';
-    const inviteUrl = cfg ? buildCloudInviteUrl(cfg) : LIVE_WEB_APP_URL;
+    const inviteUrl = (isCloud && !isDefaultCloud && cfg) ? buildCloudInviteUrl(cfg) : LIVE_WEB_APP_URL;
 
     return `
       <div class="stack">
@@ -17497,16 +17602,16 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">📲 Android APK &amp; Family App Install</h2>
-              <p class="card-subtitle">Share HearthScale with every family member so everyone can install it on their phone and sync live anywhere.</p>
+              <p class="card-subtitle">Every phone that installs HearthScale or opens the web app syncs automatically with your household — no family code needed.</p>
             </div>
-            <span class="badge ${isCloud ? 'badge-sage' : 'badge-ochre'}">${isCloud ? '● Cloud Live Sync Ready' : '● Setup Cloud Sync Below'}</span>
+            <span class="badge ${isCloud ? 'badge-sage' : 'badge-ochre'}">${isCloud ? (isDefaultCloud ? '● Auto-Sync Active' : '● Cloud Live Sync Ready') : '● Cloud Sync Paused'}</span>
           </div>
 
           <div class="grid grid-2" style="gap:14px;">
             <div class="apk-box">
               <div style="font-weight:700;font-size:0.95rem;color:var(--pine);">🤖 Android App (.apk Direct Download)</div>
               <p style="margin:6px 0 12px;font-size:0.83rem;color:var(--text-secondary);">
-                Automatically compiled via GitHub Actions on every update. Send this link to any Android phone to download &amp; install <strong>HearthScale.apk</strong>:
+                Automatically compiled via GitHub Actions on every update. Install <strong>HearthScale.apk</strong> on any Android phone and tap your profile — it syncs automatically with no family code:
               </p>
               <div class="lan-url-row" style="margin-bottom:10px;">
                 <div class="lan-url-text" style="font-size:0.78rem;">${esc(APK_DOWNLOAD_URL)}</div>
@@ -17521,25 +17626,25 @@
             <div class="apk-box">
               <div style="font-weight:700;font-size:0.95rem;color:var(--indigo);">📱 Instant Install App (Android &amp; iPhone PWA)</div>
               <p style="margin:6px 0 12px;font-size:0.83rem;color:var(--text-secondary);">
-                Works immediately with no sideloading — installs onto any Android or iPhone home screen as a full-screen app.
+                Works immediately with no sideloading — installs onto any Android or iPhone home screen and connects automatically to your family sync.
               </p>
               <div class="lan-url-row" style="margin-bottom:10px;">
                 <div class="lan-url-text" style="font-size:0.78rem;">${esc(inviteUrl)}</div>
-                <button type="button" class="btn btn-sm btn-secondary" data-copy-text="${esc(inviteUrl)}">${isCloud ? 'Copy Invite Link' : 'Copy Link'}</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-copy-text="${esc(inviteUrl)}">Copy Link</button>
               </div>
               <div class="row" style="gap:8px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-primary" data-pwa-install>📲 ${appState.deferredInstallPrompt ? 'Install HearthScale Now' : 'How to Install on Phone'}</button>
-                ${isCloud ? `<button type="button" class="btn btn-secondary" data-copy-text="${esc(syncCode)}">📋 Copy Family Sync Code</button>` : ''}
+                ${isCloud && !isDefaultCloud ? `<button type="button" class="btn btn-secondary" data-copy-text="${esc(syncCode)}">📋 Copy Family Sync Code</button>` : ''}
               </div>
             </div>
           </div>
 
-          ${isCloud ? `
+          ${isCloud && !isDefaultCloud ? `
             <div class="cloud-invite-strip">
               <div style="flex:1;min-width:220px;">
-                <div style="font-weight:700;font-size:0.86rem;color:var(--pine);">🔑 Family Sync Code (for Android APK users)</div>
+                <div style="font-weight:700;font-size:0.86rem;color:var(--pine);">🔑 Custom Room Sync Code</div>
                 <div style="font-size:0.79rem;color:var(--text-secondary);margin-top:2px;">
-                  After installing the APK, family members tap <strong>☁️ Join Family Cloud Sync</strong> on the Sign-In screen and paste this code:
+                  You are currently connected to a custom sync room. Share this code with other devices if they should also use this custom room:
                 </div>
                 <div class="code-box" style="margin-top:8px;font-size:0.76rem;word-break:break-all;">${esc(syncCode)}</div>
               </div>
@@ -17554,10 +17659,10 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">☁️ Family Cloud Sync (Wi-Fi &amp; Cellular)</h2>
-                <p class="card-subtitle">Sync chores, scales, profiles, Daily Q&amp;As, and Knot &amp; Weave mood, alerts &amp; photos live across all family phones anywhere.</p>
+                <p class="card-subtitle">Automatic live sync for chores, scales, profiles, Daily Q&amp;As, and Knot &amp; Weave mood, alerts &amp; photos — no family code required.</p>
               </div>
               <span class="badge ${isCloud ? (appState.cloudStatus === 'error' ? 'badge-terracotta' : 'badge-sage') : 'badge-neutral'}">
-                ${isCloud ? (appState.cloudStatus === 'error' ? '⚠ Reconnecting' : '● Cloud Live Sync') : 'Not Connected'}
+                ${isCloud ? (appState.cloudStatus === 'error' ? '⚠ Reconnecting' : (isDefaultCloud ? '● Auto-Sync Active' : '● Cloud Live Sync')) : 'Paused'}
               </span>
             </div>
 
@@ -17566,7 +17671,8 @@
             ${isCloud ? `
               <div class="cloud-connected-box">
                 <div style="font-size:0.86rem;">
-                  <div><strong>Database:</strong> <code>${esc(cfg.dbUrl)}</code></div>
+                  <div><strong>Mode:</strong> ${isDefaultCloud ? 'Built-in Family Auto-Sync (no code needed)' : 'Custom Sync Room'}</div>
+                  <div style="margin-top:4px;"><strong>Database:</strong> <code>${esc(cfg.dbUrl)}</code></div>
                   <div style="margin-top:4px;"><strong>Household Room:</strong> <code>${esc(cfg.roomKey)}</code></div>
                   <div style="margin-top:4px;font-size:0.78rem;color:var(--text-secondary);">
                     ${appState.cloudLastSyncedAt ? `Last synced at ${esc(fmtShortTime(appState.cloudLastSyncedAt))}` : 'Live stream active'}
@@ -17574,56 +17680,58 @@
                 </div>
                 <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-sm btn-primary" data-cloud-sync-now>↻ Sync Now</button>
-                  <button type="button" class="btn btn-sm btn-secondary" data-copy-text="${esc(syncCode)}">📋 Copy Sync Code</button>
+                  ${!isDefaultCloud ? `<button type="button" class="btn btn-sm btn-secondary" data-cloud-connect-default>Use Built-In Auto-Sync</button>` : ''}
                   <button type="button" class="btn btn-sm btn-ghost" data-cloud-disconnect>Disconnect</button>
                 </div>
               </div>
-            ` : ''}
-
-            <form id="cloud-sync-form" class="form-grid" style="margin-top:${isCloud ? '14px' : '0'};">
-              <div class="field">
-                <label for="cloud-quick-code">Quick Join — Paste Family Sync Code (HS-SYNC:…)</label>
-                <div class="row" style="gap:8px;flex-wrap:nowrap;">
-                  <input id="cloud-quick-code" class="input" placeholder="Paste code from family member to join instantly…" />
-                  <button type="button" class="btn btn-secondary" data-cloud-join-code style="white-space:nowrap;">Join</button>
+            ` : `
+              <div class="cloud-connected-box" style="margin-bottom:14px;">
+                <div style="font-size:0.86rem;">
+                  <strong>Built-In Family Auto-Sync</strong> is ready — reconnect in one tap without entering any family code.
+                </div>
+                <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-primary" data-cloud-connect-default>☁️ Enable Family Auto-Sync</button>
                 </div>
               </div>
+            `}
 
-              <div class="nav-divider" style="background:var(--border-light);margin:2px 0;"></div>
-
-              <div class="field">
-                <label for="cloud-db-url">Firebase Realtime Database URL</label>
-                <input id="cloud-db-url" class="input" placeholder="https://your-project-default-rtdb.firebaseio.com" value="${esc(cfg?.dbUrl || '')}" />
-              </div>
-
-              <div class="form-row-2">
+            <details class="cloud-guide-details" style="margin-top:${isCloud ? '14px' : '0'};">
+              <summary>⚙️ Advanced: Custom Sync Room or Separate Firebase Database</summary>
+              <form id="cloud-sync-form" class="form-grid" style="margin-top:12px;">
                 <div class="field">
-                  <label for="cloud-room-key">Private Household Room Code</label>
-                  <div class="row" style="gap:6px;flex-wrap:nowrap;">
-                    <input id="cloud-room-key" class="input" placeholder="e.g. anderson-sorrell-8f2k" value="${esc(cfg?.roomKey || generateRoomKey())}" />
-                    <button type="button" class="btn btn-sm btn-secondary" data-cloud-gen-room title="Generate random room code">🎲</button>
+                  <label for="cloud-quick-code">Quick Join Custom Room (HS-SYNC:…)</label>
+                  <div class="row" style="gap:8px;flex-wrap:nowrap;">
+                    <input id="cloud-quick-code" class="input" placeholder="Optional: paste HS-SYNC:… code for a custom room" />
+                    <button type="button" class="btn btn-secondary" data-cloud-join-code style="white-space:nowrap;">Join</button>
                   </div>
                 </div>
+
+                <div class="nav-divider" style="background:var(--border-light);margin:2px 0;"></div>
+
                 <div class="field">
-                  <label for="cloud-auth-token">Auth Token (Optional)</label>
-                  <input id="cloud-auth-token" class="input" placeholder="Leave blank if using rules" value="${esc(cfg?.authToken || '')}" />
+                  <label for="cloud-db-url">Firebase Realtime Database URL</label>
+                  <input id="cloud-db-url" class="input" placeholder="https://your-project-default-rtdb.firebaseio.com" value="${esc(cfg?.dbUrl || DEFAULT_CLOUD_CONFIG.dbUrl)}" />
                 </div>
-              </div>
 
-              <div class="row" style="gap:8px;flex-wrap:wrap;">
-                <button type="submit" class="btn btn-primary" id="cloud-connect-btn">☁️ ${isCloud ? 'Update & Reconnect Cloud Sync' : 'Connect Family Cloud Sync'}</button>
-              </div>
-            </form>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="cloud-room-key">Private Household Room Code</label>
+                    <div class="row" style="gap:6px;flex-wrap:nowrap;">
+                      <input id="cloud-room-key" class="input" placeholder="e.g. anderson-sorrell-8f2k" value="${esc(cfg?.roomKey || DEFAULT_CLOUD_CONFIG.roomKey)}" />
+                      <button type="button" class="btn btn-sm btn-secondary" data-cloud-gen-room title="Generate random room code">🎲</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="cloud-auth-token">Auth Token (Optional)</label>
+                    <input id="cloud-auth-token" class="input" placeholder="Leave blank if using rules" value="${esc(cfg?.authToken || '')}" />
+                  </div>
+                </div>
 
-            <details class="cloud-guide-details">
-              <summary>📖 60-Second Free Firebase Setup Guide</summary>
-              <ol class="cloud-guide-steps">
-                <li>Go to <a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer" class="advice-inline-link">console.firebase.google.com</a> and click <strong>Create a project</strong> (free Spark plan — no credit card required).</li>
-                <li>In the left sidebar, open <strong>Build → Realtime Database</strong> and click <strong>Create Database</strong>.</li>
-                <li>Choose your region and start in <strong>Test mode</strong> (or set rules to allow read/write under <code>/hearthscale/YOUR_ROOM_CODE</code>).</li>
-                <li>Copy your database URL (looks like <code>https://your-app-default-rtdb.firebaseio.com</code>), paste it above, and click <strong>Connect Family Cloud Sync</strong>.</li>
-                <li>Send your family the <strong>APK Download Link</strong> + your <strong>Family Sync Code</strong> (or 1-Tap Invite Link) above — everyone syncs live on Wi-Fi and cellular!</li>
-              </ol>
+                <div class="row" style="gap:8px;flex-wrap:wrap;">
+                  <button type="submit" class="btn btn-primary" id="cloud-connect-btn">☁️ ${isCloud ? 'Update & Reconnect Cloud Sync' : 'Connect Custom Cloud Sync'}</button>
+                  ${isCloud ? `<button type="button" class="btn btn-secondary" data-copy-text="${esc(syncCode)}">📋 Copy Sync Code</button>` : ''}
+                </div>
+              </form>
             </details>
           </section>
 
@@ -18001,6 +18109,12 @@
     const authGate = document.getElementById('auth-gate');
     if (authGate) {
       authGate.addEventListener('click', (e) => {
+        if (e.target.closest('[data-auth-reconnect-default]')) {
+          connectToCloudSync(getDefaultCloudConfig(), { pushIfEmpty: true }).catch((err) => {
+            showToast(`⚠️ ${err?.message || 'Could not enable Family Auto-Sync'}`);
+          });
+          return;
+        }
         if (e.target.closest('[data-auth-join-cloud]')) {
           openJoinCloudSyncModal();
           return;
@@ -19519,12 +19633,18 @@
         });
         return;
       }
+      if (target.hasAttribute('data-cloud-connect-default')) {
+        connectToCloudSync(getDefaultCloudConfig(), { pushIfEmpty: true }).catch((err) => {
+          showToast(`⚠️ ${err?.message || 'Could not enable Family Auto-Sync'}`);
+        });
+        return;
+      }
       if (target.hasAttribute('data-cloud-sync-now')) {
         if (!appState.cloudConfig) return;
         cloudFetchSnapshot(appState.cloudConfig)
           .then(async (snap) => {
             if (snap && snap.state && snap.updatedAt && (!appState.data.updatedAt || snap.updatedAt > appState.data.updatedAt)) {
-              applyRemoteCloudPayload(snap, false);
+              applyRemoteCloudPayload(snap, false, { force: true });
             } else {
               await cloudPushSnapshot(appState.cloudConfig, appState.data);
               showToast('☁️ Cloud Sync is up to date');

@@ -1,0 +1,20 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "hearthscale": {
+      "$roomKey": {
+        "state": {
+          ".read": "$roomKey.matches(/^[a-z0-9_-]{3,64}$/)",
+          ".write": "$roomKey.matches(/^[a-z0-9_-]{3,64}$/) && newData.hasChildren(['state', 'updatedAt']) && newData.child('state').child('familyName').isString() && newData.child('updatedAt').isString()"
+        },
+        "media": {
+          "$mediaId": {
+            ".read": "$roomKey.matches(/^[a-z0-9_-]{3,64}$/) && $mediaId.matches(/^[a-zA-Z0-9_-]{4,80}$/)",
+            ".write": "$roomKey.matches(/^[a-z0-9_-]{3,64}$/) && $mediaId.matches(/^[a-zA-Z0-9_-]{4,80}$/) && (!newData.exists() || (newData.hasChildren(['dataUrl', 'uploadedAt']) && newData.child('dataUrl').isString() && newData.child('dataUrl').val().length <= 6200000 && newData.child('uploadedAt').isString()))"
+          }
+        }
+      }
+    }
+  }
+}

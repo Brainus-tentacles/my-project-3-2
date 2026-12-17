@@ -16,3 +16,5 @@ www/
 android/
 *.keystore
 *.apk
+firebase-debug.log
+database-debug.log
