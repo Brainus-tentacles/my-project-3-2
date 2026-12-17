@@ -10,9 +10,10 @@
     authToken: '',
   };
   const SEEN_ALERTS_KEY = 'hearthscale_seen_partner_alerts_v1';
-  const APK_DOWNLOAD_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases/latest/download/HearthScale.apk';
+  const APK_DOWNLOAD_URL = 'https://hearthscale-sync-1jy6i.web.app/HearthScale.apk';
+  const FAMILY_DOWNLOAD_PAGE_URL = 'https://hearthscale-sync-1jy6i.web.app/download.html';
   const GITHUB_RELEASES_URL = 'https://github.com/Brainus-tentacles/my-project-3-2/releases';
-  const LIVE_WEB_APP_URL = 'https://antigravity.luch.dev/site/a8a04126-b03f-4c0e-8c55-42d0e0b42af0/1bae085b635d2c33f1664081/';
+  const LIVE_WEB_APP_URL = 'https://hearthscale-sync-1jy6i.web.app/';
   const CLIENT_ID = `client_${Math.random().toString(36).slice(2, 10)}`;
   const MEMBER_COLORS = ['#2c6e63', '#3b5b8a', '#c46247', '#b57f24', '#6d597a', '#357a5b', '#9c4a5b', '#4d6b7c'];
   const MEMBER_CATEGORIES = {
@@ -7040,12 +7041,16 @@
                 }
               </span>
             </div>
-            <button type="button" class="btn btn-sm btn-secondary" data-auth-join-cloud>${isUsingDefaultCloudConfig(appState.cloudConfig) ? 'Advanced' : 'Switch Sync Room'}</button>
+            <div class="row" style="gap:6px;">
+              ${!window.Capacitor ? `<a href="download.html" class="btn btn-sm btn-secondary">📲 Get APK</a>` : ''}
+              <button type="button" class="btn btn-sm btn-secondary" data-auth-join-cloud>${isUsingDefaultCloudConfig(appState.cloudConfig) ? 'Advanced' : 'Switch Sync Room'}</button>
+            </div>
           ` : `
             <div style="font-size:0.81rem;color:var(--text-secondary);">
               <strong>Cloud Sync is currently paused on this device.</strong> Reconnect anytime with one tap — no family code needed.
             </div>
             <div class="row" style="gap:6px;">
+              ${!window.Capacitor ? `<a href="download.html" class="btn btn-sm btn-secondary">📲 Get APK</a>` : ''}
               <button type="button" class="btn btn-sm btn-primary" data-auth-reconnect-default>☁️ Enable Family Auto-Sync</button>
               <button type="button" class="btn btn-sm btn-secondary" data-auth-join-cloud>Custom Room</button>
             </div>
@@ -17611,15 +17616,15 @@
             <div class="apk-box">
               <div style="font-weight:700;font-size:0.95rem;color:var(--pine);">🤖 Android App (.apk Direct Download)</div>
               <p style="margin:6px 0 12px;font-size:0.83rem;color:var(--text-secondary);">
-                Automatically compiled via GitHub Actions on every update. Install <strong>HearthScale.apk</strong> on any Android phone and tap your profile — it syncs automatically with no family code:
+                Install <strong>HearthScale.apk</strong> on any Android phone and tap your profile — Family Auto-Sync connects automatically with no family code:
               </p>
               <div class="lan-url-row" style="margin-bottom:10px;">
                 <div class="lan-url-text" style="font-size:0.78rem;">${esc(APK_DOWNLOAD_URL)}</div>
                 <button type="button" class="btn btn-sm btn-secondary" data-copy-text="${esc(APK_DOWNLOAD_URL)}">Copy</button>
               </div>
               <div class="row" style="gap:8px;flex-wrap:wrap;">
-                <a href="${esc(APK_DOWNLOAD_URL)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary advice-cta-btn">⬇ Download HearthScale.apk</a>
-                <a href="${esc(GITHUB_RELEASES_URL)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary advice-cta-btn">View Releases ↗</a>
+                <a href="${esc(APK_DOWNLOAD_URL)}" download="HearthScale.apk" target="_blank" rel="noopener noreferrer" class="btn btn-primary advice-cta-btn">⬇ Download HearthScale.apk</a>
+                <a href="${esc(GITHUB_RELEASES_URL)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary advice-cta-btn">GitHub Releases ↗</a>
               </div>
             </div>
 
@@ -17637,6 +17642,20 @@
                 ${isCloud && !isDefaultCloud ? `<button type="button" class="btn btn-secondary" data-copy-text="${esc(syncCode)}">📋 Copy Family Sync Code</button>` : ''}
               </div>
             </div>
+          </div>
+
+          <div class="cloud-invite-strip">
+            <div style="flex:1;min-width:220px;">
+              <div style="font-weight:700;font-size:0.86rem;color:var(--pine);">🔗 Family Download &amp; Install Page (Send This Link)</div>
+              <div style="font-size:0.79rem;color:var(--text-secondary);margin-top:2px;">
+                Share this single page with anyone in the family — works for both <strong>Android APK</strong> downloads and <strong>iPhone / Safari</strong> home screen installs:
+              </div>
+              <div class="lan-url-row" style="margin-top:8px;">
+                <div class="lan-url-text" style="font-size:0.78rem;">${esc(FAMILY_DOWNLOAD_PAGE_URL)}</div>
+                <button type="button" class="btn btn-sm btn-primary" data-copy-text="${esc(FAMILY_DOWNLOAD_PAGE_URL)}">Copy Download Link</button>
+              </div>
+            </div>
+            <a href="${esc(FAMILY_DOWNLOAD_PAGE_URL)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">Open Page ↗</a>
           </div>
 
           ${isCloud && !isDefaultCloud ? `

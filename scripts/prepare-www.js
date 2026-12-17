@@ -9,6 +9,7 @@ const WWW = path.join(ROOT, 'www');
 
 const FILES = [
   'index.html',
+  'download.html',
   'styles.css',
   'app.js',
   'manifest.json',

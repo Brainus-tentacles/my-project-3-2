@@ -16,5 +16,8 @@ www/
 android/
 *.keystore
 *.apk
+!downloads/HearthScale.apk
+*.idsig
 firebase-debug.log
 database-debug.log
+.firebase/

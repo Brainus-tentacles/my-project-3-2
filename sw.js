@@ -1,7 +1,8 @@
-const CACHE_NAME = 'hearthscale-pwa-v19';
+const CACHE_NAME = 'hearthscale-pwa-v20';
 const CORE_ASSETS = [
   './',
   './index.html',
+  './download.html',
   './styles.css',
   './app.js',
   './manifest.json',
@@ -48,8 +49,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept API calls, SSE streams, or external cloud sync endpoints
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  // Never intercept API calls, APK downloads, SSE streams, or external cloud sync endpoints
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.endsWith('.apk')) {
     return;
   }
 

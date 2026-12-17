@@ -1216,6 +1216,42 @@
       "created_at": "2026-12-17T17:03:03.843Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "0880c7a1-f35d-4810-8d1e-9aedfd3a6a88",
+      "role": "user",
+      "content": "Now make it live and usable and provide me with a link to send my family to download it.",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-17T18:57:03.864Z",
+      "sender": "ios",
+      "is_cancelled": false
+    },
+    {
+      "id": "03db9ad1-4f64-4681-b9a3-692c8d1bcdf5",
+      "role": "agent",
+      "content": "I have updated the Firebase Hosting configuration, added `download.html`, updated the app and workflow links, and launched both the headless browser check and the Android APK build—waiting for them to finish now.\nHeadless Chrome checks passed with zero errors; waiting for the Android APK compilation (`HearthScale.apk`) to finish before starting Firebase Hosting deployment.\nEverything is built, tested, and ready to go live—we just need one quick Firebase login authorization from you so I can deploy the live web app and `HearthScale.apk` to your Firebase Hosting site (`https://hearthscale-sync-1jy6i.web.app`).\n\n### What I Already Prepared & Verified\n- **Configured Firebase Hosting** in [firebase.json](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/firebase.json) to serve the `www/` bundle (with clean URLs, `no-cache` headers for HTML/service worker, and `application/vnd.android.package-archive` download headers for `/HearthScale.apk`).\n- **Created Family Download & Install Page** at [download.html](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/download.html) (and bundled it in [prepare-www.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/scripts/prepare-www.js) and [sw.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/sw.js) `hearthscale-pwa-v20`), giving your family one page for both the Android `.apk` download and iPhone/Android Home Screen installs.\n- **Updated App & Workflow Links** in [app.js](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/app.js) and [build-apk.yml](https://github.com/Brainus-tentacles/my-project-3-2/blob/main/.github/workflows/build-apk.yml) from the outdated preview/release links to `https://hearthscale-sync-1jy6i.web.app/`, `https://hearthscale-sync-1jy6i.web.app/download.html`, and `https://hearthscale-sync-1jy6i.web.app/HearthScale.apk`, plus added a `📲 Get APK` button on the browser Sign-In screen.\n- **Compiled & Verified Latest `HearthScale.apk` (`6.4M`, v1.0.21)**: Built from the latest app code (including medieval theme, artwork, `SEX LIFE`, Brain Dump, and code-free Firebase Auto-Sync), verified with `apksigner` (v1/v2/v3), and staged into `www/HearthScale.apk`.\n- **Headless Chrome Mobile Check Passed**: Verified `index.html`, `download.html`, `Cloud Sync & App`, and `Knot & Weave` at `390×844` with zero page/console errors and live read access to your Firebase Realtime Database (`Anderson-Sorrell Household`).\n\n---\n\n### Authorize Firebase Hosting Deployment (1 Step)\nBecause the Firebase CLI session isn't saved across runs, please authorize this session so I can deploy `https://hearthscale-sync-1jy6i.web.app`:\n\n1. Open this link on your phone or browser:  \n   https://auth.firebase.tools/login?code_challenge=nxJLHhqD7JUqw_m0mTVevbERuGfuIIcj4hi9L9VrK_A&session=604935c6-94dd-44fd-ba3b-5aa4e4560fa9&attest=MnFjOL8jbiKpxXR3vgmW-zooeWecfCvL_EkBQBtRyc0\n2. Confirm the session ID matches **`60493`** and sign in with the Google account that owns `hearthscale-sync-1jy6i`.\n3. Paste the authorization code here in your reply.\n\nAs soon as you reply with the code, I will finish the Firebase deploy, test the live URLs and APK download, and give you the ready-to-share family link.\n\n⚠️ These changes could not be saved to GitHub (To https://github.com/Brainus-tentacles/my-project-3-2). They will be lost when this session ends.",
+      "status": "completed",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": "0880c7a1-f35d-4810-8d1e-9aedfd3a6a88",
+      "created_at": "2026-12-17T19:05:31.547Z",
+      "sender": "macOS",
+      "is_cancelled": false
+    },
+    {
+      "id": "f9ddfa73-fec5-48a1-9773-5f61790035cd",
+      "role": "user",
+      "content": "4/0Abco6UkIVnzoh9fey2dYGGHHLCImDyNgo0zxE2hIAyOoG_M80Wsk0T_bLQlUjZsTYWNxfw",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-xhigh",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-17T19:06:36.516Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
